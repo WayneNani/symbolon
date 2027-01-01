@@ -297,12 +297,24 @@ func TestSSHAgentUnlockOnDemand(t *testing.T) {
 	if len(calls) != 2 || !calls[0] || calls[1] {
 		t.Fatalf("OnSSH calls %v, want [true false]", calls)
 	}
+	// Where the user has to unlock in the app (a PIN, a security key) the attention stays.
+	x.app.cfg.Store = nil
+	if <-c.sign(k) != 5 {
+		t.Fatal("signed without unlock")
+	}
+	x.app.cfg.Store = x.store
+	if len(x.ssh) != 1 || !<-x.ssh {
+		t.Fatal("the attention ended although the user has to unlock")
+	}
 	if x.app.LockState() != Locked {
 		t.Fatal("unlocked without the prompt")
 	}
 	// The prompt succeeds: the app unlocks, then the confirmation dialog asks.
 	x.store.cancel = false
 	got := c.sign(k)
+	if begin, end := <-x.ssh, <-x.ssh; !begin || end {
+		t.Fatal("the attention for the unlock did not end with it")
+	}
 	must(t, x.b.AnswerSshConfirmation(x.dialog().ID, "once"))
 	if <-got != 14 {
 		t.Fatal("request after unlock on demand refused")
@@ -312,7 +324,7 @@ func TestSSHAgentUnlockOnDemand(t *testing.T) {
 	}
 	log, err := x.b.GetSshLog()
 	must(t, err)
-	if len(log) != 2 || log[1].Reason != "not unlocked" || !log[0].Allowed {
+	if len(log) != 3 || log[1].Reason != "not unlocked" || !log[0].Allowed {
 		t.Fatalf("log %+v", log)
 	}
 }

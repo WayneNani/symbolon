@@ -69,15 +69,19 @@ func knownPasskeys(auths []*logs.Authority, entries []securityKeyRecord) map[str
 
 // RegisterKeyAuthority registers the one connected key as a passkey authority of the account (07 KS-13a): two
 // touches, the PIN once (KS-14e). The ceremony runs outside the app's mutex; the entry and the record are written
-// only if the same session is still unlocked. name is the passkey's name in the account log.
-func (a *App) RegisterKeyAuthority(ctx context.Context, pin, name string) error {
-	return a.registerKey(ctx, pin, name, true, false)
+// only if the same session is still unlocked. The passkey is called in the account as the key on this device; name is for a key
+// without one.
+//
+// keys are the ids of the keys that the user was asked about: any other key of this device is CodeKeyNotEnrolled, also one
+// that the user keeps for this device. A key whose origin is not confirmed is CodeKeyUnconfirmed, unless the user accepted
+// that (anyway, 05 SK-4a): it was enrolled as a lock of this device only.
+func (a *App) RegisterKeyAuthority(ctx context.Context, pin, name string, keys []string, anyway bool) error {
+	return a.registerKey(ctx, pin, name, keys, true, anyway)
 }
 
 // registerKey is RegisterKeyAuthority with lock. Without, the key becomes a passkey of the account that new devices sign in
-// with, and no lock of this device: that of a phone is its key store (as `symbolon passkey add`, 05 SK-4). anyway: the user
-// accepted a key whose origin is not confirmed (SK-4a); a key that already is an anchor was judged when it was enrolled.
-func (a *App) registerKey(ctx context.Context, pin, name string, lock, anyway bool) error {
+// with, and no lock of this device: that of a phone is its key store (as `symbolon passkey add`, 05 SK-4).
+func (a *App) registerKey(ctx context.Context, pin, name string, keys []string, lock, anyway bool) error {
 	name, ok := devicelayer.AuthorityName(name)
 	if !ok {
 		return CodeInvalid
@@ -90,7 +94,7 @@ func (a *App) registerKey(ctx context.Context, pin, name string, lock, anyway bo
 	)
 	if err == nil && lock {
 		for _, e := range s.rec.SecurityKeys {
-			if s.anchorFree(e) == nil {
+			if s.anchorFree(e) == nil && slices.Contains(keys, e.id()) {
 				anchors = append(anchors, e.Credential)
 			}
 		}
@@ -201,6 +205,9 @@ func (a *App) finishRegistration(ctx context.Context, s *session, r *registered,
 		return logs.HashOf(e.Credential) == r.anchor
 	}) {
 		return nil, CodeChanged
+	}
+	if own := s.keyNames[r.anchor]; own != "" {
+		name = own // whichever of its keys the user connected
 	}
 	out, err := s.d.AddPasskey(r.prf, r.authority, r.credential, r.synced, name)
 	if err != nil {
@@ -321,7 +328,7 @@ func (a *App) registerConnected(ctx context.Context, pc devicelayer.PasskeyConn,
 	p := a.keyPrompt(pin)
 	defer p.wipe()
 	n, err := devicelayer.CreatePasskey(ctx, pc, auths[0], rp, acct, lock, func(att ctap.Attestation) bool {
-		return found != nil || anyway || a.attestCheck(att) // an anchor was checked, and accepted, when it was enrolled
+		return anyway || a.attestCheck(att)
 	}, p)
 	if n == nil {
 		return nil, err
@@ -393,15 +400,15 @@ func (a *App) DeclineKeyAuthority(id string) error {
 // Bindings of the key authority.
 
 // RegisterKeyAuthority is App.RegisterKeyAuthority.
-func (b *Bindings) RegisterKeyAuthority(pin, name string) error {
-	return do(b, func(ctx context.Context) error { return b.app.RegisterKeyAuthority(ctx, pin, name) })
+func (b *Bindings) RegisterKeyAuthority(pin, name string, keys []string, anyway bool) error {
+	return do(b, func(ctx context.Context) error { return b.app.RegisterKeyAuthority(ctx, pin, name, keys, anyway) })
 }
 
 // AddSecurityKey registers the one connected key as a passkey of the account: a new device signs in with it. It does not
 // open this device. A key whose origin is not confirmed is CodeKeyUnconfirmed (05 SK-4a), unless the user accepted that
 // (anyway).
 func (m *Mobile) AddSecurityKey(pin, name string, anyway bool) error {
-	return do(m.b, func(ctx context.Context) error { return m.b.app.registerKey(ctx, pin, name, false, anyway) })
+	return do(m.b, func(ctx context.Context) error { return m.b.app.registerKey(ctx, pin, name, nil, false, anyway) })
 }
 
 // CancelSecurityKey ends AddSecurityKey while it waits for a touch (CodeCancelled); without one it does nothing.

@@ -155,7 +155,7 @@ func TestKeySignIn(t *testing.T) {
 	if !ok || a.Storage != logs.StorageHardware || a.AddedBy != passkeys(x)[0].ID {
 		t.Fatalf("authority %+v", a)
 	}
-	wantCode(t, y.b.RegisterKeyAuthority("", "k"), CodeInvalid) // unconfirmed (UC-2)
+	wantCode(t, y.register("k"), CodeInvalid) // unconfirmed (UC-2)
 	must(t, y.b.Lock())
 	must(t, y.b.UnlockWithSecurityKey(""))
 }

@@ -130,10 +130,12 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   die App zuerst lokal (Gerätedatensatz und ein versiegeltes Einrichtungsjournal) und legt erst dann das Konto beim
   Server an. Ist der Server nicht erreichbar, schließt das nächste Entsperren mit dem Key die Einrichtung ab; lehnt
   er ab (z. B. ein ungültiges Einladungstoken), kann man die Einrichtung auf dem Sperrbildschirm verwerfen, auch nach
-  einem Neustart der App. Danach bietet die App an, jeden Key als **Kontoschlüssel** (Passkey des Kontos) zu
-  registrieren (`keyauthority.go`, zweimal berühren): Mit Key und PIN lässt sich dann ein neues Gerät anmelden, das
+  einem Neustart der App. Danach trägt die App als letzten Schritt jeden Key als **Kontoschlüssel** (Passkey des
+  Kontos) ein (`keyauthority.go`, zweimal berühren; der Dialog kommt nach jedem Entsperren wieder, bis der Key
+  eingetragen ist oder „Nur für dieses Gerät“ gewählt wurde): Mit Key und PIN lässt sich dann ein neues Gerät anmelden, das
   unbestätigt bleibt und allen Geräten gemeldet wird. Wer „Nur dieses Gerät schützen“ wählt, behält die Keys als
-  Schlösser dieses Geräts; registrieren lässt sich ein Key später jederzeit in den Einstellungen.
+  Schlösser dieses Geräts; registrieren lässt sich ein Key später jederzeit in den Einstellungen. Auch ein Key, der
+  später in den Einstellungen dazukommt, wird gleich Kontoschlüssel, außer „Nur für dieses Gerät“ ist angehakt.
 - **Koppeln und Wiederherstellen mit Security-Key** (`joinkeys.go`): Dieselbe Wegwahl wie beim neuen Konto. Die Keys
   werden verankert, bevor das Gerät beitritt: beim Koppeln vor dem Kopplungscode (dafür fragt die App die RP-ID des
   Kontos, Standard `symbolon.space`), beim Wiederherstellen nach dem Fingerabdruck-Vergleich und vor dem Code. Ein
@@ -721,8 +723,16 @@ und an den Einträgen und gibt nur diese frei.
 
 ## Benachrichtigungen (spec/17)
 
-Die Desktop-App bekommt keine Pings (spec/17 §10): Sie synchronisiert beim Entsperren und bei Benutzung, und eine
-dauerhafte Push-Verbindung wäre eine zusätzliche lauschende Komponente mit eigener Abhängigkeit. Die Methoden
+Die App zeigt eine Meldung des Systems, wenn etwas auf den Benutzer wartet und er gerade in einem anderen Fenster ist: die
+Anfrage eines KI-Agenten, ein Programm, das einen SSH-Schlüssel benutzen will, oder ein Browser, der sich verbinden
+möchte (`desktop/notify.go`). Die Texte nennen weder Agent noch Secret. Ein Klick holt das Fenster nach vorn, und die
+Meldung verschwindet, sobald nichts mehr wartet. Unter Linux läuft das über das Desktop-Portal (ohne weitere Berechtigung im
+Flatpak), unter macOS über die Mitteilungszentrale. Ausschalten: „Einstellungen“ → „Meldungen auf diesem Computer
+zeigen“.
+
+Anfragen von KI-Agenten fragt die App alle 5 Sekunden ab, aber nur entsperrt; gesperrt oder geschlossen meldet sie nur das
+Handy. Pings vom Server bekommt die App nicht (spec/17 §10): Eine dauerhafte Push-Verbindung wäre eine zusätzliche
+lauschende Komponente mit eigener Abhängigkeit. Die Methoden
 `PushConfig`, `RegisterPush`, `UnregisterPush` und `PushReceived` von `internal/vaultapp.App` sind deshalb nicht
 Teil der `Bindings`; nur `mobile` nutzt sie.
 

@@ -183,7 +183,7 @@ const securityKeyCases: [keyof SecurityKeyBackend, string, unknown[]][] = [
   ['removeSecurityKey', 'RemoveSecurityKey', ['id']],
   ['renameSecurityKey', 'RenameSecurityKey', ['id', 'n']],
   ['removeKeyStoreCopy', 'RemoveKeyStoreCopy', ['1234']],
-  ['registerKeyAuthority', 'RegisterKeyAuthority', ['1234', 'YubiKey 5 Series']],
+  ['registerKeyAuthority', 'RegisterKeyAuthority', ['1234', 'YubiKey 5 Series', ['a'], true]],
   ['declineKeyAuthority', 'DeclineKeyAuthority', ['id']],
   ['readKeyPasskeys', 'ReadKeyPasskeys', ['1234', 'YubiKey A']],
   ['setKeyPasskey', 'SetKeyPasskey', ['item', 'YubiKey A', true]],

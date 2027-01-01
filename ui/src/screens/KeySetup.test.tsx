@@ -17,7 +17,7 @@ const HARDWARE = 'Dieses Gerät wird als hardwaregeschützt registriert: Jeder S
 const SOFTWARE = 'Dieses Gerät wird nicht als hardwaregeschützt registriert, weil die Herkunft eines Schlüssels nicht bestätigt ist.';
 const PENDING =
   'Die Einrichtung ist noch nicht abgeschlossen. Entsperre mit deinem Schlüssel, um das Konto beim Server anzulegen.';
-const OFFER = 'Mach deinen Sicherheitsschlüssel zum Kontoschlüssel: Dann meldest du dich mit ihm auch auf einem neuen Gerät an.';
+const OFFER = 'Schlüssel im Konto eintragen';
 const REFUSED = 'Der Server hat die Einrichtung abgelehnt (z. B. ein ungültiger Einladungscode).';
 
 function setup(options: FakeOptions = { securityKey: 'available' }) {
@@ -324,7 +324,7 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
     expect(screen.getByText(PENDING)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Mit Sicherheitsschlüssel entsperren' }));
     await enterPin(user);
-    expect(await screen.findByRole('heading', { name: 'Alle Einträge' })).toBeTruthy();
+    expect(await screen.findByText(OFFER)).toBeTruthy();
     expect((await key.getSecurityKey()).setupPending).toBe(false);
   });
 

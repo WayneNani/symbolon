@@ -17,7 +17,7 @@ export function fakeName(name: string): string {
 
 /** In-memory SettingsBackend for tests and the preview. */
 export class FakeSettings implements SettingsBackend {
-  private current: Settings = { idleLockMinutes: 5, clipboardSeconds: 30, breachCheck: false, breachAvailable: true };
+  private current: Settings = { idleLockMinutes: 5, clipboardSeconds: 30, breachCheck: false, breachAvailable: true, quiet: false };
   /** Test hook: the next call rejects with "unavailable". */
   fail = false;
 

@@ -192,7 +192,7 @@ func TestKeyAuthority(t *testing.T) {
 	x.app.cfg.SecurityKeys = func() ([]ctap.Conn, error) { return []ctap.Conn{conn}, nil }
 	// The name in NFC (decomposed it is longer than the bound), at the bound.
 	name := strings.Repeat("e\u0301", account.MaxName/2) + strings.Repeat("x", account.MaxName%2)
-	must(t, x.b.RegisterKeyAuthority("", name))
+	must(t, x.register(name))
 	if !conn.Closed() {
 		t.Fatal("the connection stays open")
 	}
@@ -217,7 +217,7 @@ func TestKeyAuthority(t *testing.T) {
 	}
 	online := x.app.s.conn
 	for _, x.app.s.conn = range []Conn{offlineConn{}, online} {
-		wantCode(t, x.b.RegisterKeyAuthority("", "again"), CodeInvalid) // no anchor without an authority entry left
+		wantCode(t, x.register("again"), CodeInvalid) // no anchor without an authority entry left
 	}
 	// The paired anchor survives a lock; the first unlock with the authority entry removes it.
 	must(t, x.b.Lock())
@@ -266,7 +266,7 @@ func TestKeyAuthorityDeviceOnly(t *testing.T) {
 	if st.AuthorityPending || !st.Keys[0].DeviceOnly {
 		t.Fatalf("declined %+v", st)
 	}
-	must(t, y.b.RegisterKeyAuthority("", "Schlüssel"))
+	must(t, y.register("Schlüssel"))
 	if len(passkeys(y)) != 1 {
 		t.Fatal("not registered")
 	}
@@ -280,30 +280,30 @@ func TestKeyAuthorityRefused(t *testing.T) {
 	w := newWorld(t)
 	x := keyAccount(t, w, false)
 	for _, name := range []string{"", strings.Repeat("x", account.MaxName+1)} {
-		wantCode(t, x.b.RegisterKeyAuthority("", name), CodeInvalid)
+		wantCode(t, x.register(name), CodeInvalid)
 	}
 	x.app.cfg.SecurityKeys = nil
-	wantCode(t, x.b.RegisterKeyAuthority("", "k"), CodeUnavailable)
+	wantCode(t, x.register("k"), CodeUnavailable)
 	x.app.cfg.SecurityKeys = func() ([]ctap.Conn, error) { return nil, nil }
-	wantCode(t, x.b.RegisterKeyAuthority("", "k"), CodeSecurityKey) // no key
+	wantCode(t, x.register("k"), CodeSecurityKey) // no key
 	other := ctaptest.New(ctaptest.Config{BuiltInUV: true})
 	x.plug(other)
-	wantCode(t, x.b.RegisterKeyAuthority("", "k"), CodeKeyNotEnrolled)
+	wantCode(t, x.register("k"), CodeKeyNotEnrolled)
 	x.app.cfg.SecurityKeys = func() ([]ctap.Conn, error) { return []ctap.Conn{other.Conn(), x.confirmed.Conn()}, nil }
-	wantCode(t, x.b.RegisterKeyAuthority("", "k"), CodeSecurityKey) // two keys
+	wantCode(t, x.register("k"), CodeSecurityKey) // two keys
 	x.plug(x.confirmed)
 	w.net.wa.beginErr = errInjected
-	if err := x.app.RegisterKeyAuthority(t.Context(), "", "k"); !errors.Is(err, errInjected) {
+	if err := x.registerWith(t.Context(), "k"); !errors.Is(err, errInjected) {
 		t.Fatal(err)
 	}
 	w.net.wa.beginErr = nil
 	w.net.wa.finishErr = errInjected
-	if err := x.app.RegisterKeyAuthority(t.Context(), "", "k"); !errors.Is(err, errInjected) {
+	if err := x.registerWith(t.Context(), "k"); !errors.Is(err, errInjected) {
 		t.Fatal(err)
 	}
 	w.net.wa.finishErr = nil
 	w.net.wa.storeOther = true
-	wantCode(t, x.b.RegisterKeyAuthority("", "k"), CodeSecurityKey)
+	wantCode(t, x.register("k"), CodeSecurityKey)
 	w.net.wa.storeOther = false
 	if len(x.app.s.rec.SecurityKeys) != 1 || len(passkeys(x)) != 0 || len(w.net.wa.creds) != 0 {
 		t.Fatal("something was kept")
@@ -314,16 +314,16 @@ func TestKeyAuthorityRefused(t *testing.T) {
 		x.app.Lock()
 		return x.confirmed.Opener()()
 	}
-	wantCode(t, x.b.RegisterKeyAuthority("", "k"), CodeLocked)
+	wantCode(t, x.register("k"), CodeLocked)
 	x.plug(x.confirmed)
 	must(t, x.b.UnlockWithSecurityKey(""))
 	w.net.wa.onFinish = x.app.Lock
 	revoked := len(w.net.revoked)
-	wantCode(t, x.b.RegisterKeyAuthority("", "k"), CodeLocked)
+	wantCode(t, x.register("k"), CodeLocked)
 	if len(w.net.revoked) != revoked+1 {
 		t.Fatal("the credential was not revoked")
 	}
-	wantCode(t, x.b.RegisterKeyAuthority("", "k"), CodeLocked)
+	wantCode(t, x.register("k"), CodeLocked)
 }
 
 // keyAccountTwo sets up an account with both keys of the desk (05 §1.1 steps 1–6): the confirmed key's anchor is the
@@ -366,9 +366,9 @@ func TestKeyAuthorityRemovePaired(t *testing.T) {
 	if !st.AuthorityPending || len(st.Keys) != 2 || !st.Keys[0].CanRegister || !st.Keys[1].CanRegister {
 		t.Fatalf("two keys %+v", st)
 	}
-	must(t, x.b.RegisterKeyAuthority("", "eins"))
+	must(t, x.register("eins"))
 	x.plug(x.plain)
-	must(t, x.b.RegisterKeyAuthority("", "zwei"))
+	must(t, x.register("zwei"))
 	ids := entryIDs(x) // anchor c, anchor p, authority c, authority p
 	if len(ids) != 4 || x.app.s.keyCount() != 2 || len(passkeys(x)) != 2 {
 		t.Fatalf("entries %v", ids)
@@ -390,7 +390,7 @@ func TestKeyAuthorityRemovePaired(t *testing.T) {
 
 	// By the anchor: the authority entry goes as well.
 	y := keyAccountTwo(t, newWorld(t))
-	must(t, y.b.RegisterKeyAuthority("", "eins"))
+	must(t, y.register("eins"))
 	ids = entryIDs(y) // anchor c, anchor p, authority c
 	must(t, y.b.RemoveSecurityKey(ids[0]))
 	if got := entryIDs(y); !slices.Equal(got, []string{ids[1]}) || len(y.app.s.anchors) != 0 ||
@@ -417,7 +417,7 @@ func TestKeyAuthorityRemovedDuring(t *testing.T) {
 		return x.confirmed.Opener()()
 	}
 	revoked := len(w.net.revoked)
-	wantCode(t, x.b.RegisterKeyAuthority("", "k"), CodeChanged)
+	wantCode(t, x.register("k"), CodeChanged)
 	if len(w.net.revoked) != revoked+1 || len(w.net.wa.creds) != 0 || len(passkeys(x)) != 0 {
 		t.Fatal("the credential was kept")
 	}
@@ -464,7 +464,7 @@ func TestKeyEntriesBound(t *testing.T) {
 		if s.keyCount() != 2 || s.registrable(list[size-1]) != nil {
 			t.Fatalf("%d entries: %d keys", size, s.keyCount())
 		}
-		wantCode(t, x.b.RegisterKeyAuthority("", "k"), CodeInvalid)
+		wantCode(t, x.b.RegisterKeyAuthority("", "k", []string{list[size-1].id()}, true), CodeInvalid)
 		wantCode(t, x.b.EnrollSecurityKey(""), CodeInvalid)
 	}
 	entries(maxKeyEntries, map[int]int{1: 0, 3: 2, 5: 4, 7: 6})
@@ -519,12 +519,12 @@ func TestKeyAuthorityFaults(t *testing.T) {
 		n    int
 	}{{"probe", getAssertion, 1}, {"registration", makeCredential, 1}, {"assertion", getAssertion, 2}} {
 		fail(c.cmd, c.n)
-		wantCode(t, x.b.RegisterKeyAuthority("", "k"), CodeSecurityKey)
+		wantCode(t, x.register("k"), CodeSecurityKey)
 		nothing(c.what)
 	}
 	fail(0, 0)
 	w.net.rpID = "other.example.org"
-	if err := x.app.RegisterKeyAuthority(t.Context(), "", "k"); err == nil {
+	if err := x.registerWith(t.Context(), "k"); err == nil {
 		t.Fatal("options for another RP ID")
 	}
 	w.net.rpID = ""
@@ -536,7 +536,7 @@ func TestKeyAuthorityFaults(t *testing.T) {
 		must(t, err)
 	}
 	revoked := len(w.net.revoked)
-	if err := x.app.RegisterKeyAuthority(t.Context(), "", "k"); err == nil || len(w.net.revoked) != revoked+1 {
+	if err := x.registerWith(t.Context(), "k"); err == nil || len(w.net.revoked) != revoked+1 {
 		t.Fatalf("log refused: %v", err)
 	}
 	nothing("log")
@@ -546,12 +546,12 @@ func TestKeyAuthorityFaults(t *testing.T) {
 	// The upload fails: nothing appended, revoked; the registration can be repeated.
 	yw.wa.onFinish = func() { yw.appendFailAt = yw.appends + 1 }
 	revoked = len(yw.revoked)
-	if err := y.app.RegisterKeyAuthority(t.Context(), "", "k"); !errors.Is(err, errInjected) ||
+	if err := y.registerWith(t.Context(), "k"); !errors.Is(err, errInjected) ||
 		len(yw.revoked) != revoked+1 || len(passkeys(y)) != 0 || len(y.app.s.rec.SecurityKeys) != 1 {
 		t.Fatalf("upload: %v", err)
 	}
 	yw.wa.onFinish, yw.appendFailAt = nil, 0
-	must(t, y.b.RegisterKeyAuthority("", "k"))
+	must(t, y.register("k"))
 	must(t, y.b.Lock())
 	must(t, y.b.UnlockWithSecurityKey(""))
 	if len(y.app.s.rec.SecurityKeys) != 1 || y.app.s.rec.SecurityKeys[0].Authority == nil {
@@ -566,7 +566,7 @@ func TestKeyAuthorityFaults(t *testing.T) {
 		zw := z.app.cfg.Net.(*memNet)
 		put := func() {}
 		zw.wa.onFinish = func() { put = replaceDir(t, filepath.Join(z.dir, file)) }
-		if err := z.app.RegisterKeyAuthority(t.Context(), "", "k"); err == nil || len(zw.revoked) != 0 {
+		if err := z.registerWith(t.Context(), "k"); err == nil || len(zw.revoked) != 0 {
 			t.Fatalf("%s written: %v", file, err)
 		}
 		put()
@@ -575,7 +575,7 @@ func TestKeyAuthorityFaults(t *testing.T) {
 		if len(passkeys(z)) != 1 || len(z.app.s.rec.SecurityKeys) != 1 || z.app.s.paired(anchor) {
 			t.Fatalf("%s: %d passkeys, entries %d", file, len(passkeys(z)), len(z.app.s.rec.SecurityKeys))
 		}
-		must(t, z.b.RegisterKeyAuthority("", "k"))
+		must(t, z.register("k"))
 		if len(passkeys(z)) != 1 || len(zw.revoked) != 0 || len(z.app.s.rec.SecurityKeys) != 2 || !z.app.s.paired(anchor) {
 			t.Fatalf("%s: not taken: %d passkeys, %d entries", file, len(passkeys(z)), len(z.app.s.rec.SecurityKeys))
 		}
@@ -646,7 +646,7 @@ func TestKeyAuthorityNotRegistrable(t *testing.T) {
 	req := newAccount()
 	req.RPID = own
 	x := keyAccountFor(t, w, req, false)
-	must(t, x.b.RegisterKeyAuthority("", "k"))
+	must(t, x.register("k"))
 	must(t, x.b.Lock())
 	must(t, x.b.UnlockWithSecurityKey("")) // the anchor goes
 	third := x.attested(nil)
@@ -701,7 +701,7 @@ func TestKeyAuthorityNotRegistrable(t *testing.T) {
 		if st.AuthorityPending || st.Keys[1].CanRegister {
 			t.Fatalf("local %v: %+v", local, st)
 		}
-		wantCode(t, x.b.RegisterKeyAuthority("", "k"), CodeInvalid)
+		wantCode(t, x.register("k"), CodeInvalid)
 		x.app.s.conn, x.app.s.local = conn, nil
 	}
 	// The authority entry before an anchor of a lower RP ID: the authority entry first.
@@ -721,7 +721,7 @@ func TestKeyAuthorityNotRegistrable(t *testing.T) {
 func TestKeyAuthorityUnlockOrder(t *testing.T) {
 	w := newWorld(t)
 	x := keyAccount(t, w, false)
-	must(t, x.b.RegisterKeyAuthority("", "k"))
+	must(t, x.register("k"))
 	must(t, x.b.Lock())
 	put := func() {}
 	w.net.onGossip = func() error {
@@ -747,5 +747,49 @@ func TestKeyAuthorityUnlockOrder(t *testing.T) {
 		must(t, x.b.Lock())
 		x.plug(k)
 		must(t, x.b.UnlockWithSecurityKey(""))
+	}
+}
+
+// keyIDs are the ids of this device's keys as the app shows them.
+func (x *desk) keyIDs() []string {
+	x.w.t.Helper()
+	st, err := x.b.GetSecurityKey()
+	must(x.w.t, err)
+	ids := make([]string, len(st.Keys))
+	for i, k := range st.Keys {
+		ids[i] = k.ID
+	}
+	return ids
+}
+
+// register makes the connected key a key to the account, whichever of this device's keys it is; the user accepts any.
+func (x *desk) register(name string) error {
+	return x.b.RegisterKeyAuthority("", name, x.keyIDs(), true)
+}
+
+func (x *desk) registerWith(ctx context.Context, name string) error {
+	return x.app.RegisterKeyAuthority(ctx, "", name, x.keyIDs(), true)
+}
+
+// TestKeyAuthorityChoice (05 SK-4a): only a key the user was asked about becomes a key to the account, and one of unconfirmed
+// origin only after they accepted that.
+func TestKeyAuthorityChoice(t *testing.T) {
+	x := keyAccountTwo(t, newWorld(t))
+	ids := x.keyIDs()
+	x.plug(x.plain)
+	wantCode(t, x.b.RegisterKeyAuthority("", "k", ids[:1], true), CodeKeyNotEnrolled)
+	wantCode(t, x.b.RegisterKeyAuthority("", "k", nil, true), CodeInvalid)
+	wantCode(t, x.b.RegisterKeyAuthority("", "k", ids, false), CodeKeyUnconfirmed)
+	if len(passkeys(x)) != 0 {
+		t.Fatal("registered")
+	}
+	must(t, x.b.RegisterKeyAuthority("", "k", ids, true))
+	x.plug(x.confirmed)
+	must(t, x.b.RegisterKeyAuthority("", "k", ids, false))
+	r, err := x.b.GetSecurityReport()
+	must(t, err)
+	named := slices.DeleteFunc(r.Devices, func(d DeviceView) bool { return d.Name != "k" }) // neither had a name of its own
+	if len(passkeys(x)) != 2 || len(named) != 2 {
+		t.Fatalf("registered %+v", r.Devices)
 	}
 }

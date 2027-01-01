@@ -459,3 +459,46 @@ func firstAgentRequest(b *Bindings) (*AgentApproval, error) {
 	}
 	return &vs[0], err
 }
+
+// TestAgentNotification (17 §10): the host hears of every new request once, and when none is open any more or the lock ends the watch.
+func TestAgentNotification(t *testing.T) {
+	w, x := paired(t)
+	var heard []bool
+	x.app.cfg.OnAgentRequest = func(open bool) { heard = append(heard, open) }
+	poll := func(want ...bool) {
+		t.Helper()
+		_, err := x.b.GetAgentRequests()
+		must(t, err)
+		if !slices.Equal(heard, want) {
+			t.Fatalf("heard %v, want %v", heard, want)
+		}
+		heard = nil
+	}
+	poll()
+	m := w.agentOf(t)
+	w.ask(t, m, "api.example.org")
+	w.clock.advance(agentSyncEvery)
+	poll(true)
+	poll()
+	conn := x.app.s.conn
+	x.app.s.conn = &failingAgents{conn, func() bool { return true }}
+	if _, err := x.b.GetAgentRequests(); err == nil || len(heard) != 0 {
+		t.Fatalf("%v, heard %v", err, heard) // unknown is not "none"
+	}
+	x.app.s.conn = conn
+	must(t, x.b.Lock())
+	_, err := x.b.GetAgentRequests()
+	wantCode(t, err, CodeLocked)
+	must(t, x.b.Unlock())
+	poll(false, true)
+	got, err := firstAgentRequest(x.b)
+	must(t, err)
+	must(t, x.b.AnswerAgentRequest(got.ID, got.Hash, "deny"))
+	w.ask(t, m, "api.example.org")
+	poll(true) // another request in place of the first
+	got, err = firstAgentRequest(x.b)
+	must(t, err)
+	must(t, x.b.AnswerAgentRequest(got.ID, got.Hash, "deny"))
+	poll(false)
+	poll()
+}

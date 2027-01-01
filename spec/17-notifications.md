@@ -224,9 +224,16 @@ it. iOS therefore uses a **relay** that speaks WebPush on one side and APNs on t
 
 ## 10. CLI, desktop and browser extension
 
-No pings. The CLI syncs on every command, the desktop app on unlock, on use and periodically while unlocked, and the
-browser extension asks the desktop app. A long-lived push connection on a desktop would add a listening component
-and a dependency for little gain.
+No pings. The CLI syncs on every command, the desktop app on unlock and on use, and the browser extension asks the
+desktop app. A long-lived push connection on a desktop would add a listening component and a dependency for little gain.
+
+The desktop app shows notifications of its own computer for what waits for the user: an open agent request (23 AG-9),
+which it asks the server for every 5 seconds while unlocked, a confirmation of the SSH agent (09 SA-18) and the pairing
+of a browser (14 BX-11). A locked app knows of no agent request; the phone does. The texts are fixed and name no agent,
+secret or host, because a lock screen may show them (as NT-13). None is shown while the app has the focus (Linux) or with
+the setting `quiet`; it is withdrawn when nothing waits any more, and that of an agent request
+also when the app locks. On Linux it goes through the desktop portal, which needs
+no permission of the Flatpak, and a click only brings the window to the front; on macOS through the notification center.
 
 ## 11. Tests
 

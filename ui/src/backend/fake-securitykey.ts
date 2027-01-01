@@ -129,7 +129,9 @@ export class FakeSecurityKey implements SecurityKeyBackend {
   }
 
   private add(authority = false): void {
-    const aaguid = FAKE_AAGUIDS[this.serial % FAKE_AAGUIDS.length] ?? '';
+    const index = this.nextConfirmed === null ? this.serial % FAKE_AAGUIDS.length : Number(!this.nextConfirmed);
+    const aaguid = FAKE_AAGUIDS[index] ?? '';
+    this.nextConfirmed = null;
     this.serial++;
     this.keys.push({ id: `fake-key-${String(this.serial)}`, name: '', aaguid, authority, deviceOnly: false });
   }
@@ -248,6 +250,7 @@ export class FakeSecurityKey implements SecurityKeyBackend {
       }
       this.check(pin);
       this.add();
+      this.connected = `fake-key-${String(this.serial)}`;
       resolve();
     });
   }
@@ -301,20 +304,23 @@ export class FakeSecurityKey implements SecurityKeyBackend {
    * side, then a ceremony as enrollSecurityKey (the test hook `fail`, the PIN). The key is listed once afterwards
    * (KS-14f).
    */
-  registerKeyAuthority(pin: string, name: string): Promise<void> {
+  registerKeyAuthority(pin: string, name: string, keys: readonly string[], anyway: boolean): Promise<void> {
     return new Promise((resolve) => {
       this.unlockedOnly();
-      if (name.trim() === '' || !this.keys.some((k) => !k.authority)) {
+      if (name.trim() === '' || !this.keys.some((k) => !k.authority && keys.includes(k.id))) {
         throw new BackendError('invalid');
       }
       this.check(pin);
       const key =
-        this.connected === null ? this.keys.find((k) => !k.authority) : this.keys.find((k) => k.id === this.connected);
-      if (key === undefined || key.authority) {
+        this.connected === null ? this.keys.find((k) => !k.authority && keys.includes(k.id)) : this.keys.find((k) => k.id === this.connected);
+      if (key === undefined || key.authority || !keys.includes(key.id)) {
         throw new BackendError('security-key-unknown');
       }
+      if (FAKE_MODELS[key.aaguid] === undefined && !anyway) {
+        throw new BackendError('security-key-unconfirmed');
+      }
       key.authority = true;
-      key.name = name.trim();
+      key.name ||= name.trim();
       this.registered.push({ id: key.id, name: key.name });
       resolve();
     });

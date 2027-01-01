@@ -148,7 +148,7 @@ ReadKeyPasskeys(string, string) (KeyPasskeys, error)
 ReceivePairing(string) (PairingRequestView, error)
 RecoverWithKeys(bool) (KeySetup, error)
 RefreshIcons() (int, error)
-RegisterKeyAuthority(string, string) (error)
+RegisterKeyAuthority(string, string, []string, bool) (error)
 ReleaseOrg(string) (ReleaseResult, error)
 ReleaseVault(string) (error)
 RemoveAccount(string) (error)
@@ -352,7 +352,7 @@ SecurityFinding {itemId: string, vaultId: string, title: string, category: strin
 SecurityKeyUnlock {available: bool, enrolled: bool, keys: []SecurityKeyView, keyStoreCopy: bool, max: number, setupPending: bool, setupRefused: bool, authorityPending: bool}
 SecurityKeyView {id: string, name: string, aaguid: string, authority: bool, model: string, canRegister: bool, deviceOnly: bool}
 SecurityReport {exposed: number, reused: number, weak: number, old: number, totpCapable: number, passkeyCapable: number, oneWay: number, weakWay: number, breachCheck: BreachCheck, recoveryCodes: RecoveryCodes, findings: []SecurityFinding, devices: []DeviceView, events: []SecurityEvent}
-Settings {idleLockMinutes: number, clipboardSeconds: number, breachCheck: bool, breachAvailable: bool}
+Settings {idleLockMinutes: number, clipboardSeconds: number, breachCheck: bool, breachAvailable: bool, quiet: bool}
 Setup {kind: string, keyStore: *string, code: *string, accounts: []AccountChoice}
 SetupKey {id: string, name: string, confirmed: bool, model: string}
 ShareLinkDraft {fieldIds: []string, urls: bool, notes: bool, title: *string, expiresHours: number, maxViews: number, password: *string, email: *string, allowPrivateKey: bool}

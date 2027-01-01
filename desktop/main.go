@@ -71,10 +71,11 @@ func run() int {
 	store, storage := keyStore(dir)
 	cfg := vaultapp.Config{Dir: dir, Store: store, Storage: storage, TPM: tpmStore(), Net: vaultapp.NewClientConnector(nil),
 		Clipboard: rt, Desktop: rt, Dialogs: rt, OnLock: rt.emitLock, Platform: platform, OnSSH: rt.emitSSH,
-		OnBrokenChain: rt.emitBroken, OnTouch: rt.emitTouch, Breach: pwned.New(nil, nil), SecurityKeys: hidbroker.Desktop(os.Getenv),
+		OnAgentRequest: rt.emitAgent, OnBrokenChain: rt.emitBroken, OnTouch: rt.emitTouch, Breach: pwned.New(nil, nil), SecurityKeys: hidbroker.Desktop(os.Getenv),
 		AutoType: newAutoTyper(rt), AgentSocket: agentSocket(), BrowserSetup: browserSetup(), ImportWorker: importWorker(),
 		Ready: guardReady}
 	app := vaultapp.New(cfg)
+	rt.quiet = app.Quiet
 	serveBrowser(app, rt)
 	err = wails.Run(&options.App{
 		Title:     "Symbolon",
@@ -98,6 +99,7 @@ func run() int {
 			rt.start(ctx)
 			installGuard()
 			watchLock(ctx, app)
+			go rt.notes.start(ctx, rt.raise)
 			if platform == "linux" { // the updates on macOS need signed releases (docs/desktop.md)
 				go checkUpdates(ctx, dir)
 			}

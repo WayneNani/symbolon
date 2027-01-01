@@ -131,7 +131,7 @@ symbolon unlock --key --server https://vault.example.org --account alice --name 
 - In den Apps: „Security Key“ beim Einrichten und bei den Geräten. Überall nur über USB, auch am Handy (NFC, Bluetooth,
   Handy als Authenticator: OI-231).
 - In der Desktop-App kann ein Security-Key zusätzlich das **Entsperren** übernehmen (Einstellungen →
-  Sicherheitsschlüssel); das ist keine Autorität des Kontos, sondern nur ein Schloss für dieses eine Gerät.
+  Sicherheitsschlüssel); er wird dabei auch ein Schlüssel zum Konto, außer du wählst „Nur für dieses Gerät“.
 - **Synchronisierte Passkeys** (iCloud, Google) sind bequemer, aber dann kann auch das Plattformkonto deinen Tresor
   öffnen. Gerätegebundene Security-Keys sind die sicherere Wahl.
 

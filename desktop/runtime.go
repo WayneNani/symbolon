@@ -22,8 +22,10 @@ const (
 // runtimeShell implements the platform interfaces of vaultapp with the Wails runtime. The runtime needs the
 // context Wails passes to OnStartup; bindings are only called after it.
 type runtimeShell struct {
-	mu  sync.Mutex
-	ctx context.Context
+	mu    sync.Mutex
+	ctx   context.Context
+	notes notifier
+	quiet func() bool // the user switched the notifications off (vaultapp.App.Quiet)
 }
 
 func (r *runtimeShell) start(ctx context.Context) {
@@ -73,6 +75,7 @@ func (r *runtimeShell) SaveFile(title, name string) (string, error) {
 
 // emitLock tells the UI about a lock change (also the idle lock and the screen lock).
 func (r *runtimeShell) emitLock(state string) {
+	r.notify("ssh", false) // it may have waited for the unlock
 	if ctx := r.context(); ctx != nil {
 		runtime.EventsEmit(ctx, lockEvent, state)
 	}
@@ -81,16 +84,12 @@ func (r *runtimeShell) emitLock(state string) {
 // emitSSH tells the UI that the SSH agent's dialog changed. When the agent needs the user the window comes to the
 // front, so that the confirmation dialog (or the lock screen during an unlock on demand) is seen before it runs out.
 func (r *runtimeShell) emitSSH(attention bool) {
-	ctx := r.context()
-	if ctx == nil {
-		return
-	}
-	if attention {
-		runtime.WindowUnminimise(ctx)
-		runtime.WindowShow(ctx)
-	}
-	runtime.EventsEmit(ctx, sshEvent)
+	r.notify("ssh", attention)
+	r.emitAttention(sshEvent, attention)
 }
+
+// emitAgent shows that a request of an AI agent waits. The window stays where it is: the user asked for nothing just now.
+func (r *runtimeShell) emitAgent(open bool) { r.notify("agent", open) }
 
 // emitBroken tells the UI that a question about damaged changes of a vault opened or closed (spec/04 HD-12).
 func (r *runtimeShell) emitBroken(attention bool) { r.emitAttention(brokenEvent, attention) }
@@ -104,7 +103,10 @@ func (r *runtimeShell) emitTouch(n int) {
 
 // emitBrowser tells the UI that a browser extension's pairing dialog opened or closed (spec/14 BX-11); the window
 // comes to the front so that the user sees where to type the code.
-func (r *runtimeShell) emitBrowser(attention bool) { r.emitAttention(browserEvent, attention) }
+func (r *runtimeShell) emitBrowser(attention bool) {
+	r.notify("browser", attention)
+	r.emitAttention(browserEvent, attention)
+}
 
 func (r *runtimeShell) emitAttention(event string, attention bool) {
 	ctx := r.context()
@@ -112,8 +114,7 @@ func (r *runtimeShell) emitAttention(event string, attention bool) {
 		return
 	}
 	if attention {
-		runtime.WindowUnminimise(ctx)
-		runtime.WindowShow(ctx)
+		r.raise()
 	}
 	runtime.EventsEmit(ctx, event)
 }

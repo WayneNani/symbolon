@@ -209,7 +209,32 @@ func (s *session) agentVaults() []logs.ID {
 // is an empty list. The desktop dialog shows the first open one the user did not close (GetAgentRequests), the mobile
 // app lists them (Mobile.AgentRequests).
 func (a *App) agentRequests(ctx context.Context) (AgentRequests, error) {
-	return online(a, ctx, a.agentRequestsLocked)
+	return online(a, ctx, func(ctx context.Context, s *session) (AgentRequests, error) {
+		rs, err := a.agentRequestsLocked(ctx, s)
+		if err == nil {
+			a.tellAgents(rs.Open)
+		}
+		return rs, err
+	})
+}
+
+// tellAgents reports the change of the open requests to the host; a.mu is held.
+func (a *App) tellAgents(open []AgentApproval) {
+	told := a.toldAgents
+	a.toldAgents = map[string]bool{}
+	fresh := false
+	for _, r := range open {
+		if !told[r.Hash] {
+			fresh = true
+		}
+		a.toldAgents[r.Hash] = true
+	}
+	if fresh {
+		a.cfg.OnAgentRequest(true)
+	}
+	if len(told) > 0 && len(open) == 0 {
+		a.cfg.OnAgentRequest(false)
+	}
 }
 
 func (a *App) agentRequestsLocked(ctx context.Context, s *session) (AgentRequests, error) {

@@ -24,7 +24,7 @@ func keyAccountSheet(t *testing.T, w *world) (*keyDesk, RecoverySheet) {
 	must(t, err)
 	_, err = x.b.ConfirmAccount(sheet.Codes[0])
 	must(t, err)
-	must(t, x.b.RegisterKeyAuthority("", "k"))
+	must(t, x.register("k"))
 	if len(passkeys(x)) != 1 {
 		t.Fatal("the key is no authority")
 	}
@@ -110,7 +110,7 @@ func TestKeyPairing(t *testing.T) {
 		t.Fatalf("keys %+v", ks)
 	}
 	stored := len(w.net.wa.creds)
-	must(t, y.b.RegisterKeyAuthority("", "ignored"))
+	must(t, y.register("ignored"))
 	pk := passkeys(x)[0]
 	if len(w.net.wa.creds) != stored || len(passkeys(y)) != 1 {
 		t.Fatal("a second passkey for a key that is an authority")
@@ -120,7 +120,7 @@ func TestKeyPairing(t *testing.T) {
 		!bytes.Equal(entries[1].Credential, pk.CredentialID) || !y.app.s.paired(logs.HashOf(entries[0].Credential)) {
 		t.Fatalf("entries %+v", entries)
 	}
-	wantCode(t, y.b.RegisterKeyAuthority("", "k"), CodeInvalid) // no anchor left to register
+	wantCode(t, y.register("k"), CodeInvalid) // no anchor left to register
 	must(t, y.b.Lock())
 	must(t, y.b.UnlockWithSecurityKey(""))
 	if entries = y.app.s.rec.SecurityKeys; len(entries) != 1 || entries[0].Authority == nil || len(y.app.s.anchors) != 0 {
@@ -257,7 +257,7 @@ func TestKeyRecovery(t *testing.T) {
 	if a, ok := y.app.s.d.Log().Authority(authority); !ok || a.Storage != logs.StorageHardware {
 		t.Fatalf("authority %+v", a)
 	}
-	wantCode(t, y.b.RegisterKeyAuthority("", "k"), CodeInvalid) // only a confirmed device (UC-2)
+	wantCode(t, y.register("k"), CodeInvalid) // only a confirmed device (UC-2)
 	must(t, y.b.Lock())
 	must(t, y.b.UnlockWithSecurityKey(""))
 }
@@ -348,9 +348,9 @@ func TestKeyPairingOtherKey(t *testing.T) {
 	y := pairedWith(t, w, x, func(y *keyDesk) { y.plug(x.plain) })
 	conn := y.app.s.conn
 	y.app.s.conn = offlineConn{}
-	wantCode(t, y.b.RegisterKeyAuthority("", "plain"), CodeUnavailable) // x's passkey is not on this key
+	wantCode(t, y.register("plain"), CodeUnavailable) // x's passkey is not on this key
 	y.app.s.conn = conn
-	must(t, y.b.RegisterKeyAuthority("", "plain"))
+	must(t, y.register("plain"))
 	if len(passkeys(y)) != 2 {
 		t.Fatalf("%d passkeys", len(passkeys(y)))
 	}
@@ -366,7 +366,7 @@ func TestKeyTakeFaults(t *testing.T) {
 	fail := failKey(x)
 	for _, n := range []int{2, 3} { // the probe for the authority's credential, the assertion
 		fail(0x02, n)
-		if err := y.b.RegisterKeyAuthority("", "k"); err == nil || len(y.app.s.rec.SecurityKeys) != 1 {
+		if err := y.register("k"); err == nil || len(y.app.s.rec.SecurityKeys) != 1 {
 			t.Fatalf("fault %d: %v", n, err)
 		}
 	}

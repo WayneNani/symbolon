@@ -375,3 +375,44 @@ func TestTogetherTransport(t *testing.T) {
 		t.Fatalf("%d logs read through the transport, want 1", g.logs)
 	}
 }
+
+// TestRule_MV9_AheadVaults: the syncs of a transfer's two vaults, one of them of an org, send nothing alone when nothing is
+// new. What changes between two of them is seen by the second, whose answers are its own, and without Ahead nothing happens.
+func TestRule_MV9_AheadVaults(t *testing.T) {
+	f := newFam(t)
+	w, a, b, c := f.w, f.a, f.join(t, "bob"), f.join(t, "carol")
+	s := a.bundled(t)
+	a.round(t)
+	v, err := a.e.CreateVault(w.ctx, a.d, logs.VaultShared, &f.org.Org)
+	ok(t, err)
+	a.mustRead(t, v, 0)
+	a.grant(t, v, logs.RoleAdmin, b)
+	b.accepts(a)
+	b.accepts(c)
+	b.mustRead(t, v, 0)
+	synced := func() {
+		t.Helper()
+		end, err := a.e.AheadVaults(w.ctx, v, a.vault)
+		ok(t, err)
+		a.mustRead(t, v, 0)
+		a.mustRead(t, a.vault, 0)
+		end()
+	}
+	synced()
+	s.Reads, s.Alone = nil, nil
+	synced()
+	if len(s.Reads)+len(s.Alone) != 0 || s.Open() {
+		t.Fatalf("sent alone: %v %v, answers held: %t", s.Reads, s.Alone, s.Open())
+	}
+	b.grant(t, v, logs.RoleRead, c)
+	synced()
+	if r, _ := a.e.VaultLog(v).RoleAt(acct(c), a.e.VaultLog(v).Head()); r != logs.RoleRead {
+		t.Fatalf("the grant in between: %q", r)
+	}
+
+	a.alone = true
+	a.reopen()
+	end, err := a.e.AheadVaults(w.ctx, v)
+	ok(t, err)
+	end()
+}

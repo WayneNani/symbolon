@@ -1,6 +1,7 @@
 package items
 
 import (
+	"bytes"
 	"fmt"
 
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -166,6 +167,9 @@ func (r *Revision) Predecessor() (Triple, bool) {
 // Plain parses the authenticated plaintext (ParsePlain). A schema mismatch is ErrUnknownFormat; the revision itself
 // stays valid and is shown as an unsupported item (IT-9).
 func (r *Revision) Plain() (*Plain, error) { return ParsePlain(r.plain) }
+
+// SameContent reports whether r and o hold the same plaintext, byte for byte (04 MV-4); nil is a revision that did not open.
+func (r *Revision) SameContent(o *Revision) bool { return o != nil && bytes.Equal(r.plain, o.plain) }
 
 // Open verifies and decrypts the blob that the triple t of vault names (IT-1…IT-4, IT-6). t comes from an accepted head
 // or a verified successor (HI-1): nothing else says that the revision is part of the vault, so there is no way to open a

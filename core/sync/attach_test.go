@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/items"
@@ -91,6 +92,44 @@ func TestAttachmentRoundTrip(t *testing.T) { // AT-6, AT-10
 		for _, want := range tc.want {
 			if !errors.Is(err, want) {
 				t.Errorf("%s: %v, want %v", name, err, want)
+			}
+		}
+	}
+}
+
+// TestRule_MV5_Reader: the source of a copy gives the same data as a download, and reports a chunk that is withheld, moved or
+// cut off, also the empty last one of a file of whole chunks, which holds no data.
+func TestRule_MV5_Reader(t *testing.T) {
+	w := newWorld(t)
+	alice := w.create("alice")
+	for _, size := range []int{0, 5, items.ChunkSize, 2*items.ChunkSize + 1} {
+		tr := &attachTransport{Session: w.srv.Session(alice.d.Log().Account())}
+		data := bytes.Repeat([]byte("symbolon."), size/9+1)[:size]
+		rev, err := alice.attach(t, tr, logs.NewID(), data)
+		ok(t, err)
+		p, err := rev.Plain()
+		ok(t, err)
+		ref := &p.Attachments[0]
+		read := func() ([]byte, error) {
+			r, err := sync.NewAttachmentReader(w.ctx, tr, alice.vault, rev, ref)
+			if err != nil {
+				return nil, err
+			}
+			return io.ReadAll(r)
+		}
+		if got, err := read(); err != nil || !bytes.Equal(got, data) {
+			t.Fatalf("%d bytes: %d, %v", size, len(got), err)
+		}
+		for i := range ref.Chunks {
+			tr.swap = map[uint64]uint64{i: ref.Chunks}
+			if _, err := read(); !errors.Is(err, sync.ErrMissing) {
+				t.Errorf("%d bytes without chunk %d: %v", size, i, err)
+			}
+			if tr.swap[i] = (i + 1) % ref.Chunks; ref.Chunks == 1 {
+				continue
+			}
+			if _, err := read(); !errors.Is(err, items.ErrIntegrity) {
+				t.Errorf("%d bytes with another chunk %d: %v", size, i, err)
 			}
 		}
 	}

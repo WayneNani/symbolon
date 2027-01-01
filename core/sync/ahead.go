@@ -59,6 +59,21 @@ func (e *Engine) readHeads(ctx context.Context, vault ID) {
 	_, _ = e.cfg.Transport.GetHeads(ctx, vault, cur.Seq)
 }
 
+// AheadVaults is Ahead for an operation that first reads vaults together (04 MV-9): their logs, those of the orgs that own
+// them, and their heads. Call end right after the sync: an answer that is still held would hide from a later sync what the
+// server holds by then.
+func (e *Engine) AheadVaults(ctx context.Context, vaults ...ID) (end func(), err error) {
+	return e.together(ctx, func(ctx context.Context) {
+		for _, v := range vaults {
+			e.readLog(ctx, vaultLog(v))
+			if org := e.vault(v).log.Owner().Org; org != nil {
+				e.readLog(ctx, orgLog(org.Org))
+			}
+			e.readHeads(ctx, v)
+		}
+	})
+}
+
 // aheadReads asks for everything; the answers come later, so nothing here looks at results.
 func (e *Engine) aheadReads(ctx context.Context) {
 	t := e.cfg.Transport

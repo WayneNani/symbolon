@@ -134,12 +134,9 @@ type subject struct {
 // Check analyses the items (spec 10 §2–§7). Items in the trash, tombstones and unsupported items are skipped
 // (HE-4). The breach check runs last; its failure does not fail the check (HE-23).
 func Check(ctx context.Context, in []Input, opt Options) *Report {
-	var subs []*subject
-	for _, x := range in {
-		if s := newSubject(x, opt); s != nil {
-			subs = append(subs, s)
-		}
-	}
+	subs := make([]*subject, len(in))
+	items.Parallel(len(in), func(i int) { subs[i] = newSubject(in[i], opt) })
+	subs = slices.DeleteFunc(subs, func(s *subject) bool { return s == nil })
 	r := &Report{}
 	for _, s := range subs {
 		if len(s.passwords) > 0 {

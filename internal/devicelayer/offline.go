@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	stdsync "sync"
@@ -20,26 +22,36 @@ import (
 // and, after every write of the client state, keeps of them exactly what that state vouches for (prune): the entries
 // of every account, org and vault log up to its high-water mark or pin, chained back from it to genesis; per vault
 // the head record of the accepted head and the blobs of its triples (HD-7); and, as last served, the envelopes, the
-// TK envelopes and the vault list, which the engine authenticates on use (keys, epochs, roles). The copy is one file
-// beside the state under K_state (CS-2). Offline, Replay serves it to a new engine over the persisted state, which
+// TK envelopes and the vault list, which the engine authenticates on use (keys, epochs, roles). The copy is a few
+// files beside the state under K_state (CS-2): one with everything but the blobs, and the blobs spread over offlineParts
+// files by their hash, so that a change writes only what it touches. Offline, Replay serves it to a new engine over the persisted state, which
 // validates everything again against the same marks; nothing is ever written (ErrOffline).
 
-// Files of the offline copy beside the client state: the copy, and the digest of the copy last written, so that a
-// session finds out without reading the copy whether its own would differ.
+// Files of the offline copy beside the client state: everything but the blobs, the blobs (offlinePart), and the digests of
+// the files last written, so that a session finds out without reading the copy which of its own would differ.
 const (
 	FileOffline       = "offline"
 	FileOfflineDigest = "offline-digest"
 )
 
-// MaxOffline bounds the encoded copy. A larger copy is not kept (the file is emptied): the app then needs the server
-// to unlock, as before.
+// offlineParts is the number of files with the blobs; the first bits of a blob's hash name its file.
+const offlineParts = 64
+
+// offlinePart names the file with the blobs of part i.
+func offlinePart(i int) string { return fmt.Sprintf("%s-%02x", FileOffline, i) }
+
+// partOf returns the part of a blob.
+func partOf(h items.Hash) int { return int(h[0]) * offlineParts / 256 }
+
+// MaxOffline bounds each encoded file of the copy. What is larger is not kept (the file is emptied): the app then needs the
+// server for what it held.
 const MaxOffline = cbor.MaxInput - 4096
 
 // offlineLimit is MaxOffline; tests lower it.
 var offlineLimit = MaxOffline
 
 // offlineVersion is the format version of the copy.
-const offlineVersion = 1
+const offlineVersion = 2
 
 // ErrOffline: the device runs on its offline copy; the server is not reached and nothing is written.
 var ErrOffline = errors.New("offline: this device reads its own validated copy and writes nothing")
@@ -47,7 +59,7 @@ var ErrOffline = errors.New("offline: this device reads its own validated copy a
 // ErrOfflineCopy: the offline copy does not open or decode.
 var ErrOfflineCopy = errors.New("the offline copy does not open")
 
-// offlineFile is the stored copy, before sealing.
+// offlineFile is the stored copy without the blobs, before sealing.
 type offlineFile struct {
 	V              uint64             `cbor:"v"`
 	Logs           []offlineLog       `cbor:"logs"`
@@ -64,12 +76,16 @@ type offlineLog struct {
 	Entries [][]byte   `cbor:"entries"`
 }
 
-// offlineHead is the accepted head record of a vault and the blobs of its triples.
+// offlineHead is the accepted head record of a vault.
 type offlineHead struct {
-	Vault  logs.ID       `cbor:"vault"`
-	Seq    uint64        `cbor:"seq"`
-	Record []byte        `cbor:"record"`
-	Blobs  []offlineBlob `cbor:"blobs"`
+	Vault  logs.ID `cbor:"vault"`
+	Seq    uint64  `cbor:"seq"`
+	Record []byte  `cbor:"record"`
+}
+
+// offlineBlobs is the content of one part: blobs of the triples of the accepted heads, sorted by hash.
+type offlineBlobs struct {
+	Blobs []offlineBlob `cbor:"blobs"`
 }
 
 type offlineBlob struct {
@@ -119,7 +135,7 @@ type recording struct {
 	marks     map[logs.LogID]uint64 // the mark of each log at the last prune: candidates above it are replaced
 	heads     map[logs.ID]map[uint64][]head
 	headAt    map[logs.ID]uint64 // the accepted head of each vault at the last prune
-	blobs     map[logs.ID]map[items.Hash]sync.BlobData
+	blobs     map[items.Hash]sync.BlobData
 	envs      map[string][]sync.Envelope // by recipient tag
 	vaultEnvs map[string][]sync.Envelope // by vault id
 	vaults    []sync.Membership
@@ -129,7 +145,7 @@ type recording struct {
 func newRecording() *recording {
 	return &recording{logs: map[logs.LogID]map[uint64][]entry{}, marks: map[logs.LogID]uint64{},
 		heads: map[logs.ID]map[uint64][]head{}, headAt: map[logs.ID]uint64{},
-		blobs: map[logs.ID]map[items.Hash]sync.BlobData{}, envs: map[string][]sync.Envelope{},
+		blobs: map[items.Hash]sync.BlobData{}, envs: map[string][]sync.Envelope{},
 		vaultEnvs: map[string][]sync.Envelope{}}
 }
 
@@ -185,14 +201,7 @@ func (r *recording) addHead(vault logs.ID, raw []byte) {
 }
 
 // addBlob records a blob by its hash.
-func (r *recording) addBlob(vault logs.ID, b sync.BlobData) {
-	m := r.blobs[vault]
-	if m == nil {
-		m = map[items.Hash]sync.BlobData{}
-		r.blobs[vault] = m
-	}
-	m[items.Hash(crypto.Hash(b.Bytes))] = b
-}
+func (r *recording) addBlob(b sync.BlobData) { r.blobs[items.Hash(crypto.Hash(b.Bytes))] = b }
 
 // chain returns the entries of a log from genesis to mark, chained back from the mark (each entry's prev is the
 // hash of the one before), or false if the recording does not hold them.
@@ -251,34 +260,11 @@ func compareLogs(a, b logs.LogID) int {
 	return bytes.Compare(a.ID[:], b.ID[:])
 }
 
-// offlineDigest is what the digest of a copy covers: the hashes of its entries, heads and blobs instead of their
-// bytes, which they commit to, and the (small) envelopes and vault list themselves.
-type offlineDigest struct {
-	Logs           []digestLog        `cbor:"logs"`
-	Heads          []digestHead       `cbor:"heads"`
-	Envelopes      []offlineEnvelopes `cbor:"envelopes"`
-	VaultEnvelopes []offlineEnvelopes `cbor:"vault_envelopes"`
-	Vaults         []offlineMember    `cbor:"vaults"`
-	HasVaults      bool               `cbor:"has_vaults"`
-}
-
-type digestLog struct {
-	Log    logs.LogID  `cbor:"log"`
-	Hashes []logs.Hash `cbor:"hashes"`
-}
-
-type digestHead struct {
-	Vault logs.ID      `cbor:"vault"`
-	Head  items.Hash   `cbor:"head"`
-	Blobs []items.Hash `cbor:"blobs"`
-}
-
-// prune returns the copy that st vouches for and its digest, reports whether the recording held all of it, and drops
-// from the recording what no longer can become part of a copy: candidates at or below a mark that are not on its
-// chain, head records below the accepted head and blobs of no accepted triple.
-func (r *recording) prune(st *sync.ClientState) (*offlineFile, []byte, bool) {
+// prune returns the copy that st vouches for without the blobs, which stay in the recording, reports whether the recording
+// held all of it, and drops from the recording what no longer can become part of a copy: candidates at or below a mark that
+// are not on its chain, head records below the accepted head and blobs of no accepted triple.
+func (r *recording) prune(st *sync.ClientState) (*offlineFile, bool) {
 	f := &offlineFile{V: offlineVersion, HasVaults: r.hasVaults}
-	dg := offlineDigest{HasVaults: r.hasVaults}
 	complete := true
 	own := logs.LogID{Kind: logs.KindAccount, ID: st.Account.Account}
 	for _, m := range logMarks(st) {
@@ -298,34 +284,30 @@ func (r *recording) prune(st *sync.ClientState) (*offlineFile, []byte, bool) {
 		}
 		byseq := r.logs[m.Log]
 		l := offlineLog{Log: m.Log}
-		d := digestLog{Log: m.Log}
 		for seq, e := range chain {
 			byseq[uint64(seq)] = []entry{e}
 			l.Entries = append(l.Entries, e.raw)
-			d.Hashes = append(d.Hashes, e.hash)
 		}
 		f.Logs = append(f.Logs, l)
-		dg.Logs = append(dg.Logs, d)
 	}
+	kept := map[items.Hash]sync.BlobData{}
 	for _, hs := range st.Heads {
-		if !r.pruneHead(f, &dg, hs) {
+		if !r.pruneHead(f, kept, hs) {
 			complete = false
 		}
 	}
+	r.blobs = kept
 	f.Envelopes = storedSets(r.envs)
 	f.VaultEnvelopes = storedSets(r.vaultEnvs)
 	for _, m := range r.vaults {
 		f.Vaults = append(f.Vaults, offlineMember{ID: m.ID, Role: m.Role})
 	}
-	dg.Envelopes, dg.VaultEnvelopes, dg.Vaults = f.Envelopes, f.VaultEnvelopes, f.Vaults
-	b, _ := cbor.Marshal(dg) // fixed types always encode
-	sum := crypto.Hash(b)
-	return f, sum[:], complete
+	return f, complete
 }
 
-// pruneHead keeps the record of a vault's accepted head and the blobs of its triples; it reports whether the
+// pruneHead keeps the record of a vault's accepted head in f and the blobs of its triples in kept; it reports whether the
 // recording held them all.
-func (r *recording) pruneHead(f *offlineFile, dg *offlineDigest, hs sync.HeadState) bool {
+func (r *recording) pruneHead(f *offlineFile, kept map[items.Hash]sync.BlobData, hs sync.HeadState) bool {
 	r.headAt[hs.Vault] = hs.Seq
 	byseq := r.heads[hs.Vault]
 	i := slices.IndexFunc(byseq[hs.Seq], func(c head) bool { return logs.Hash(c.hash) == hs.Hash })
@@ -339,24 +321,28 @@ func (r *recording) pruneHead(f *offlineFile, dg *offlineDigest, hs sync.HeadSta
 		}
 	}
 	byseq[hs.Seq] = []head{h}
-	oh := offlineHead{Vault: hs.Vault, Seq: hs.Seq, Record: h.raw}
-	d := digestHead{Vault: hs.Vault, Head: h.hash}
-	kept := map[items.Hash]sync.BlobData{}
+	f.Heads = append(f.Heads, offlineHead{Vault: hs.Vault, Seq: hs.Seq, Record: h.raw})
 	complete := true
 	for _, t := range hs.Items {
-		b, ok := r.blobs[hs.Vault][t.Blob]
+		b, ok := r.blobs[t.Blob]
 		if !ok {
 			complete = false
 			continue
 		}
 		kept[t.Blob] = b
-		oh.Blobs = append(oh.Blobs, offlineBlob{Item: b.Item, Rev: b.Rev, Bytes: b.Bytes})
-		d.Blobs = append(d.Blobs, t.Blob)
 	}
-	r.blobs[hs.Vault] = kept
-	f.Heads = append(f.Heads, oh)
-	dg.Heads = append(dg.Heads, d)
 	return complete
+}
+
+// parts returns the hashes of the recorded blobs by part, each sorted.
+func (r *recording) parts() (out [offlineParts][]items.Hash) {
+	for h := range r.blobs {
+		out[partOf(h)] = append(out[partOf(h)], h)
+	}
+	for _, p := range out {
+		slices.SortFunc(p, func(a, b items.Hash) int { return bytes.Compare(a[:], b[:]) })
+	}
+	return out
 }
 
 // storedSets returns recorded envelope sets in their stored form, sorted by key.
@@ -388,7 +374,8 @@ func servedEnvelopes(es []offlineEnvelope, after uint64) []sync.Envelope {
 // seed adds a stored copy to the recording, where it lacks something the state vouches for (a vault or log that
 // this session did not sync): entries, head records and blobs join as candidates, envelopes and the vault list only
 // where none were recorded in this session.
-func (r *recording) seed(f *offlineFile) {
+func (r *recording) seed(c *Replay) {
+	f := c.f
 	for _, l := range f.Logs {
 		for _, raw := range l.Entries {
 			r.addEntry(l.Log, raw)
@@ -396,10 +383,8 @@ func (r *recording) seed(f *offlineFile) {
 	}
 	for _, h := range f.Heads {
 		r.addHead(h.Vault, h.Record)
-		for _, b := range h.Blobs {
-			r.addBlob(h.Vault, sync.BlobData{Item: b.Item, Rev: b.Rev, Bytes: b.Bytes})
-		}
 	}
+	maps.Copy(r.blobs, c.blobs)
 	seedSets(r.envs, f.Envelopes)
 	seedSets(r.vaultEnvs, f.VaultEnvelopes)
 	if !r.hasVaults && f.HasVaults {
@@ -425,14 +410,27 @@ func LoadOffline(files sync.Store, key crypto.Secret, holder logs.ID) (*Replay, 
 	if pt == nil {
 		return nil, err
 	}
-	var f offlineFile
-	if err := cbor.Unmarshal(pt, &f); err != nil {
+	r := &Replay{f: &offlineFile{}, blobs: map[items.Hash]sync.BlobData{}}
+	if cbor.Unmarshal(pt, r.f) != nil || r.f.V != offlineVersion {
 		return nil, ErrOfflineCopy
 	}
-	if f.V != offlineVersion {
-		return nil, ErrOfflineCopy
+	for i := range offlineParts {
+		pt, err := loadSealed(files, key, holder, offlinePart(i))
+		if err != nil {
+			return nil, err
+		}
+		if pt == nil {
+			continue
+		}
+		var p offlineBlobs
+		if cbor.Unmarshal(pt, &p) != nil {
+			return nil, ErrOfflineCopy
+		}
+		for _, b := range p.Blobs {
+			r.blobs[items.Hash(crypto.Hash(b.Bytes))] = sync.BlobData{Item: b.Item, Rev: b.Rev, Bytes: b.Bytes}
+		}
 	}
-	return &Replay{f: &f}, nil
+	return r, nil
 }
 
 // loadSealed opens a file of the offline copy: nil, nil if there is none or it is empty.
@@ -463,7 +461,7 @@ type OfflineCopy struct {
 	key    crypto.Secret
 	holder logs.ID
 	latest []byte  // the state read or saved last
-	digest []byte  // the digest of the copy on disk; nil until read or written
+	digest []byte  // the digests of the files on disk, as FileOfflineDigest; nil until read, and after a failed write
 	seeded bool    // the stored copy was added to the recording
 	stored *Replay // the stored copy until the first Flush (held); nil until read, or without one
 	synced bool    // the first Flush was
@@ -487,8 +485,8 @@ func (c *OfflineCopy) Store(s sync.Store) sync.Store { return &copyStore{Store: 
 
 // Flush writes the offline copy that the stored state vouches for; the app calls it after every sync and at the
 // lock. Where this session's recording lacks something the state vouches for (a vault it did not sync), the stored
-// copy fills in, once per session. A copy equal to the stored one (by digest) is not written again; a copy beyond
-// MaxOffline empties the file. Until the flush, and after a write that fails, the older copy trails the state:
+// copy fills in, once per session. Only the files that differ from the stored ones (by digest) are written; one beyond
+// MaxOffline is emptied. Until the flush, and after a write that fails, the older copy trails the state:
 // offline, the vaults it no longer covers fail validation and are left out. A state that does not open is not the
 // engine's: nothing is kept.
 func (c *OfflineCopy) Flush() {
@@ -502,31 +500,75 @@ func (c *OfflineCopy) Flush() {
 	if err != nil {
 		return
 	}
-	f, digest, complete := c.rec.prune(st)
+	f, complete := c.rec.prune(st)
 	if !complete && !c.seeded {
 		c.seeded = true
 		if r, err := LoadOffline(c.files, c.key, c.holder); err == nil && r != nil {
-			c.rec.seed(r.f)
-			f, digest, _ = c.rec.prune(st)
+			c.rec.seed(r)
+			f, _ = c.rec.prune(st)
 		}
 	}
-	if c.digest == nil {
-		c.digest, _ = loadSealed(c.files, c.key, c.holder, FileOfflineDigest)
+	c.write(f)
+}
+
+// write stores f and the recorded blobs, as far as the files differ. The digests come last: after a failure the next write
+// compares with the ones of the files before it.
+func (c *OfflineCopy) write(f *offlineFile) {
+	const size = crypto.HashSize
+	old := c.digest
+	if old == nil {
+		old, _ = loadSealed(c.files, c.key, c.holder, FileOfflineDigest)
 	}
-	if bytes.Equal(digest, c.digest) {
-		return
+	if len(old) != (offlineParts+1)*size {
+		old = nil // none: every file is written
+	}
+	c.digest = nil
+	var digest []byte
+	differs := func(sum []byte) bool {
+		at := len(digest)
+		digest = append(digest, sum...)
+		return old == nil || !bytes.Equal(old[at:at+size], sum)
+	}
+	save := func(name string, pt []byte) bool {
+		out := []byte{}
+		if len(pt) <= offlineLimit {
+			out = SealFile(c.key, c.holder, name, 0, pt)
+		}
+		return c.files.Save(name, out) == nil
+	}
+	for i, part := range c.rec.parts() {
+		if !differs(digestOf(part)) {
+			continue
+		}
+		p := offlineBlobs{Blobs: make([]offlineBlob, 0, len(part))}
+		for _, h := range part {
+			b := c.rec.blobs[h]
+			p.Blobs = append(p.Blobs, offlineBlob{Item: b.Item, Rev: b.Rev, Bytes: b.Bytes})
+		}
+		pt, _ := cbor.Marshal(p) // fixed types always encode
+		if !save(offlinePart(i), pt) {
+			return
+		}
 	}
 	pt, _ := cbor.Marshal(f) // fixed types always encode
-	out := []byte{}
-	if len(pt) <= offlineLimit {
-		out = SealFile(c.key, c.holder, FileOffline, 0, pt)
-	}
-	if c.files.Save(FileOffline, out) != nil {
+	sum := crypto.Hash(pt)
+	if differs(sum[:]) && !save(FileOffline, pt) {
 		return
 	}
-	if c.files.Save(FileOfflineDigest, SealFile(c.key, c.holder, FileOfflineDigest, 0, digest)) == nil {
-		c.digest = digest
+	if !bytes.Equal(digest, old) && !save(FileOfflineDigest, digest) {
+		return
 	}
+	c.digest = digest
+}
+
+// digestOf returns the digest of a part: the hash of the hashes of its blobs, which commit to them.
+func digestOf(part []items.Hash) []byte {
+	var all []byte
+	for _, h := range part {
+		all = append(all, h[:]...)
+	}
+	sum := crypto.Hash(all)
+	return sum[:]
 }
 
 // copyStore is the engine's store with the offline copy.
@@ -672,7 +714,7 @@ func (c *OfflineCopy) held(ctx context.Context, vault logs.ID, refs []sync.BlobR
 	have := make(map[revision]bool, len(out))
 	for _, b := range out {
 		have[revision{b.Item, b.Rev}] = true
-		c.rec.addBlob(vault, b)
+		c.rec.addBlob(b)
 	}
 	return out, slices.DeleteFunc(slices.Clone(refs), func(r sync.BlobRef) bool { return have[revision{r.Item, r.Rev}] })
 }
@@ -689,7 +731,7 @@ func (r *recorder) GetBlobs(ctx context.Context, vault logs.ID, refs []sync.Blob
 	}
 	defer r.lock()()
 	for _, b := range got {
-		r.c.rec.addBlob(vault, b)
+		r.c.rec.addBlob(b)
 	}
 	return append(held, got...), nil
 }
@@ -701,7 +743,7 @@ func (r *recorder) PutBlobs(ctx context.Context, vault logs.ID, blobs ...sync.Bl
 	}
 	defer r.lock()()
 	for _, b := range blobs {
-		r.c.rec.addBlob(vault, b)
+		r.c.rec.addBlob(b)
 	}
 	return nil
 }

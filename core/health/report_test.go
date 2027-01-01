@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"pgregory.net/rapid"
@@ -447,12 +448,12 @@ func TestKeptStrength(t *testing.T) {
 		t.Fatalf("strength %v, want %v", got, want)
 	}
 	want := Check(context.Background(), []Input{a, b}, Options{Now: now})
-	calls := 0
+	var calls atomic.Int64
 	kept := func(x Input) Input {
-		x.Strength = func() float64 { calls++; return Strength(x.Plain) }
+		x.Strength = func() float64 { calls.Add(1); return Strength(x.Plain) }
 		return x
 	}
-	if got := Check(context.Background(), []Input{kept(a), kept(b)}, Options{Now: now}); !reflect.DeepEqual(got, want) || calls != 1 {
-		t.Fatalf("%+v, want %+v, %d calls", got, want, calls)
+	if got := Check(context.Background(), []Input{kept(a), kept(b)}, Options{Now: now}); !reflect.DeepEqual(got, want) || calls.Load() != 1 {
+		t.Fatalf("%+v, want %+v, %d calls", got, want, calls.Load())
 	}
 }

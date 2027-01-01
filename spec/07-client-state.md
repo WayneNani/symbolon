@@ -680,8 +680,10 @@ OfflineCopy = { v: 1,
 ```
 
 - CS-18 (offline copy): the file `offline` is `CAEAD(K_state, "client-state", {holder, file: "offline", counter:
-  0}, OfflineCopy)` (CS-2); `offline-digest` holds, sealed the same way, the hash of the copy's content (entry,
-  head and blob hashes, envelopes, vault list), so that an unchanged copy is not written again. An online session
+  0}, OfflineCopy)` (CS-2) and holds everything but the blobs. The blobs are in `offline-00` … `offline-3f`, sealed the same
+  way: the first six bits of a blob's hash name its file, so a changed item writes one of them and not the whole copy.
+  `offline-digest` holds, sealed the same way, a hash per file (of the blobs' hashes, and of the content of `offline`): only
+  files that differ are written, the digests last. An online session
   records the server's answers and the device's own writes (`devicelayer.OfflineCopy`) and keeps of them only what
   the persisted state vouches for: for the own account log (`logs.account`; the CS-13 copy fills in), every org
   and vault log with a mark and every pinned peer with a `seen` position, the entries from genesis to that
@@ -692,8 +694,8 @@ OfflineCopy = { v: 1,
   vault list carry no freshness; they are kept as last served and authenticated on use as online (AK
   commitments, TK epochs against the vault log, roles in the vault log). The copy is written after every sync and
   at the lock; where the session did not sync a vault, the stored copy fills in once per session if it still
-  matches the mark. A copy beyond 16 MiB − 4 KiB is not kept (the file is emptied: the app then needs the server
-  to unlock, as before). Until the next write the copy may trail the state (a crash, a failed write): offline the
+  matches the mark. A file beyond 16 MiB − 4 KiB is not kept (it is emptied: the app then needs the server for what it
+  held). Until the next write the copy may trail the state (a crash, a failed write): offline the
   vaults it does not cover fail validation and are left out; it never runs ahead of the state.
 - CS-19 (local session): an app opens a local session only at unlock and only when (a) the server cannot be
   reached at sign-in or when fetching the account log (`client.ErrUnavailable`), or (b) the served account log
@@ -752,9 +754,9 @@ OfflineCopy = { v: 1,
 - CS-2: the state file and every local cache file (log entries, signed heads, item blobs, envelopes, the decrypted
   search index) are encrypted as `CAEAD(K_state, "client-state", {holder, file: text, counter: uint}, content)`.
   `file` names the file ("state", "log/<kind>/<id>", "blobs/<vault>", "index", "health" for the
-  health-check cache of 10 HE-22, "favorites" for the desktop app's favourites of KS-8, "offline" and
-  "offline-digest" for the apps' offline copy of CS-18, "emergency-setup" for an unfinished setup of 12 EA-7; these
-  five are written with counter 0); `counter` is the state's write counter at the time of writing. The own account log is not a separate file: its copy is part of the state (CS-13).
+  health-check cache of 10 HE-22, "favorites" for the desktop app's favourites of KS-8, "offline",
+  "offline-00" … "offline-3f" and "offline-digest" for the apps' offline copy of CS-18, "emergency-setup" for an unfinished
+  setup of 12 EA-7; these are written with counter 0); `counter` is the state's write counter at the time of writing. The own account log is not a separate file: its copy is part of the state (CS-13).
 - CS-3: `K_state` is independent of AK, so the state survives AK rotations and is readable before the server is
   reachable. It is wrapped under `KEK_dev` only.
 - CS-4: writes are atomic (write new file, sync, rename). `counter` increases by one per write of the state file. An

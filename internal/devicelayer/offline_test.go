@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"testing"
@@ -513,6 +515,104 @@ func (d *digestFails) Save(name string, b []byte) error {
 	return d.Store.Save(name, b)
 }
 
+// loadFails is a store that fails to load one file.
+type loadFails struct {
+	sync.Store
+	name string
+}
+
+func (l *loadFails) Load(name string) ([]byte, error) {
+	if name == l.name {
+		return nil, errInjected
+	}
+	return l.Store.Load(name)
+}
+
+// saves is a store that records the names of the files written, and fails at one.
+type saves struct {
+	sync.Store
+	names []string
+	fail  string
+}
+
+func (s *saves) Save(name string, b []byte) error {
+	if name == s.fail {
+		return errInjected
+	}
+	s.names = append(s.names, name)
+	return s.Store.Save(name, b)
+}
+
+// TestOfflineCopyParts (07 CS-18): a change writes only the files that it touches, the digests last; a write that broke off is
+// made up for; a part beyond the bound costs only its own blobs.
+func TestOfflineCopyParts(t *testing.T) {
+	w := newWorld(t)
+	rec := &saves{Store: w.files.Store}
+	w.files.Store = rec
+	c := w.online(nil)
+	must(t, syncAll(t, w, w.eng, c.Transport(w.tr), w.secrets, w.shared))
+	written := func() []string {
+		t.Helper()
+		rec.names = nil
+		c.Flush()
+		return rec.names
+	}
+	if got := written(); len(got) != offlineParts+2 {
+		t.Fatalf("the first copy wrote %d files", len(got))
+	}
+	if got := written(); len(got) != 0 {
+		t.Fatalf("unchanged, and wrote %v", got)
+	}
+	blobs := maps.Clone(c.rec.blobs)
+	changed := func() (out []string) {
+		for h := range c.rec.blobs {
+			if _, ok := blobs[h]; !ok {
+				out = append(out, offlinePart(partOf(h)))
+			}
+		}
+		return append(out, FileOffline, FileOfflineDigest)
+	}
+	w.put(w.personal(), "Neu")
+	if got := written(); !slices.Equal(got, changed()) || len(got) != 3 {
+		t.Fatalf("a new item wrote %v, want %v", got, changed())
+	}
+	for _, fail := range []int{0, 1, 2} {
+		blobs = maps.Clone(c.rec.blobs)
+		w.put(w.personal(), fmt.Sprintf("Nummer %d", fail))
+		name := changed()[fail]
+		rec.fail = name
+		c.Flush()
+		rec.fail = ""
+		if got := written(); !slices.Equal(got, changed()) {
+			t.Fatalf("after %s failed: wrote %v, want %v", name, got, changed())
+		}
+	}
+	e, r := w.offline()
+	must(t, syncAll(t, w, e, r, w.secrets, w.shared))
+	if got, want := titles(t, e, w.personal()), titles(t, w.eng, w.personal()); !slices.Equal(got, want) {
+		t.Fatalf("offline %v, want %v", got, want)
+	}
+	for h := range c.rec.blobs {
+		if i := int(h[0]) >> 2; partOf(h) != i {
+			t.Fatalf("part %d of %x, want %d", partOf(h), h[0], i)
+		}
+	}
+
+	defer func(n int) { offlineLimit = n }(offlineLimit)
+	offlineLimit = len(mustMarshal(t, r.f))
+	big := sync.BlobData{Bytes: make([]byte, offlineLimit)}
+	c.rec.addBlob(big)
+	h := items.Hash(crypto.Hash(big.Bytes))
+	c.write(r.f)
+	got, err := LoadOffline(w.files, stateKey, w.d.Authority())
+	must(t, err)
+	for x := range c.rec.blobs {
+		if _, ok := got.blobs[x]; ok == (partOf(x) == partOf(h)) {
+			t.Fatalf("blob %x: held %v", x[:2], ok)
+		}
+	}
+}
+
 // TestLoadOffline: no copy, an empty one, a load failure, one that does not open, does not decode or has another
 // version.
 func TestLoadOffline(t *testing.T) {
@@ -539,9 +639,31 @@ func TestLoadOffline(t *testing.T) {
 	if _, err := LoadOffline(files, stateKey, holder); !errors.Is(err, ErrOfflineCopy) {
 		t.Fatalf("does not decode: %v", err)
 	}
-	seal(mustMarshal(t, offlineFile{V: 2}))
+	seal(mustMarshal(t, offlineFile{V: 1}))
 	if _, err := LoadOffline(files, stateKey, holder); !errors.Is(err, ErrOfflineCopy) {
 		t.Fatalf("version: %v", err)
+	}
+	// A part is missing (no blob of it is held), does not load, does not open, does not decode.
+	seal(mustMarshal(t, offlineFile{V: offlineVersion}))
+	r, err := LoadOffline(files, stateKey, holder)
+	must(t, err)
+	if len(r.blobs) != 0 {
+		t.Fatal("blobs from nowhere")
+	}
+	last := offlinePart(offlineParts - 1)
+	files.Store = &loadFails{Store: files.Store, name: last}
+	if _, err := LoadOffline(files, stateKey, holder); !errors.Is(err, errInjected) {
+		t.Fatalf("a part does not load: %v", err)
+	}
+	files.Store = files.Store.(*loadFails).Store
+	for name, b := range map[string][]byte{
+		"does not open":   SealFile(stateKey, holder, offlinePart(0), 0, mustMarshal(t, offlineBlobs{})),
+		"does not decode": SealFile(stateKey, holder, last, 0, []byte{0xff}),
+	} {
+		must(t, files.Save(last, b))
+		if _, err := LoadOffline(files, stateKey, holder); !errors.Is(err, ErrOfflineCopy) {
+			t.Fatalf("a part %s: %v", name, err)
+		}
 	}
 }
 
@@ -606,9 +728,9 @@ func TestRecorder(t *testing.T) {
 		t.Fatal("a chain without its predecessor")
 	}
 	// A blob already recorded keeps its first record.
-	c.rec.addBlob(id, sync.BlobData{Rev: 1, Bytes: []byte("x")})
-	c.rec.addBlob(id, sync.BlobData{Rev: 2, Bytes: []byte("x")})
-	if c.rec.blobs[id][items.Hash(crypto.Hash([]byte("x")))].Rev != 2 {
+	c.rec.addBlob(sync.BlobData{Rev: 1, Bytes: []byte("x")})
+	c.rec.addBlob(sync.BlobData{Rev: 2, Bytes: []byte("x")})
+	if c.rec.blobs[items.Hash(crypto.Hash([]byte("x")))].Rev != 2 {
 		t.Fatal("blob")
 	}
 }
@@ -680,7 +802,7 @@ func TestPrune(t *testing.T) {
 		t.Fatal("a mark without a hash")
 	}
 	st := w.eng.State()
-	_, _, complete := newRecording().prune(st)
+	_, complete := newRecording().prune(st)
 	if complete {
 		t.Fatal("an empty recording is complete")
 	}
@@ -695,23 +817,23 @@ func TestPrune(t *testing.T) {
 		if hs.Vault != w.secrets {
 			continue
 		}
-		f, dg := &offlineFile{}, &offlineDigest{}
-		if rec.pruneHead(f, dg, hs) {
+		f, kept := &offlineFile{}, map[items.Hash]sync.BlobData{}
+		if rec.pruneHead(f, kept, hs) {
 			t.Fatal("complete without blobs")
 		}
 		other := hs
 		other.Hash[0] ^= 1
-		if rec.pruneHead(f, dg, other) {
+		if rec.pruneHead(f, kept, other) {
 			t.Fatal("complete with another head")
 		}
 	}
 	rec = newRecording()
-	rec.seed(&offlineFile{})
+	rec.seed(&Replay{f: &offlineFile{}})
 	if rec.hasVaults {
 		t.Fatal("vault list from a copy without one")
 	}
-	rec.seed(&offlineFile{HasVaults: true, Vaults: []offlineMember{{ID: w.shared}}})
-	rec.seed(&offlineFile{HasVaults: true})
+	rec.seed(&Replay{f: &offlineFile{HasVaults: true, Vaults: []offlineMember{{ID: w.shared}}}})
+	rec.seed(&Replay{f: &offlineFile{HasVaults: true}})
 	if !rec.hasVaults || len(rec.vaults) != 1 {
 		t.Fatalf("vault list %+v", rec.vaults)
 	}

@@ -11,6 +11,8 @@ import (
 
 	"github.com/WayneNani/symbolon/internal/ctap"
 	"github.com/WayneNani/symbolon/internal/ctap/hidraw"
+	"github.com/WayneNani/symbolon/internal/tpm2"
+	"github.com/WayneNani/symbolon/internal/tpm2/relay"
 )
 
 // callTimeout bounds the two calls of one ceremony start, D-Bus activation of the broker included.
@@ -56,6 +58,57 @@ func Broker() ctap.Opener {
 	c := client{connect: func() (*dbus.Conn, error) { return dbus.ConnectSessionBus() }, fromFD: hidraw.FromFD,
 		timeout: callTimeout}
 	return c.open
+}
+
+// TPM returns the opener of the TPM for the desktop app (07 KS-25): /dev/tpmrm0 itself outside the Flatpak sandbox, and
+// inside it where the emergency override --device=all shows it; otherwise the broker's relay.
+func TPM(getenv func(string) string) func() (tpm2.Transport, func() error, error) {
+	connect := func() (*dbus.Conn, error) { return dbus.ConnectSessionBus() }
+	return tpmOpener(getenv("FLATPAK_ID") != "", client{connect: connect, timeout: callTimeout})
+}
+
+func tpmOpener(sandbox bool, c client) func() (tpm2.Transport, func() error, error) {
+	return func() (tpm2.Transport, func() error, error) {
+		d, err := openTPM()
+		if err == nil {
+			return d, d.Close, nil
+		}
+		if sandbox && errors.Is(err, tpm2.ErrNoDevice) {
+			return c.openTPM()
+		}
+		return nil, nil, err
+	}
+}
+
+// openTPM asks the broker for a relay. A broker that is not reachable, or too old for the method, is
+// ctap.ErrBrokerUnavailable.
+func (c client) openTPM() (tpm2.Transport, func() error, error) {
+	conn, err := c.connect()
+	if err != nil {
+		return nil, nil, unavailable(err)
+	}
+	defer func() { _ = conn.Close() }()
+	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+	defer cancel()
+	var fd dbus.UnixFD
+	call := conn.Object(Name, Path).CallWithContext(ctx, methodTPM, 0)
+	if err := call.Store(&fd); err != nil {
+		closeFDs(call.Body)
+		var de dbus.Error
+		_ = errors.As(err, &de)
+		switch de.Name {
+		case errNoTPM:
+			return nil, nil, tpm2.ErrNoDevice
+		case errTPMAccess:
+			return nil, nil, tpm2.ErrPermission
+		}
+		return nil, nil, unavailable(err)
+	}
+	r, err := relay.NewConn(os.NewFile(uintptr(fd), "tpm-relay")) //nolint:gosec // G115: a received descriptor
+	if err != nil {
+		return nil, nil, unavailable(err)
+	}
+	return r, r.Close, nil
 }
 
 type client struct {

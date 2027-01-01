@@ -40,6 +40,9 @@ func keyStore(dir string) (store keystore.Store, storage string) {
 	return keystore.Enclave{Dir: dir, API: enclave.API{}}, logs.StorageHardware
 }
 
+// tpmStore: a Mac has no TPM; its key store is the Secure Enclave.
+func tpmStore() keystore.PINStore { return nil }
+
 // newAutoTyper: macOS has no Auto-Type yet (OI-262).
 func newAutoTyper(*runtimeShell) vaultapp.AutoTyper { return nil }
 

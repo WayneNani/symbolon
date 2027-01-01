@@ -63,7 +63,7 @@ ExportData(string, []string, string) (ExportResult, error)
 FinishEmergency() (error)
 FinishKeySetup() (RecoverySheet, error)
 FinishKeySignIn(string) (error)
-FinishRecovery(string) (error)
+FinishRecovery(string, *string) (error)
 GeneratePassword() (string, error)
 GenerateSshKey(string, string, string, string) (string, error)
 GetAccount() (AccountInfo, error)
@@ -104,6 +104,7 @@ GetSshConfirmation() (*SSHConfirmation, error)
 GetSshKey(string) (SSHKeyInfo, error)
 GetSshLog() ([]SSHLogEntry, error)
 GetSyncStatus() (SyncStatus, error)
+GetTPM() (TPMStatus, error)
 GetTotpCode(string) (TotpCode, error)
 GetTransparency() (TransparencyView, error)
 GetVaultAccess(string) (VaultAccess, error)
@@ -135,7 +136,7 @@ NameSetupKey(string, string) (KeySetup, error)
 NewRecoveryCodes() (RecoverySheet, error)
 OffboardMember(string, string) (OffboardResult, error)
 OpenAgentWindow(bool) (string, error)
-OpenEmergency(string, string) (error)
+OpenEmergency(string, string, *string) (error)
 OpenUrl(string, int) (error)
 PairingQR(string) (QRCode, error)
 PreviewOffboard(string, string) (OffboardPreview, error)
@@ -210,6 +211,7 @@ StartRecovery(RecoveryRequest) (RecoveryCheck, error)
 SwitchAccount(string) (error)
 SyncNow() (SyncStatus, error)
 Unlock() (error)
+UnlockWithPIN(string) (error)
 UnlockWithSecurityKey(string) (error)
 UnshareVault(string, []string) ([]ExposedItem, error)
 UpdateItem(string, ItemDraft) (error)
@@ -224,7 +226,7 @@ AccountChoice {id: string, handle: string, current: bool}
 AccountForkView {since: *string, own: []ForkChange, served: []ForkChange, resolved: bool, resolvable: bool, signers: []ForkSigner}
 AccountHistory {head: string, own: string, authorities: []PastAuthority}
 AccountInfo {handle: string, server: string, device: string}
-AccountRequest {server: string, handle: string, deviceName: string, rpId: string, invite: string}
+AccountRequest {server: string, handle: string, deviceName: string, rpId: string, invite: string, tpmPin: *string}
 AgentApproval {id: string, hash: string, confirm: string, agent: string, agentFingerprint: string, secret: string, field: string, handle: string, destination: string, mode: string, windowSeconds: number, allow: []AgentRule, broker: string, sshKey: string, totp: bool, purpose: string, requestedAt: string}
 AgentChoice {itemId: string, title: string, fields: []AgentField, totp: bool, foreign: bool, brokerId: string, broker: string, role: *BrokerRole}
 AgentDraft {agentId: string, revision: string, name: string, vaultId: string, expiresDays: number, secrets: []AgentSecretDraft}
@@ -314,7 +316,7 @@ OrgSummary {id: string, name: string, myRole: string}
 Overview {vaults: []VaultSummary, allCount: number, favoriteCount: number, securityAttention: number, trashCount: number, alerts: number, alarm: bool, waiting: number, moreWaiting: bool, tags: []TagCount, places: []string}
 OwnAccessRequest {vaultId: string, emergency: bool, role: string, until: *string, reason: string, at: *string}
 PairingCode {code: string}
-PairingRequest {server: string, handle: string, deviceName: string, rpId: string}
+PairingRequest {server: string, handle: string, deviceName: string, rpId: string, tpmPin: *string}
 PairingRequestView {authorityId: string, name: string, storage: string}
 PasskeyView {rpId: string, userName: *string, lastUsed: *string}
 PastAuthority {name: string, kind: string, count: number, addedAt: *string, addedBy: string, removedAt: *string, current: bool}
@@ -361,6 +363,7 @@ SignInWay {kind: string, where: string}
 SubmissionField {name: string, concealed: bool, value: *string}
 SubmissionView {seq: number, receivedAt: string, duplicateOf: *number, damaged: bool, fields: []SubmissionField}
 SyncStatus {state: string, lastSync: *string, problem: *string, device: string, failedVaults: []string, maintenancePending: bool, localCopy: bool}
+TPMStatus {available: bool, problem: *string, minPin: number, limited: bool, attemptsLeft: number}
 TagCount {name: string, count: number}
 TotpCode {code: string, period: number, validUntil: number}
 TotpView {issuer: *string, account: *string}

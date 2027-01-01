@@ -429,8 +429,8 @@ at setup (KS-14g); the app never picks a weaker store on its own;
     register such a key later. Implemented in `internal/vaultapp/keyauthority.go`.
   - KS-14g (choice at setup): the app offers, in this order and preselecting the first available: (1) a security
     key (`security-key` store, as authority and lock, or with "protect only this device" as a dedicated lock);
-    (2) the system's key store (Linux: the Secret Service, KS-1, with KS-15); (3) the file store only with
-    `SYMBOLON_KEY_STORE=file` (KS-6). It names the chosen way and its `storage` value, and it never picks a weaker way
+    (2) the system's key store (Linux: the Secret Service, KS-1, with KS-15); (3) the TPM with a PIN where the app
+    reaches one (Linux, KS-25); the file store replaces (2) only with `SYMBOLON_KEY_STORE=file` (KS-6). It names the chosen way and its `storage` value, and it never picks a weaker way
     without the user's choice (27 HB-6).
 - KS-15 (Secret Service without a prompt, a hint): when `Unlock` on the collection completes without a prompt (the
   call returns the prompt path `/`), the app shows a lasting hint: "The keyring did not ask for a password. If it has
@@ -473,8 +473,8 @@ at setup (KS-14g); the app never picks a weaker store on its own;
 ### 2.4a TPM2 key store (Linux, OI-72)
 
 A device can keep its platform secret sealed by the machine's TPM 2.0 under a PIN (`key_store = "tpm2"`). The CLI
-implements it (`--key-store tpm2`, KS-12; the store `internal/keystore/tpmstore`, the TPM client `internal/tpm2`);
-the desktop app does not offer it yet (KS-25) and does not link it. The client is a thin layer over
+(`--key-store tpm2`, KS-12) and the desktop app on Linux (KS-25) offer it (the store `internal/keystore/tpmstore`, the
+TPM client `internal/tpm2`). The client is a thin layer over
 `github.com/google/go-tpm` (package `tpm2`, pinned; docs/entscheidungen.md 2026-12-21), which encodes the commands,
 runs the sessions of KS-20 and checks their response HMACs; the client chooses templates, policy and sessions and
 checks what go-tpm leaves to the caller (KS-18, KS-20).
@@ -484,8 +484,8 @@ checks what go-tpm leaves to the caller (KS-18, KS-20).
   `root:tss 0660`, so the user must be a member of the group `tss` (docs/cli.md). That membership lets every process of the user
   send commands to the TPM: use up the PIN attempts of other TPM users (for example a LUKS volume with TPM and PIN) and,
   while the TPM's lockout authorization is empty, reset the count of wrong PINs (KS-21) and clear the TPM; docs/cli.md
-  says so and recommends a lockout authorization. A missing node is "no TPM" (`tpmstore.ErrNoTPM`), a node the user may
-  not open "no access, group `tss`" (`tpmstore.ErrTPMAccess`). The client never falls back to another store (KS-12).
+  says so and recommends a lockout authorization. A missing node is "no TPM" (`keystore.ErrNoTPM`), a node the user may
+  not open "no access, group `tss`" (`keystore.ErrTPMAccess`). The client never falls back to another store (KS-12).
 - KS-18 (sealed object): nothing is stored in the TPM (no NV index, no persistent object).
   1. **Storage key:** `TPM2_CreatePrimary` in the owner hierarchy, authorized with the empty owner password, with
      the ECC template of the TCG provisioning guidance: NIST P-256, restricted decryption key, AES-128-CFB, nameAlg
@@ -494,7 +494,7 @@ checks what go-tpm leaves to the caller (KS-18, KS-20).
      returned public area is that template with a P-256 point and that the returned name is nameAlg ‖ H(public
      area). A persistent key of another program (for example at `0x81000001`) is never used: any member of `tss` can
      place one there. A TPM whose owner hierarchy has a password (`TPMA_PERMANENT.ownerAuthSet`, read before) is
-     refused (`tpmstore.ErrOwnerPassword`): the client never sends a wrong owner authorization.
+     refused (`keystore.ErrOwnerPassword`): the client never sends a wrong owner authorization.
   2. **Object:** `TPM2_Create` under the storage key: a keyed-hash object without a scheme (sealed data), nameAlg
      SHA-256, `fixedTPM`, `fixedParent`, `adminWithPolicy`; `userWithAuth` clear (only the policy authorizes), `noDA`
      clear (every failed authorization counts, KS-21); `authPolicy` = `TPM2_PolicyAuthValue`, then
@@ -512,7 +512,7 @@ checks what go-tpm leaves to the caller (KS-18, KS-20).
   setup and once by every command that opens the device; an input that breaks these rules is refused without an
   attempt at the TPM. A **new** PIN needs at least **10** characters if the TPM does not limit PIN guesses at that moment
   (KS-21), on every way to a new device (`init`, `pair`, `recover`, `unlock --key`); the store checks it itself
-  (`tpmstore.ErrPIN`), and the client names the reason and the minimum before the user types. The longer minimum never
+  (`keystore.ErrPIN`), and the client names the reason and the minimum before the user types. The longer minimum never
   applies to an unlock: a PIN chosen while the TPM limited the guesses keeps opening. The PIN is stretched first:
   `K = Argon2id(PIN, salt = LABEL("tpm-pin-stretch") ‖ store id, m = 256 MiB, t = 3, p = 4, 32 bytes)`,
   authValue = lowercase hex of `HKDF-SHA-256(ikm = K, salt = store id, info = LABEL("tpm-pin-auth"), 16)` (32 ASCII
@@ -537,7 +537,7 @@ checks what go-tpm leaves to the caller (KS-18, KS-20).
   frame whose size field is not its length, larger than 4096 bytes, or an error code with a body or sessions. It sends
   again only after `TPM_RC_RETRY`, `TPM_RC_YIELDED` or `TPM_RC_TESTING` (at most 4 times; the TPM did
   not run the command). Before every unseal the storage key's name must equal `srk`; another key is
-  `tpmstore.ErrTPMChanged` and is never used as the salt key. Protected: a passive listener on the bus between CPU
+  `keystore.ErrTPMChanged` and is never used as the salt key. Protected: a passive listener on the bus between CPU
   and TPM (an SPI or LPC sniffer) learns neither the PIN's authValue nor the secret. Not protected: an active
   attacker on the bus or in the transport **at setup**, who can substitute the storage key (trust on first use, as
   systemd does; certifying the storage key with the endorsement key is open, OI-72), and a process that talks to the
@@ -551,8 +551,8 @@ checks what go-tpm leaves to the caller (KS-18, KS-20).
 - KS-21 (dictionary attack): `noDA` is clear, so every wrong PIN increments the TPM's failure counter. Before it asks
   for a new PIN the store reads `TPM_PT_PERMANENT` and the dictionary-attack parameters (`TPM2_GetCapability`, not
   authenticated: these checks find a misconfigured TPM, not an attacker) and refuses a TPM in lockout
-  (`tpmstore.ErrLockout`) and one whose `TPM_PT_LOCKOUT_INTERVAL` is 0, which has no dictionary-attack protection
-  (`tpmstore.ErrNoDA`). At unlock: a TPM in lockout is `ErrLockout` before the PIN is asked for; a wrong PIN
+  (`keystore.ErrLockout`) and one whose `TPM_PT_LOCKOUT_INTERVAL` is 0, which has no dictionary-attack protection
+  (`keystore.ErrNoDA`). At unlock: a TPM in lockout is `ErrLockout` before the PIN is asked for; a wrong PIN
   (`TPM_RC_AUTH_FAIL`, `TPM_RC_BAD_AUTH`) is `tpmstore.WrongPINError` with the attempts left (`TPM_PT_MAX_AUTH_FAIL`
   − `TPM_PT_LOCKOUT_COUNTER`, unknown if the TPM does not say); `TPM_RC_LOCKOUT` is `ErrLockout`. The client never
   changes the dictionary-attack parameters and never resets a lockout: that needs the lockout authorization, the
@@ -579,23 +579,33 @@ checks what go-tpm leaves to the caller (KS-18, KS-20).
   secret lives only for the process's lifetime (as KS-12). Errors: a missing file is `keystore.ErrNotFound`; a file that
   does not decode or has an unknown version, an object the TPM refuses (`TPM2_Load` answers a parameter error, such as
   an integrity failure) or an unsealed value that is not 32 bytes is `keystore.ErrCorrupt`; another storage key is
-  `tpmstore.ErrTPMChanged`.
+  `keystore.ErrTPMChanged`.
 - KS-24 (life cycle): the TPM keeps nothing, so deleting the account removes the file with the data directory. A
   cleared TPM (firmware setup, `TPM2_Clear`) or a replaced mainboard loses the platform secret: the device is
   recovered with the recovery sheet (05 §4) or paired from another device into a new data directory. A backup of the
   data directory is useless without that TPM and the PIN.
-- KS-25 (desktop Flatpak, planned, OI-72): the sandbox does not grant `/dev/tpmrm0` (only `--device=all`, which 27 §1
-  rejects). The FIDO device broker of 27 does not pass a TPM descriptor either: a descriptor would give the sandboxed
-  process, which runs the network code and the webview (26), the whole TPM of the user (KS-17: other users' PIN
-  attempts, `TPM2_Clear`). The way that keeps the sandbox is a **TPM relay** next to the broker: it opens its own
-  descriptor on `/dev/tpmrm0` and passes, one command at a time, only `TPM2_GetCapability` (properties),
-  `TPM2_CreatePrimary` under `TPM_RH_OWNER` with exactly the template of KS-18, `TPM2_StartAuthSession`,
-  `TPM2_PolicyAuthValue`, `TPM2_PolicyCommandCode`, `TPM2_Create`, `TPM2_Load`, `TPM2_Unseal` and
-  `TPM2_FlushContext` of handles it created for that caller, and refuses every other command (`Clear`,
-  `DictionaryAttack*`, NV, `EvictControl`, `HierarchyChangeAuth`, …). The relay sees commands and responses but no
-  secret: the sensitive parameters are encrypted under a salt it cannot recover (KS-20), and a relay that substitutes
-  the storage key is caught by `srk`, except at setup (as an attacker on the bus). It can use up PIN attempts, as any
-  member of `tss`. Until the relay exists the desktop app offers no TPM store (KS-14g unchanged).
+- KS-25 (desktop app): the app on Linux offers the TPM at the creation of an account, at pairing and at recovery
+  (KS-14g), with a new PIN typed twice (KS-19 minimum length), and never as a silent replacement of another store.
+  - KS-25a (PIN): a device with `key_store = "tpm2"` opens with the PIN only. The app asks for it on the lock screen and again
+    before an export (11); it is normalised to NFC, kept for the one call and written nowhere. Without a PIN the unlock
+    answers "PIN required": a request of the SSH agent at a locked app (09 S12) shows the lock screen and is refused,
+    as on a device that only security keys open. After a wrong PIN the app shows how many more the chip takes. The
+    warning of KS-21 appears where the PIN is chosen, not at every unlock: the PIN cannot be changed there.
+  - Emergency access (12 EA-24) asks for a new PIN for the owner's account when the TPM keeps the own device key.
+  - KS-25b (no descriptor in the sandbox): the sandbox does not grant `/dev/tpmrm0` (only `--device=all`, which 27 §1
+    rejects), and a descriptor of it would give the sandboxed process, which runs the network code and the webview (26),
+    the whole TPM of the user (KS-17: other users' PIN attempts, `TPM2_Clear`). In the Flatpak the app reaches the TPM through
+    a **relay** in the device broker (27 HB-11); outside it opens the node itself. Only a missing node leads to the relay.
+  - KS-25c (allow-list, `internal/tpm2/relay`): the relay has a descriptor of its own per connection and passes, one
+    command at a time, only `TPM2_GetCapability` of the TPM properties; `TPM2_CreatePrimary` byte for byte as KS-18 sends it;
+    `TPM2_StartAuthSession` salted with a key of this connection and bound to nothing; and `TPM2_PolicyAuthValue`,
+    `TPM2_PolicyCommandCode`, `TPM2_Create`, `TPM2_Load`, `TPM2_Unseal` and `TPM2_FlushContext` on a handle that this
+    connection created; a session only until a command with an authorization succeeded, because the TPM then frees a one-time
+    session and gives its handle to another program. Any other command (`Clear`, `DictionaryAttack*`, NV, `EvictControl`, `HierarchyChangeAuth`, …) ends the
+    connection, as do 2 minutes.
+  - KS-25d (what the relay learns): commands and responses but no secret: the sensitive parameters are encrypted under a salt
+    it cannot recover (KS-20), and a relay that substitutes the storage key is caught by `srk`, except at setup (as an
+    attacker on the bus). A compromised app can use up PIN attempts through it, as any member of `tss`.
 
 ### 2.4b Secure Enclave key store (macOS, OI-71)
 

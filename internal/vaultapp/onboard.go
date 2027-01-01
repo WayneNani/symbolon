@@ -34,6 +34,8 @@ type AccountRequest struct {
 	RPID string `json:"rpId"`
 	// Invite is the single-use invite token of the server operator (05 SV-4).
 	Invite string `json:"invite"`
+	// TPMPIN is the new PIN if the TPM is to seal the device key (07 KS-25), null for the system's key store.
+	TPMPIN *string `json:"tpmPin"`
 }
 
 // RecoveryRequest names the account a recovery joins (05 §4).
@@ -54,7 +56,7 @@ type RecoveryCheck struct {
 type onboarding struct {
 	server, handle, name, rp string
 	// creating: the platform secret, the new device and its genesis output, the unsigned set and the invite.
-	storeID  string
+	stored   storedSecret
 	ps       crypto.Secret
 	d        *account.Device
 	out      *account.Output
@@ -63,7 +65,7 @@ type onboarding struct {
 	attempts int
 	mode     joinMode
 	// with security keys (05 §1.1, and pairing and recovery onto a new security-key device): the chosen authority
-	// id and the anchored keys with their checks; storeID is then "" (the secret exists only in memory and the
+	// id and the anchored keys with their checks; stored is then empty (the secret exists only in memory and the
 	// wraps). codes are the signed recovery codes of a new account (FinishKeySetup).
 	byKey     bool
 	authority logs.ID
@@ -98,9 +100,7 @@ func (a *App) dropOnboarding(ctx context.Context) {
 	}
 	if o.ps != nil {
 		o.ps.Wipe()
-		if o.storeID != "" {
-			_ = a.cfg.Store.Delete(context.WithoutCancel(ctx), o.storeID)
-		}
+		o.stored.drop(ctx)
 	}
 }
 
@@ -147,9 +147,6 @@ func (a *App) StartAccount(ctx context.Context, req AccountRequest) (RecoveryShe
 }
 
 func (a *App) startAccountLocked(ctx context.Context, req AccountRequest) (RecoverySheet, error) {
-	if a.cfg.Store == nil {
-		return RecoverySheet{}, keystore.ErrUnavailable
-	}
 	o, err := a.joinTarget(ctx, req.Server, req.Handle, req.DeviceName, req.RPID)
 	if err != nil {
 		return RecoverySheet{}, err
@@ -161,12 +158,11 @@ func (a *App) startAccountLocked(ctx context.Context, req AccountRequest) (Recov
 	if err := a.allowSecret(); err != nil {
 		return RecoverySheet{}, err
 	}
-	o.storeID = keystore.NewID()
-	o.ps, err = a.cfg.Store.Create(ctx, o.storeID)
+	o.stored, o.ps, err = a.newSecret(ctx, req.TPMPIN)
 	if err != nil {
 		return RecoverySheet{}, err
 	}
-	d, out, err := account.Create(a.options(o.ps, o.name))
+	d, out, err := account.Create(a.options(o.ps, o.name, o.stored.storage))
 	invariant(err) // a 32-byte secret and a checked name
 	o.d, o.out, o.set = d, out, account.NewRecoverySet()
 	a.onboard = o
@@ -270,7 +266,7 @@ func (a *App) newDevice(o *onboarding, d *account.Device, conn Conn) (*session, 
 	if o.byKey {
 		o.apply(rec)
 	} else {
-		rec.KeyStore, rec.StoreID = a.cfg.Store.Kind(), o.storeID
+		rec.KeyStore, rec.StoreID = o.stored.store.Kind(), o.stored.id
 	}
 	if err := a.resetDirs(); err != nil {
 		return nil, err
@@ -305,7 +301,7 @@ func (a *App) StartRecovery(ctx context.Context, req RecoveryRequest) (RecoveryC
 }
 
 func (a *App) startRecoveryLocked(ctx context.Context, req RecoveryRequest) (RecoveryCheck, error) {
-	if a.cfg.Store == nil && a.cfg.SecurityKeys == nil {
+	if a.cfg.Store == nil && a.cfg.SecurityKeys == nil && a.cfg.TPM == nil {
 		return RecoveryCheck{}, keystore.ErrUnavailable
 	}
 	o, err := a.joinTarget(ctx, req.Server, req.Handle, req.DeviceName, req.RPID)
@@ -344,15 +340,16 @@ func (a *App) fetchRecovery(ctx context.Context, o *onboarding) (*logs.AccountLo
 
 // FinishRecovery joins this installation with a recovery code (05 §4 steps 3–7): the recovery authority adds the
 // new device, signs a session in for it and certifies it; the device is stored unconfirmed and opened like an unlock
-// (signed in by its own authority). A code that does not fit (account.ErrCode) keeps the recovery for another code.
-func (a *App) FinishRecovery(ctx context.Context, code string) error {
+// (signed in by its own authority). A code that does not fit (account.ErrCode) keeps the recovery for another code. tpmPIN is
+// that of AccountRequest.
+func (a *App) FinishRecovery(ctx context.Context, code string, tpmPIN *string) error {
 	_, err := setUp(a, ctx, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, a.finishRecoveryLocked(ctx, code)
+		return struct{}{}, a.finishRecoveryLocked(ctx, code, tpmPIN)
 	})
 	return err
 }
 
-func (a *App) finishRecoveryLocked(ctx context.Context, code string) error {
+func (a *App) finishRecoveryLocked(ctx context.Context, code string, tpmPIN *string) error {
 	o := a.onboard
 	if o == nil || o.mode != modeRecover {
 		return CodeNotFound // nothing, a new account or a pairing
@@ -360,7 +357,7 @@ func (a *App) finishRecoveryLocked(ctx context.Context, code string) error {
 	if o.byKey {
 		return a.recoverWithKeys(ctx, o, code)
 	}
-	return a.recoverWith(ctx, o, func(opts account.Options) (*account.Device, *account.Output, error) {
+	return a.recoverWith(ctx, o, tpmPIN, func(opts account.Options) (*account.Device, *account.Output, error) {
 		return account.Recover(o.acct, account.RecoveryParams{Served: o.entries, Envelopes: o.envs, Code: code}, opts)
 	})
 }
@@ -369,27 +366,23 @@ func (a *App) finishRecoveryLocked(ctx context.Context, code string) error {
 type joinFunc func(account.Options) (*account.Device, *account.Output, error)
 
 // recoverWith is joinStored for a device that a recovery authority adds.
-func (a *App) recoverWith(ctx context.Context, o *onboarding, join joinFunc) error {
-	return a.joinStored(ctx, o, join, func(d *account.Device, out *account.Output) error { return a.joinRecovered(ctx, o, d, out) })
+func (a *App) recoverWith(ctx context.Context, o *onboarding, tpmPIN *string, join joinFunc) error {
+	return a.joinStored(ctx, o, tpmPIN, join, func(d *account.Device, out *account.Output) error { return a.joinRecovered(ctx, o, d, out) })
 }
 
 // joinStored joins this installation by join with a new platform secret in the key store, and publishes the device.
-func (a *App) joinStored(ctx context.Context, o *onboarding, join joinFunc,
+func (a *App) joinStored(ctx context.Context, o *onboarding, tpmPIN *string, join joinFunc,
 	publish func(*account.Device, *account.Output) error) error {
-	if a.cfg.Store == nil {
-		return keystore.ErrUnavailable
-	}
-	storeID := keystore.NewID()
-	ps, err := a.cfg.Store.Create(ctx, storeID)
+	stored, ps, err := a.newSecret(ctx, tpmPIN)
 	if err != nil {
 		return err
 	}
-	o.storeID, o.ps = storeID, ps
-	d, out, err := join(a.options(ps, o.name))
+	o.stored, o.ps = stored, ps
+	d, out, err := join(a.options(ps, o.name, stored.storage))
 	if err != nil {
 		o.ps = nil
 		ps.Wipe()
-		_ = a.cfg.Store.Delete(context.WithoutCancel(ctx), storeID)
+		stored.drop(ctx)
 		if !errors.Is(err, account.ErrCode) {
 			a.dropOnboarding(ctx)
 		}
@@ -462,8 +455,8 @@ func (b *Bindings) StartRecovery(req RecoveryRequest) (RecoveryCheck, error) {
 }
 
 // FinishRecovery joins this installation with a recovery code; the app is unlocked, the device unconfirmed.
-func (b *Bindings) FinishRecovery(code string) error {
-	return do(b, func(ctx context.Context) error { return b.app.FinishRecovery(ctx, code) })
+func (b *Bindings) FinishRecovery(code string, tpmPIN *string) error {
+	return do(b, func(ctx context.Context) error { return b.app.FinishRecovery(ctx, code, tpmPIN) })
 }
 
 // CancelSetup drops an account creation or a recovery.

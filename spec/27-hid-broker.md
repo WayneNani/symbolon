@@ -17,9 +17,8 @@ The broker serves the desktop Flatpak only. The CLI and a desktop app outside Fl
 (SK-10). A FIDO2 portal of xdg-desktop-portal that passes `hmac-secret` / PRF with user verification and keeps SK-1
 would replace the broker (OI-275).
 
-The broker never passes a TPM descriptor (`/dev/tpmrm0`): it would give the sandboxed app the whole TPM of the user.
-The TPM2 key store reaches the desktop app later through a relay of its own with a command allow-list (07 KS-25,
-OI-72); HB-1 is unchanged.
+The broker never passes a TPM descriptor (`/dev/tpmrm0`): it would give the sandboxed app the whole TPM of the user. For
+the TPM2 key store it relays single commands from an allow-list instead (HB-11, 07 KS-25).
 
 ## 2. Interface
 
@@ -31,16 +30,16 @@ OI-72); HB-1 is unchanged.
     itself from the received descriptor; at most 8 entries;
   - `OpenFIDODevice(s id) → h`: one file descriptor of that device.
   
-  It has no other method, property or signal (besides the standard `org.freedesktop.DBus.Peer` and
+  At the same path it has the interface `space.symbolon.Desktop.Tpm1` with one method (HB-11). It has no other method, property or signal (besides the standard `org.freedesktop.DBus.Peer` and
   `Introspectable` answers of the D-Bus library). Errors carry only the names
   `space.symbolon.Desktop.Hid1.Error.UnknownDevice` (unknown id, device gone or unplugged since the scan),
   `space.symbolon.Desktop.Hid1.Error.Refused` (HB-2 3 failed, or it already holds 64 descriptors for replies) and
   `org.freedesktop.DBus.Error.NoServer` (it is ending), never a reason. It reads
-  no file but sysfs, `/proc/devices` (the check of HB-3 1, which it shares with the app) and `/dev/hidraw*`, writes
-  none, opens no socket but the bus and keeps no state but the id map. It keeps a descriptor it handed over for at
+  no file but sysfs, `/proc/devices` (the check of HB-3 1, which it shares with the app), `/dev/hidraw*` and `/dev/tpmrm0`, writes
+  none, opens no socket but the bus and those of HB-11 and keeps no state but the id map and the relays. It keeps a descriptor it handed over for at
   most 5 s (the reply that carries it is sent after the method returns). It exits 60 s after the last call: it gives
   up the name first, so that a later call activates a new instance, waits for running calls and for the replies of
-  the descriptors it handed over, then closes them. It is started on demand by D-Bus activation.
+  the descriptors it handed over and for the TPM relays, then closes them. It is started on demand by D-Bus activation.
 - HB-2 (device selection): a device qualifies only if all hold, checked in this order on every call:
   1. its report descriptor (`/sys/class/hidraw/<n>/device/report_descriptor`) declares usage page `0xF1D0`,
      usage `0x01` (`ctap.IsFIDO`, SK-2);
@@ -128,7 +127,17 @@ OI-72); HB-1 is unchanged.
   nothing, because it can open hidraw itself (06). A host broker is updated by the system package manager only; the
   app's updater (16) does not touch it (OI-278).
 
-## 5. Threats (summary)
+## 5. TPM relay
+
+- HB-11 (07 KS-25, `internal/hidbroker/tpm.go`): `OpenTPM() → h` of `space.symbolon.Desktop.Tpm1` opens `/dev/tpmrm0` for
+  this one connection and returns one end of a `SOCK_SEQPACKET` socket pair; the broker keeps the TPM's descriptor and
+  relays the commands of 07 KS-25c, one packet each. Errors are
+  `space.symbolon.Desktop.Tpm1.Error.NoDevice` (no node), `space.symbolon.Desktop.Tpm1.Error.NoAccess` (the user is not in the
+  group of the node) and `Refused` (16 relays run already, or HB-1's limit of descriptors). A relay ends with the
+  app's end of the socket, after 2 minutes, or with a command that is not on the list. Anyone who may call the broker (HB-9) may
+  open one: with it they can use up PIN attempts, no more.
+
+## 6. Threats (summary)
 
 | Threat | Rule | Outcome |
 |---|---|---|
@@ -138,4 +147,5 @@ OI-72); HB-1 is unchanged.
 | A fake authenticator (uhid where granted, programmable USB device) | HB-2, HB-3, 05 SK-4a | uhid refused; a USB device fails the attestation check and cannot make a device `"hardware"` or become an authority without explicit confirmation |
 | The compromised app resets the key or burns PIN retries | HB-7, HB-8 | Known limit; only an honest app is bound |
 | A bus monitor reads the traffic | §1 | Only descriptors cross the bus |
+| The compromised app attacks the TPM | HB-11, 07 KS-25 | Only the commands of the key store, on objects of its own connection; it can use up PIN attempts |
 | Broker missing, broken or squatted | HB-5, HB-6 | Emergency path; never a silent move to a weaker store |

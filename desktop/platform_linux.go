@@ -10,8 +10,10 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/menu"
 
 	"github.com/WayneNani/symbolon/desktop/internal/dbusapi"
+	"github.com/WayneNani/symbolon/internal/hidbroker"
 	"github.com/WayneNani/symbolon/internal/keystore"
 	"github.com/WayneNani/symbolon/internal/keystore/secretbus"
+	"github.com/WayneNani/symbolon/internal/keystore/tpmstore"
 	"github.com/WayneNani/symbolon/internal/vaultapp"
 )
 
@@ -46,6 +48,9 @@ func keyStore(dir string) (store keystore.Store, storage string) {
 	}
 	return keystore.SecretService{API: api}, ""
 }
+
+// tpmStore returns the key store that opens with a PIN (07 KS-25): the TPM, in the Flatpak through the device broker.
+func tpmStore() keystore.PINStore { return tpmstore.App{Open: hidbroker.TPM(os.Getenv)} }
 
 // watchLock locks the app on screen lock and before suspend (logind, 07 KS-5). Without a system bus or logind the
 // idle timer remains.

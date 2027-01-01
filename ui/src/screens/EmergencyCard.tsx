@@ -12,6 +12,7 @@ import { Label, Select } from '../components/ui/input';
 import { useI18n } from '../i18n';
 import { useRestart } from '../lib/restart';
 import { useAsync } from '../lib/useAsync';
+import { newPin, TpmFields, useTpm } from './TpmPin';
 
 const WAIT_DAYS = [3, 7, 14, 30, 60, 90];
 /** Nobody opens the account alone (spec/12 EA-2). */
@@ -399,17 +400,26 @@ function OpenAccountDialog({ emergency, request, onClose, onDone }: {
   const { t } = useI18n();
   const { owner } = request;
   const [handle, setHandle] = useState(owner);
+  // The TPM keeps the key of the other account as well when it keeps the own one (07 KS-14g).
+  const backend = useBackend();
+  const { state } = useAsync(useCallback(() => backend.getSetup(), [backend]));
+  const { tpm } = useTpm();
+  const own = state.status === 'ok' && state.data.keyStore === 'tpm2' ? tpm : null;
+  const [pin, setPin] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const tpmPin = own === null ? null : newPin(own, pin, repeat);
   return (
     <FormDialog
       title={t('emergency.open.title', { owner })}
       description={t('emergency.open.body', { owner })}
       submit={t('emergency.open.submit')}
-      ready={handle.trim() !== ''}
-      send={() => emergency.openEmergency(request.id, handle.trim()).then(onDone)}
+      ready={handle.trim() !== '' && (own === null || tpmPin !== null)}
+      send={() => emergency.openEmergency(request.id, handle.trim(), tpmPin).then(onDone)}
       explain={(code) => (code === 'not-found' ? t('emergency.open.unknown', { owner }) : null)}
       onClose={onClose}
     >
       <TextField label={t('emergency.open.handle', { owner })} value={handle} onChange={setHandle} />
+      {own !== null && <TpmFields tpm={own} pin={pin} onPin={setPin} repeat={repeat} onRepeat={setRepeat} />}
     </FormDialog>
   );
 }

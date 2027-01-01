@@ -209,6 +209,22 @@ describe('a trustee', () => {
     expect(screen.queryByRole('button', { name: /entfernen/ })).toBeNull();
   });
 
+  it('asks for a new PIN when the TPM keeps the own key', async () => {
+    const { user, backend } = await renderApp({ keyStore: 'tpm2', tpm: {} });
+    await user.click(screen.getByRole('button', { name: 'Einstellungen' }));
+    await screen.findByRole('region', { name: 'Notfallzugang' });
+    await user.click(row('Deine Anfrage für das Konto von Alex').getByRole('button', { name: 'Konto öffnen …' }));
+    const d = await dialog('Konto von Alex öffnen?');
+    await user.type(await d.findByLabelText('Neue PIN'), 'geheim-7');
+    expect(d.getByRole<HTMLButtonElement>('button', { name: 'Konto öffnen' }).disabled).toBe(true);
+    await user.type(d.getByLabelText('PIN wiederholen'), 'geheim-7');
+    await expectAccessible();
+    await user.click(d.getByRole('button', { name: 'Konto öffnen' }));
+    await waitFor(() => {
+      expect((backend.emergency as FakeEmergency).calls).toEqual([['openEmergency', 'r2', 'Alex', 'geheim-7']]);
+    });
+  });
+
   it('removes the account of the owner from this device', async () => {
     const { user, emergency } = await open();
     await user.click(row('Deine Anfrage für das Konto von Alex').getByRole('button', { name: 'Konto öffnen …' }));

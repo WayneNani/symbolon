@@ -10,6 +10,7 @@ import { useRestart } from "../lib/restart";
 import { useAsync } from "../lib/useAsync";
 import { AccountSwitch } from "./AccountSwitch";
 import { KeyCeremony } from "./KeyCeremony";
+import { TpmUnlock } from "./TpmPin";
 
 /**
  * Shown while locked. Unlocking happens in the backend with the platform method or an enrolled security key; the UI
@@ -17,12 +18,20 @@ import { KeyCeremony } from "./KeyCeremony";
  * device set up with keys whose account is not at the server yet says so (spec/05 §1.1 step 6): the key unlock
  * completes it; after a refusal the setup can be discarded (CancelSetup), and the setup shows again. A device whose
  * client state is gone (07 CS-23) says so and starts a new one only after a question. An installation with the account of
- * somebody in need (spec/12 EA-24) lets the user choose which one to unlock.
+ * somebody in need (spec/12 EA-24) lets the user choose which one to unlock. A device whose key the TPM keeps
+ * (byPin, 07 KS-25) asks for its PIN instead of the platform method.
  */
-export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
+export function LockScreen({
+  byPin,
+  onUnlocked,
+}: {
+  byPin: boolean;
+  onUnlocked: () => void;
+}) {
   const { t } = useI18n();
   const backend = useBackend();
   const key = backend.securityKey;
+  const tpm = byPin ? backend.tpm : undefined;
   const { unlockMethod } = useAppInfo();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<BackendErrorCode | null>(null);
@@ -121,8 +130,17 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
         <p className="m-0 text-sm text-muted">{t("lock.hint")}</p>
         <AccountSwitch />
         {loading && <LoadingState />}
-        {system && busy && <Working text={t("lock.unlocking")} className="mt-2" />}
-        {system && !busy && (
+        {system && tpm !== undefined && (
+          <TpmUnlock
+            tpm={tpm}
+            onUnlocked={onUnlocked}
+            onFailure={(code) => {
+              setStateMissing(code === "state-missing");
+            }}
+          />
+        )}
+        {system && tpm === undefined && busy && <Working text={t("lock.unlocking")} className="mt-2" />}
+        {system && tpm === undefined && !busy && (
           <>
             {/* autoFocus: the main action on this screen */}
             <Button

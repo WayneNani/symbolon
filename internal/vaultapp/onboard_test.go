@@ -70,7 +70,7 @@ func TestCreateAccount(t *testing.T) {
 	if check.Fingerprint != sheet.Fingerprint {
 		t.Fatalf("fingerprint %s, sheet %s", check.Fingerprint, sheet.Fingerprint)
 	}
-	must(t, y.b.FinishRecovery(sheet.Codes[0]))
+	must(t, y.b.FinishRecovery(sheet.Codes[0], nil))
 	if _, err := y.b.GetItem(id); err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestCreateAccountDropped(t *testing.T) {
 	must(t, x.b.CancelPairing())
 	sheet, err = x.b.StartAccount(newAccount())
 	must(t, err)
-	err = x.b.FinishRecovery(sheet.Codes[0])
+	err = x.b.FinishRecovery(sheet.Codes[0], nil)
 	wantCode(t, err, CodeNotFound) // no recovery runs
 	w.net.createErr = client.ErrUnauthenticated
 	_, err = x.b.ConfirmAccount(sheet.Codes[0])
@@ -217,14 +217,14 @@ func TestRecoverWithCode(t *testing.T) {
 	}
 	foreign, err := crypto.FormatCode(crypto.GenerateCode())
 	must(t, err)
-	wantCode(t, x.b.FinishRecovery(foreign), CodeInvalid)
-	wantCode(t, x.b.FinishRecovery("kein Code"), CodeInvalid)
+	wantCode(t, x.b.FinishRecovery(foreign, nil), CodeInvalid)
+	wantCode(t, x.b.FinishRecovery("kein Code", nil), CodeInvalid)
 	if x.app.onboard == nil || len(x.store.secrets) != 0 {
 		t.Fatal("a wrong code dropped the recovery or left a secret")
 	}
 	_, err = x.b.ConfirmAccount(w.phone.codes[0])
 	wantCode(t, err, CodeNotFound) // no account is created
-	must(t, x.b.FinishRecovery(w.phone.codes[2]))
+	must(t, x.b.FinishRecovery(w.phone.codes[2], nil))
 	if x.app.LockState() != Unlocked || x.app.onboard != nil {
 		t.Fatal("not unlocked after the recovery")
 	}
@@ -268,7 +268,7 @@ func TestRecoverRefused(t *testing.T) {
 	_, err = x.b.StartRecovery(req)
 	must(t, err)
 	x.store.createErr = errInjected
-	wantCode(t, x.b.FinishRecovery(w.phone.codes[0]), CodeUnknown)
+	wantCode(t, x.b.FinishRecovery(w.phone.codes[0], nil), CodeUnknown)
 	x.store.createErr = nil
 	if x.app.onboard == nil {
 		t.Fatal("a key store failure dropped the recovery")
@@ -276,19 +276,19 @@ func TestRecoverRefused(t *testing.T) {
 	w.net.recoveryTamper = func(m *sync.RecoveryMaterial) { m.Envelopes = nil }
 	_, err = x.b.StartRecovery(req)
 	must(t, err)
-	if err := x.b.FinishRecovery(w.phone.codes[0]); err == nil || x.app.onboard != nil {
+	if err := x.b.FinishRecovery(w.phone.codes[0], nil); err == nil || x.app.onboard != nil {
 		t.Fatalf("recovered without envelopes: %v", err)
 	}
 	w.net.recoveryTamper = nil
 	_, err = x.b.StartRecovery(req)
 	must(t, err)
 	must(t, os.WriteFile(x.dir, nil, 0o600))
-	wantCode(t, x.b.FinishRecovery(w.phone.codes[0]), CodeUnknown)
+	wantCode(t, x.b.FinishRecovery(w.phone.codes[0], nil), CodeUnknown)
 	must(t, os.Remove(x.dir))
 	_, err = x.b.StartRecovery(req)
 	must(t, err)
 	w.net.signInErr = client.ErrUnauthenticated
-	wantCode(t, x.b.FinishRecovery(w.phone.codes[0]), CodeUnlockFailed)
+	wantCode(t, x.b.FinishRecovery(w.phone.codes[0], nil), CodeUnlockFailed)
 	w.net.signInErr = nil
 	if x.app.onboard != nil || len(x.store.secrets) != 0 {
 		t.Fatal("a refused session left the recovery")
@@ -296,10 +296,10 @@ func TestRecoverRefused(t *testing.T) {
 	_, err = x.b.StartRecovery(req)
 	must(t, err)
 	w.net.calls, w.net.failAt = 0, 1
-	wantCode(t, x.b.FinishRecovery(w.phone.codes[0]), CodeUnknown)
+	wantCode(t, x.b.FinishRecovery(w.phone.codes[0], nil), CodeUnknown)
 	w.net.failAt = 0
 	if fileExists(x.dir+"/"+fileDevice) || x.app.onboard != nil {
 		t.Fatal("a failed upload left a device")
 	}
-	wantCode(t, x.b.FinishRecovery(w.phone.codes[0]), CodeNotFound)
+	wantCode(t, x.b.FinishRecovery(w.phone.codes[0], nil), CodeNotFound)
 }

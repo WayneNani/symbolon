@@ -62,7 +62,7 @@ func (x *App) StartRecovery(server, handle, deviceName, rpID string) (string, er
 }
 
 // FinishRecovery joins with a code and unlocks; the device only reads until it is confirmed.
-func (x *App) FinishRecovery(code string) error { return x.b.FinishRecovery(code) }
+func (x *App) FinishRecovery(code string) error { return x.b.FinishRecovery(code, nil) }
 
 // CancelSetup drops a started account or recovery.
 func (x *App) CancelSetup() error { return x.b.CancelSetup() }

@@ -85,6 +85,7 @@ function Root({ backend }: { backend: VaultBackend }) {
             ) : locked ? (
               <LockScreen
                 key={account}
+                byPin={setup.keyStore === 'tpm2'}
                 onUnlocked={() => {
                   setLockEvent('unlocked');
                 }}

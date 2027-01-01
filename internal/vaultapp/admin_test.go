@@ -450,7 +450,7 @@ func unconfirm(t *testing.T, x *desk) {
 	s := x.app.s
 	sv := s.d.Saved()
 	sv.Status = account.StatusUnconfirmed
-	d, err := account.Restore(s.d.Log(), sv, x.app.options(x.store.secrets[s.rec.StoreID], s.rec.Name))
+	d, err := account.Restore(s.d.Log(), sv, x.app.options(x.store.secrets[s.rec.StoreID], s.rec.Name, logs.StorageSoftware))
 	must(t, err)
 	s.d = d
 	for _, v := range s.vaults { // the vaults are read-only now, as after the next sync

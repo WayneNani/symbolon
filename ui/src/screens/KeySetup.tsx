@@ -10,8 +10,11 @@ import { ENROL_TOUCHES, KeyCeremony } from './KeyCeremony';
 /** How the new device joins: a new account (spec/05 §1), pairing (§3), recovery (§4) or a sign-in with a key (SK-7). */
 export type JoinMode = 'create' | 'pair' | 'recover' | 'signin';
 
-/** "key": a security key as lock and key to the account; "device": a security key as lock of this device only. */
-export type Method = 'key' | 'device' | 'system';
+/**
+ * "key": a security key as lock and key to the account; "device": a security key as lock of this device only; "system": the
+ * system's key store; "tpm": the TPM with a PIN.
+ */
+export type Method = 'key' | 'device' | 'system' | 'tpm';
 
 const KEY_HINTS: Record<JoinMode, MessageKey> = {
   create: 'setup.method.key.hint',
@@ -23,7 +26,7 @@ const KEY_HINTS: Record<JoinMode, MessageKey> = {
 
 /** What the chosen way means for a device that joins this way (05 §1.1 step 1, its last paragraph). */
 export function methodHint(method: Method, mode: JoinMode): MessageKey {
-  return method === 'key' ? KEY_HINTS[mode] : method === 'device' ? 'setup.method.device.hint' : 'setup.method.system.hint';
+  return method === 'key' ? KEY_HINTS[mode] : `setup.method.${method}.hint`;
 }
 
 /** The label of "continue" with more than one key: what comes after the keys. */

@@ -132,7 +132,7 @@ func TestKeySetup(t *testing.T) {
 		_, err := y.b.StartRecovery(RecoveryRequest{Server: origin, Handle: "carol", DeviceName: "tablet"})
 		return err
 	}())
-	must(t, y.b.FinishRecovery(sheet.Codes[0]))
+	must(t, y.b.FinishRecovery(sheet.Codes[0], nil))
 }
 
 // TestKeySetupSoftware: a key whose origin is not confirmed makes the device "software" (07 KS-14c, after the
@@ -300,7 +300,7 @@ func TestKeySetupInputs(t *testing.T) {
 		t.Fatal("no platform secret drawn")
 	}
 	// A setup with keys is not a keystore setup: StartAccount replaces it, and its platform secret is not in the store.
-	if x.app.onboard.storeID != "" || len(x.store.secrets) != 0 {
+	if x.app.onboard.stored.id != "" || len(x.store.secrets) != 0 {
 		t.Fatal("a key setup used the key store")
 	}
 	var st KeySetup

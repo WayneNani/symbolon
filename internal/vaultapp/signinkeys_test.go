@@ -131,7 +131,7 @@ func TestKeySignIn(t *testing.T) {
 	wantCode(t, err, CodeNotFound)
 	_, err = y.b.StartKeyPairing()
 	wantCode(t, err, CodeNotFound)
-	wantCode(t, y.b.FinishRecovery("code"), CodeNotFound)
+	wantCode(t, y.b.FinishRecovery("code", nil), CodeNotFound)
 	st, err := y.b.EnrollSetupKey("")
 	must(t, err)
 	if st.Storage != logs.StorageHardware {

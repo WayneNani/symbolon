@@ -45,7 +45,7 @@ var exportNoteCodes = map[string]string{importer.OmitAttachments: "attachment", 
 	importer.OmitSSHKey: "ssh-key"}
 
 // present asks again for what opens this device: the key store's prompt, or one of its security keys when the key store has no
-// copy (07 KS-11, KS-14). pin is that of the key; CodePINRequired if it needs one.
+// copy (07 KS-11, KS-14). pin is that of the TPM (CodeTPMPINRequired) or the key (CodePINRequired).
 func (a *App) present(ctx context.Context, pin string) error {
 	rec, err := with(a, func(s *session) (*record, error) { return s.rec, nil })
 	if err != nil {
@@ -54,7 +54,7 @@ func (a *App) present(ctx context.Context, pin string) error {
 	var ps crypto.Secret
 	err = keystore.ErrNotFound
 	if rec.StoreID != "" {
-		ps, err = a.cfg.Store.Load(ctx, rec.StoreID)
+		ps, err = a.storedPlatformSecret(ctx, rec, pin)
 	}
 	if errors.Is(err, keystore.ErrNotFound) {
 		var end func()

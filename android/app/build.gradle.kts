@@ -102,6 +102,11 @@ kotlin {
     }
 }
 
+// The unit tests read these files of the repository; without them as inputs, Gradle skips the tests when only they change.
+tasks.withType<Test>().configureEach {
+    inputs.files(fileTree("../../ui/src/backend") { include("*.json") }, fileTree("../../spec/test-vectors"))
+}
+
 dependencyLocking {
     lockAllConfigurations()
 }

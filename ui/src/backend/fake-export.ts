@@ -4,8 +4,9 @@ import { BackendError, type BackendErrorCode } from './types';
 /** In-memory ExportBackend for tests and the preview: records the calls, writes nothing. */
 export class FakeExport implements ExportBackend {
   readonly calls: { format: ExportFormat; vaultIds: string[] }[] = [];
-  /** Test hook: the PIN of the security key that the device needs. */
+  /** Test hook: the PIN that the device needs, of its security key or its TPM. */
   pin = '';
+  tpm = false;
   /** Test hook: the next calls reject with this code. */
   failure: BackendErrorCode | null = null;
   /** Test hook: fields of the result. */
@@ -16,7 +17,7 @@ export class FakeExport implements ExportBackend {
       return Promise.reject(new BackendError(this.failure));
     }
     if (pin !== this.pin) {
-      return Promise.reject(new BackendError(pin === '' ? 'pin-required' : 'pin-invalid'));
+      return Promise.reject(new BackendError(pin === '' ? (this.tpm ? 'tpm-pin-required' : 'pin-required') : this.tpm ? 'tpm-pin' : 'pin-invalid'));
     }
     this.calls.push({ format, vaultIds });
     const code = format === 'backup' ? '7KQF-29XM-W3PD-8HTR-5NVC-Q2JB-P4TD' : '';

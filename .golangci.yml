@@ -107,8 +107,8 @@ linters:
             - pkg: rsc.io/qr
               desc: "rsc.io/qr only in internal/vaultapp (docs/engineering.md)"
         # The TPM2 key store (spec/07 §2.4a): go-tpm only in the thin client internal/tpm2 (docs/entscheidungen.md
-        # 2026-12-21); the client and the store only in the CLI, so that the desktop app and Android do not link
-        # go-tpm (07 KS-25).
+        # 2026-12-21); the client and the store only in the CLI, the desktop app and its device broker, so that Android
+        # does not link go-tpm (07 KS-25).
         go-tpm-only-in-tpm2:
           files: ["$all", "!**/internal/tpm2/**"]
           deny:
@@ -154,13 +154,13 @@ linters:
               desc: "x/mod/sumdb/note only in the differential test tools/notediff (core/tlog parses and verifies notes)"
             - pkg: github.com/transparency-dev/formats
               desc: "formats only in the differential test tools/notediff (core/tlog parses and verifies checkpoints)"
-        tpm2-only-in-cli:
-          files: ["$all", "!**/internal/tpm2/**", "!**/internal/keystore/tpmstore/**", "!**/cmd/symbolon/**"]
+        tpm2-not-in-the-core:
+          files: ["$all", "!**/internal/tpm2/**", "!**/internal/keystore/tpmstore/**", "!**/internal/hidbroker/**", "!**/cmd/symbolon/**", "!**/desktop/*.go"]
           deny:
             - pkg: github.com/WayneNani/symbolon/internal/tpm2
-              desc: "the TPM2 key store is the CLI's (spec/07 KS-25)"
+              desc: "the TPM2 key store only in the CLI, the desktop app and its broker; the core takes keystore.PINStore (spec/07 KS-25)"
             - pkg: github.com/WayneNani/symbolon/internal/keystore/tpmstore
-              desc: "the TPM2 key store is the CLI's (spec/07 KS-25)"
+              desc: "the TPM2 key store only in the CLI, the desktop app and its broker; the core takes keystore.PINStore (spec/07 KS-25)"
         swtpm-only-in-tests:
           files: ["$all", "!$test"]
           deny:

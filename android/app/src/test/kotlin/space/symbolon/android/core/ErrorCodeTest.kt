@@ -13,9 +13,9 @@ internal fun goValues(list: String): Set<String> {
 }
 
 class ErrorCodeTest {
-    /** The codes of what only the desktop app does: security keys that unlock it, and more than one account. */
+    /** The codes of what only the desktop app does: security keys that unlock it, the TPM, and more than one account. */
     private val desktopOnly = setOf("security-key-last", "security-key-broker", "setup-refused",
-        "account-open")
+        "account-open") + goValues("errorCodes").filter { it.startsWith("tpm-") }
 
     @Test
     fun knowsTheCodesOfTheCore() {

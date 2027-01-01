@@ -65,6 +65,8 @@ export interface AccountRequest {
   rpId: string;
   /** The single-use invite token of the server operator. */
   invite: string;
+  /** As PairingRequest.tpmPin. */
+  tpmPin?: string;
 }
 
 /** A key anchored to the device of a new account (spec/05 §1.1 steps 3 and 4). */
@@ -182,7 +184,7 @@ export interface AccountBackend {
    * code that does not fit (the recovery stays for another code), "unavailable" without recoverWithKeys and without a
    * key store.
    */
-  finishRecovery(code: string): Promise<void>;
+  finishRecovery(code: string, tpmPin?: string): Promise<void>;
   /**
    * Starts a sign-in with a security key on this installation (spec/05 SK-7, OI-282): the inputs of startRecovery,
    * checked the same way, with the account's RP ID; nothing is written and no key is touched yet. deviceOnly as for

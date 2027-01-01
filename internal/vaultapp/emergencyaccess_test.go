@@ -12,6 +12,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/keystore"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
 
@@ -295,7 +296,7 @@ func TestOpenEmergency(t *testing.T) {
 		t.Fatalf("own request without the owner's log %+v", r)
 	}
 	w.net.hideLog = logs.ID{}
-	wantCode(t, x.b.OpenEmergency(id, "bob"), CodeInvalid)          // a share is missing
+	wantCode(t, x.b.OpenEmergency(id, "bob", nil), CodeInvalid)     // a share is missing
 	carol.eng.EmergencyRequests(w.ctx, w.srv.Session(carol.acct())) //nolint:errcheck // the first sight
 	w.clock.advance(emergencyWait * time.Second)
 	rid, _ := parseID(id)
@@ -307,11 +308,11 @@ func TestOpenEmergency(t *testing.T) {
 		t.Fatalf("released %+v", r)
 	}
 	calls := w.net.calls
-	wantCode(t, x.b.OpenEmergency("zz", "bob"), CodeNotFound)
+	wantCode(t, x.b.OpenEmergency("zz", "bob", nil), CodeNotFound)
 	if w.net.calls != calls {
 		t.Fatal("the server was asked for something that names no request")
 	}
-	wantCode(t, x.b.OpenEmergency(id, "carol"), CodeNotFound) // another account
+	wantCode(t, x.b.OpenEmergency(id, "carol", nil), CodeNotFound) // another account
 	if x.app.LockState() != Unlocked {
 		t.Fatal("a refused opening locks")
 	}
@@ -338,12 +339,12 @@ func TestOpenEmergency(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 	}
-	wantCode(t, x.b.OpenEmergency(id, "bob"), CodeLocked)
+	wantCode(t, x.b.OpenEmergency(id, "bob", nil), CodeLocked)
 	<-locked
 	w.net.onAnonymous = nil
 	unused("a lock while the owner's keys are fetched")
 	tell := x.app.cfg.OnLock
-	lock, unlock := func() error { x.app.lockLocked(); return nil }, func() error { return x.app.unlockLocked(w.ctx) }
+	lock, unlock := func() error { x.app.lockLocked(); return nil }, func() error { return x.app.unlockLocked(w.ctx, "") }
 	for name, steps := range map[string][]func() error{"locked": {lock}, "unlocked": {unlock}, "locked and unlocked": {lock, unlock}} {
 		x.app.cfg.OnLock = func(string) { // right after the own account was closed
 			x.app.mu.Lock()
@@ -352,21 +353,31 @@ func TestOpenEmergency(t *testing.T) {
 				must(t, step())
 			}
 		}
-		wantCode(t, x.b.OpenEmergency(id, "bob"), CodeLocked)
+		wantCode(t, x.b.OpenEmergency(id, "bob", nil), CodeLocked)
 		x.app.cfg.OnLock = tell
 		x.app.Lock()
 		unused(name + " before the join")
 	}
 
+	f := newFakeTPM()
+	x.app.cfg.TPM, x.app.s.rec.KeyStore = f, keystore.KindTPM2
+	wantCode(t, x.b.OpenEmergency(id, "bob", nil), CodeTPMPINRequired) // the own device is in the TPM
+	x.app.s.rec.KeyStore = x.store.Kind()
+	x.app.cfg.Store = nil
+	wantCode(t, x.b.OpenEmergency(id, "bob", nil), CodeUnavailable)
+	if x.app.LockState() != Unlocked {
+		t.Fatal("the own account was closed for an opening that cannot succeed")
+	}
+	x.app.cfg.Store = x.store
 	x.store.createErr = errors.New("no key store")
-	if err := x.b.OpenEmergency(id, "bob"); err == nil {
+	if err := x.b.OpenEmergency(id, "bob", nil); err == nil {
 		t.Fatal("opened without a key store")
 	}
 	x.store.createErr = nil
 	must(t, x.b.SwitchAccount("")) // nothing is left of the setup
 	unused("a failed opening")
 
-	must(t, x.b.OpenEmergency(id, " bob "))
+	must(t, x.b.OpenEmergency(id, " bob ", nil))
 	acc, err := x.b.GetAccount()
 	must(t, err)
 	if acc.Handle != "bob" || !slices.Contains(titlesOf(t, x), "Testament") {
@@ -388,7 +399,7 @@ func TestOpenEmergency(t *testing.T) {
 	if acc, _ := x.b.GetAccount(); acc.Handle != handle {
 		t.Fatalf("back in %+v", acc)
 	}
-	wantCode(t, x.b.OpenEmergency(id, "bob"), CodeAccountOpen)
+	wantCode(t, x.b.OpenEmergency(id, "bob", nil), CodeAccountOpen)
 	wantCode(t, x.b.RemoveAccount(bob.acct().String()), CodeInvalid) // unlocked
 	x.app.Lock()
 	x.app.newState, x.app.setupRefused, x.app.status.last = true, true, w.clock.Now()
@@ -409,7 +420,13 @@ func TestOpenEmergency(t *testing.T) {
 		t.Fatal("its key is still in the key store")
 	}
 	unused("the other account removed")
-	must(t, x.b.OpenEmergency(id, "bob")) // it can be opened again
+	// It can be opened again, now in the TPM as the own account, without a key store of the system.
+	x.app.s.rec.KeyStore, x.app.cfg.Store = keystore.KindTPM2, nil
+	must(t, x.b.OpenEmergency(id, "bob", ptr("123456")))
+	x.app.cfg.Store = x.store
+	if len(f.pins) != 1 || x.app.s.rec.KeyStore != keystore.KindTPM2 {
+		t.Fatalf("not in the TPM: %q", x.app.s.rec.KeyStore)
+	}
 	x.app.Lock()
 	dir := x.app.dir
 	must(t, x.app.removeData())
@@ -418,7 +435,7 @@ func TestOpenEmergency(t *testing.T) {
 	}
 	unused("the other account's data removed")
 
-	must(t, x.b.OpenEmergency(id, "bob"))
+	must(t, x.b.OpenEmergency(id, "bob", nil))
 	x.app.Lock()
 	must(t, x.b.SwitchAccount(""))
 	must(t, x.app.removeData()) // the own account is deleted: the other one stays reachable, and a new one can be set up

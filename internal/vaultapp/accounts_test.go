@@ -132,7 +132,7 @@ func TestOpenEmergencyFails(t *testing.T) {
 		"no key store": {func() { x.store.createErr = errInjected }, func() { x.store.createErr = nil }},
 	} {
 		c.fail()
-		wantCode(t, x.b.OpenEmergency(id, "bob"), CodeUnknown)
+		wantCode(t, x.b.OpenEmergency(id, "bob", nil), CodeUnknown)
 		c.heal()
 		if fileExists(x.app.accountDir(bob.acct().String())) || x.app.dir != x.dir || len(x.store.secrets) != 1 || x.app.onboard != nil {
 			t.Fatalf("%s: something is left", name)
@@ -146,7 +146,7 @@ func TestOpenEmergencyFails(t *testing.T) {
 	}
 	for n := 1; ; n++ {
 		w.net.failAt = w.net.calls + n
-		err := x.b.OpenEmergency(id, "bob")
+		err := x.b.OpenEmergency(id, "bob", nil)
 		w.net.failAt = 0
 		if err == nil {
 			t.Fatalf("call %d: opened, though it failed", n)

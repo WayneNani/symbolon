@@ -79,6 +79,9 @@ sudo usermod -aG tss "$USER"    # danach ab- und wieder anmelden
 ls -l /dev/tpmrm0               # crw-rw----. root tss
 ```
 
+Meldet `usermod`, dass es die Gruppe nicht gibt (Fedora Atomic: sie steht nur in `/usr/lib/group`), trägt
+`getent group tss | sudo tee -a /etc/group` sie vorher ein.
+
 Ohne TPM meldet die CLI „no TPM 2.0 device“, ohne Gruppe „belongs to the group tss“. Sie weicht nie von selbst auf
 einen anderen Speicher aus.
 

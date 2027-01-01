@@ -15,6 +15,7 @@ import (
 	"github.com/WayneNani/symbolon/core/importer"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/internal/ctap/ctaptest"
+	"github.com/WayneNani/symbolon/internal/keystore"
 )
 
 // opened decrypts a backup and returns the titles of each vault by name.
@@ -216,6 +217,11 @@ func TestExportWithKey(t *testing.T) {
 	}
 	clear(x.store.secrets) // the copy is gone, the record does not say so
 	saved("", CodePINRequired)
+	// Nor is the PIN of a TPM asked for that no longer has the secret: the key would get it.
+	store := x.app.s.rec.KeyStore
+	x.app.cfg.TPM, x.app.s.rec.KeyStore = newFakeTPM(), keystore.KindTPM2
+	saved("", CodePINRequired)
+	x.app.s.rec.KeyStore = store
 	saved("4321", CodePINInvalid)
 	must(t, x.b.RemoveKeyStoreCopy("1234"))
 	x.app.cfg.SecurityKeys = ctaptest.New(ctaptest.Config{PIN: "1234"}).Opener()

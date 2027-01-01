@@ -19,6 +19,7 @@ import { WailsEmergency } from './wails-emergency';
 import { WailsForks } from './wails-forks';
 import { WailsIdP } from './wails-idp';
 import {
+  type TPMBackend,
   BackendError,
   ERROR_CODES,
   type AlertDecision,
@@ -91,6 +92,8 @@ export class WailsBackend implements VaultBackend {
   readonly settings: WailsSettings;
   /** The security-key unlock (spec/07 KS-9). */
   readonly securityKey: WailsSecurityKey;
+  /** The TPM as the key store (spec/07 KS-25). */
+  readonly tpm: TPMBackend;
   /** Approval per use for AI agents (spec/23 §5). */
   readonly agents: WailsAgents;
   /** Auto-Type (spec/25). */
@@ -131,6 +134,7 @@ export class WailsBackend implements VaultBackend {
     this.links = new WailsLinks((method, ...args) => this.call(method, ...args));
     this.settings = new WailsSettings((method, ...args) => this.call(method, ...args));
     this.securityKey = new WailsSecurityKey((method, ...args) => this.call(method, ...args), events);
+    this.tpm = { getTPM: () => this.call('GetTPM'), unlockWithPIN: (pin) => this.call('UnlockWithPIN', pin) };
     this.agents = new WailsAgents((method, ...args) => this.call(method, ...args));
     this.autoType = new WailsAutoType((method, ...args) => this.call(method, ...args));
     this.account = new WailsAccount((method, ...args) => this.call(method, ...args));

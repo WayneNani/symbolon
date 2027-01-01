@@ -226,7 +226,7 @@ func (a *App) FinishKeySetup() (RecoverySheet, error) {
 	if len(o.keys) == 0 {
 		return RecoverySheet{}, CodeInvalid
 	}
-	opts := a.options(o.ps, o.name)
+	opts := a.options(o.ps, o.name, a.cfg.Storage)
 	opts.Storage, opts.Authority = o.storage(), o.authority
 	d, out, err := account.Create(opts)
 	invariant(err) // a 32-byte secret, a checked name and storage
@@ -341,7 +341,7 @@ func (a *App) resumeSetup(ctx context.Context, rec *record, ps, k crypto.Secret,
 	if err != nil {
 		return nil, err
 	}
-	opts := a.options(ps, rec.Name)
+	opts := a.options(ps, rec.Name, a.cfg.Storage)
 	opts.Storage = j.Storage
 	d, err := account.Restore(l, saved, opts)
 	if err != nil {

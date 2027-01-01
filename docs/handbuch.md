@@ -187,8 +187,9 @@ Wer deine Dateien lesen kann (Backup, Dieb eines ungesperrten Laptops ohne Platt
 Schlüsselbund: `--key-store secret-service` bei `init`, `pair`, `recover` oder `unlock --key`; dann fragt der
 Schlüsselbund bei jedem Befehl nach. Hat der Rechner ein TPM 2.0, geht auch `--key-store tpm2`: Das TPM versiegelt
 den Schlüssel unter einer PIN und sperrt nach einigen falschen PINs; dafür muss dein Benutzer in der Gruppe `tss`
-sein ([cli.md „TPM einrichten“](cli.md#tpm-einrichten---key-store-tpm2-07-ks-17ks-24)). Desktop-App und Android
-schützen den Schlüssel mit Schlüsselbund bzw. Keystore und Biometrie.
+sein ([cli.md „TPM einrichten“](cli.md#tpm-einrichten---key-store-tpm2-07-ks-17ks-24)). Die Desktop-App bietet
+beim Einrichten dieselbe Wahl an: Sicherheitsschlüssel, Schlüsselbund oder TPM mit PIN. Android schützt den Schlüssel
+mit dem Keystore und Biometrie.
 
 ---
 
@@ -757,7 +758,7 @@ aufbewahren (nur verschlüsselt). Details: [cli.md „Datenexport, Konto lösche
 - Entziehen schützt nur künftige Daten. Was jemand gelesen hat, behält er.
 - Der Server sieht Metadaten: wer, wann, wie oft, wie groß ([bedrohungsmodell.md](bedrohungsmodell.md#was-der-server-sieht-metadaten)).
 - Nur Linux und Android; die CLI speichert ihren Geräteschlüssel ohne `--key-store secret-service` oder `tpm2` in
-  einer Datei. Die Desktop-App bietet das TPM noch nicht an (OI-72).
+  einer Datei.
 - Die Uhr des Geräts muss stimmen (Zeitsynchronisation an): Der Server nimmt Anfragen nur an, wenn deine Uhr höchstens
   60 s nach oder 30 s vor seiner geht. Sonst meldet Symbolon „this device's clock and the server's differ …“ mit
   der Abweichung, die der Server angibt. Diese Angabe ist ungeprüft: die Uhr per NTP stellen, nie nach dem Server;

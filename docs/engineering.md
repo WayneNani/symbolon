@@ -62,8 +62,8 @@ specification in `spec/`.
 | `cmd/symbolon` | CLI |
 | `internal/vaultapp` | Logic of the desktop and mobile apps without Wails, gomobile or cgo: device record, pairing, unlock and lock, sync, the narrow bindings (`Bindings`, golden-tested), the two-step autofill surface (`Autofill`), clipboard clearing (`docs/desktop.md`) |
 | `mobile/` | gomobile surface of the core for the mobile apps (AP 3.1, `docs/android.md`): a thin layer over `internal/vaultapp` with bindable types only, golden test of the exports (`mobile/testdata/api.golden`), gobco ≥ 95 %; bound to an `.aar` by `make android-aar` from the module `android/gobind` |
-| `internal/keystore` | Key stores of the platform secret (spec/07 §2.4): Secret Service logic over a small interface, explicit file fallback, the Secure Enclave store of macOS over `EnclaveAPI` (spec/07 §2.4b); `internal/keystore/tpmstore` is the TPM2 store of the CLI (spec/07 §2.4a: sealed object file, PIN, dictionary-attack errors) |
-| `internal/tpm2` | TPM 2.0 client of the TPM2 key store (spec/07 KS-17…KS-24, OI-72), a thin layer over go-tpm: templates, policy, salted sessions with parameter encryption (go-tpm checks the response HMACs), checks of the storage key and the loaded object, retries, error mapping, `/dev/tpmrm0`; `internal/tpm2/swtpm` runs swtpm for the tests (only with `SYMBOLON_TEST_SWTPM`, depguard: tests only) |
+| `internal/keystore` | Key stores of the platform secret (spec/07 §2.4): Secret Service logic over a small interface, explicit file fallback, the Secure Enclave store of macOS over `EnclaveAPI` (spec/07 §2.4b); `internal/keystore/tpmstore` is the TPM2 store of the CLI and the desktop app (spec/07 §2.4a: sealed object file, PIN, dictionary-attack errors) |
+| `internal/tpm2` | TPM 2.0 client of the TPM2 key store (spec/07 KS-17…KS-24, OI-72), a thin layer over go-tpm: templates, policy, salted sessions with parameter encryption (go-tpm checks the response HMACs), checks of the storage key and the loaded object, retries, error mapping, `/dev/tpmrm0`; `internal/tpm2/relay` passes only the commands of the key store to the Flatpak (KS-25); `internal/tpm2/swtpm` runs swtpm for the tests (only with `SYMBOLON_TEST_SWTPM`, depguard: tests only) |
 | `desktop/` | Desktop app (own Go module, cgo, Wails v2): shell, D-Bus adapters (Secret Service, logind, the RemoteDesktop portal of Auto-Type in `desktop/internal/portal`), the Secure Enclave through CryptoKit (`desktop/internal/enclave`, Swift, macOS only), CSP headers; built by `make desktop` in a container, checked by `make desktop-check` |
 | `ui/` | Shared React UI of the desktop app and the browser extension (own npm package, see `ui/README.md`) |
 | `extension/` | Browser extension (MV3, own npm package, no runtime dependency; `docs/extension.md`, `make extension`; same supply-chain rules as `ui/`) |
@@ -105,9 +105,9 @@ client; it links no server code).
   `rsc.io/qr` (pinned, pure Go, no dependencies of its own) draws the QR code of the desktop app's pairing code in
   `internal/vaultapp` only (depguard); it gets nothing but our own 48 characters and parses nothing.
   `github.com/google/go-tpm` (pinned; already in the module graph and the server through go-webauthn's TPM
-  attestation) is a direct dependency of `internal/tpm2` only, the TPM client of the CLI's `--key-store tpm2`
+  attestation) is a direct dependency of `internal/tpm2` only, the TPM client of the TPM2 key store
   (spec/07 §2.4a; depguard: go-tpm only there, `internal/tpm2` and `internal/keystore/tpmstore` only in
-  `cmd/symbolon`, so the desktop app and Android do not link it). The reason: a maintained, widely used library
+  `cmd/symbolon`, `desktop` and `internal/hidbroker`, so Android does not link it). The reason: a maintained, widely used library
   instead of TPM protocol cryptography of our own; the cost (about 11 600 lines with reflection-based marshalling,
   breaking API changes in the past) is bounded by the pin, the single importing package and the fuzzing of the
   response handling through that package (docs/entscheidungen.md 2026-12-21).

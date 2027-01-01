@@ -1,11 +1,14 @@
 import { useId, useState, type ReactNode } from 'react';
 import { errorCode, type BackendErrorCode } from '../backend/types';
-import { useI18n } from '../i18n';
+import { useI18n, type MessageKey } from '../i18n';
 import { cn } from '../lib/cn';
 import { useFailure } from './toast';
 import { Button } from './ui/button';
 import { Dialog, DialogClose, DialogContent } from './ui/dialog';
 import { Input, Label } from './ui/input';
+
+/** What is wrong with the PIN just typed. */
+const PIN_ERRORS: ReadonlySet<BackendErrorCode> = new Set<BackendErrorCode>(['pin-invalid', 'tpm-pin', 'tpm-locked']);
 
 interface FormDialogProps {
   title: string;
@@ -22,7 +25,8 @@ interface FormDialogProps {
   ready?: boolean;
   /**
    * Sends the form; on success the caller closes the dialog or shows the next step. pin is "" until the backend asks for that
-   * of a security key ("pin-required"): the dialog then has a field for it, which every attempt clears.
+   * of a security key ("pin-required") or the TPM ("tpm-pin-required"): the dialog then has a field for it, which every
+   * attempt clears.
    */
   send: (pin: string) => Promise<void>;
   /** The text for an error the user can correct in the form; null shows it as a toast. */
@@ -38,6 +42,7 @@ export function FormDialog({ title, description, submit, danger = false, cancel,
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [pin, setPin] = useState<string | null>(null);
+  const [pinLabel, setPinLabel] = useState<MessageKey>('securityKey.pin');
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent title={title} description={description} className="w-[min(480px,calc(100vw-32px))]">
@@ -53,12 +58,14 @@ export function FormDialog({ title, description, submit, danger = false, cancel,
             send(pin ?? '')
               .catch((error: unknown) => {
                 const code = errorCode(error);
-                const asked = code === 'pin-required' || code === 'pin-invalid';
+                const required = code === 'pin-required' || code === 'tpm-pin-required';
+                const asked = required || code === 'pin-invalid';
                 setPin(asked || pin !== null ? '' : null);
-                if (code === 'pin-required') {
+                if (required) {
+                  setPinLabel(code === 'pin-required' ? 'securityKey.pin' : 'lock.tpm.pin');
                   return;
                 }
-                const text = asked ? t('error.pin-invalid') : (explain?.(code) ?? null);
+                const text = PIN_ERRORS.has(code) ? t(`error.${code}`) : (explain?.(code) ?? null);
                 if (text === null) {
                   fail(error);
                 }
@@ -70,7 +77,7 @@ export function FormDialog({ title, description, submit, danger = false, cancel,
           }}
         >
           {children}
-          {pin !== null && <TextField label={t('securityKey.pin')} type="password" value={pin} onChange={setPin} />}
+          {pin !== null && <TextField label={t(pinLabel)} type="password" value={pin} onChange={setPin} />}
           {problem !== null && (
             <p role="alert" className="m-0 text-bad">
               {problem}

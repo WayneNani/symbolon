@@ -19,7 +19,7 @@ import type { ConsentBackend } from './consent-types';
 import type { EmergencyBackend } from './emergency-types';
 import type { ForksBackend } from './forks-types';
 import type { IdPBackend } from './idp-types';
-import { BackendError, errorCode, type VaultBackend } from './types';
+import { BackendError, errorCode, type TPMBackend, type VaultBackend } from './types';
 import { BROKEN_EVENT, codeOf, DESKTOP_METHODS, LOCK_EVENT, wailsBackend, WailsBackend, type Bound, type EventsOn } from './wails';
 import { BROWSER_EVENT } from './wails-browser';
 import { TOUCH_EVENT } from './wails-securitykey';
@@ -234,7 +234,7 @@ const accountCases: [keyof AccountBackend, string, unknown[]][] = [
   ['startKeyPairing', 'StartKeyPairing', []],
   ['startRecovery', 'StartRecovery', [{ server: 's' }]],
   ['recoverWithKeys', 'RecoverWithKeys', [true]],
-  ['finishRecovery', 'FinishRecovery', ['c']],
+  ['finishRecovery', 'FinishRecovery', ['c', null]],
   ['beginKeySignIn', 'BeginKeySignIn', [{ server: 's', rpId: 'r' }, true]],
   ['finishKeySignIn', 'FinishKeySignIn', ['1234']],
   ['cancelSetup', 'CancelSetup', []],
@@ -310,6 +310,12 @@ const sharingCases: [keyof SharingBackend, string, unknown[]][] = [
   ['releaseVault', 'ReleaseVault', ['waits:v']],
 ];
 
+/** The TPMBackend methods (spec/07 KS-25). */
+const tpmCases: [keyof TPMBackend, string, unknown[]][] = [
+  ['getTPM', 'GetTPM', []],
+  ['unlockWithPIN', 'UnlockWithPIN', ['1234']],
+];
+
 /** The IdPBackend methods (spec/24 IP-8a, OI-250). */
 const idpCases: [keyof IdPBackend, string, unknown[]][] = [
   ['listIdPOrgs', 'ListIdPOrgs', []],
@@ -328,13 +334,13 @@ const emergencyCases: [keyof EmergencyBackend, string, unknown[]][] = [
   ['revokeEmergency', 'RevokeEmergency', []],
   ['requestEmergency', 'RequestEmergency', ['a']],
   ['approveEmergency', 'ApproveEmergency', ['r', 'h']],
-  ['openEmergency', 'OpenEmergency', ['r', 'robin']],
+  ['openEmergency', 'OpenEmergency', ['r', 'robin', null]],
   ['switchAccount', 'SwitchAccount', ['a']],
   ['removeAccount', 'RemoveAccount', ['a']],
 ];
 
 /** Every Go method the sub-backends call. */
-const surface = [exportCases, cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases, accountCases, transparencyCases, importCases, contactCases, sharingCases, consentCases, idpCases, emergencyCases, forkCases].flatMap((list) =>
+const surface = [exportCases, cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, tpmCases, agentCases, autoTypeCases, accountCases, transparencyCases, importCases, contactCases, sharingCases, consentCases, idpCases, emergencyCases, forkCases].flatMap((list) =>
   list.map((c) => c[1]),
 );
 
@@ -424,6 +430,13 @@ describe('WailsBackend', () => {
     const { bound, calls } = fakeBound();
     const autoType = new WailsBackend(bound, noEvents).autoType as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
     await expect(autoType[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
+  });
+
+  it.each(tpmCases)('tpm.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const tpm = new WailsBackend(bound, noEvents).tpm as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(tpm[method]?.(...args)).resolves.toBe(goName);
     expect(calls).toEqual([[goName, args]]);
   });
 

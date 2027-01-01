@@ -250,10 +250,7 @@ func createSRK(t Transport) (*srk, error) {
 	if perm&permOwnerAuthSet != 0 {
 		return nil, ErrOwnerAuth
 	}
-	cmd := gotpm.CreatePrimary{
-		PrimaryHandle: gotpm.AuthHandle{Handle: gotpm.TPMRHOwner, Auth: gotpm.PasswordAuth(nil)},
-		InPublic:      gotpm.New2B(gotpm.ECCSRKTemplate),
-	}
+	cmd := srkCommand()
 	r, err := do(cmd.Command(), func(c conn) (*gotpm.CreatePrimaryResponse, error) { return cmd.Execute(c) }, t)
 	if err != nil {
 		return nil, err
@@ -266,6 +263,29 @@ func createSRK(t Transport) (*srk, error) {
 		return nil, ErrMalformed
 	}
 	return k, nil
+}
+
+func srkCommand() gotpm.CreatePrimary {
+	return gotpm.CreatePrimary{
+		PrimaryHandle: gotpm.AuthHandle{Handle: gotpm.TPMRHOwner, Auth: gotpm.PasswordAuth(nil)},
+		InPublic:      gotpm.New2B(gotpm.ECCSRKTemplate),
+	}
+}
+
+// recorder keeps the command instead of sending it.
+type recorder struct{ cmd []byte }
+
+func (r *recorder) Send(cmd []byte) ([]byte, error) {
+	r.cmd = clone(cmd)
+	return nil, ErrNoDevice
+}
+
+// StorageKeyCommand is the one TPM2_CreatePrimary this package sends, byte for byte: the owner's empty password and the
+// template of KS-18. The relay lets no other through (KS-25).
+func StorageKeyCommand() []byte {
+	var r recorder
+	_, _ = srkCommand().Execute(&r)
+	return r.cmd
 }
 
 // flush removes a transient object or session from the TPM; a failure is ignored (the resource manager flushes

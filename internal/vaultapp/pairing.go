@@ -15,14 +15,13 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
-	"github.com/WayneNani/symbolon/internal/keystore"
 )
 
 // pairing is a pairing of this installation as a new device (05 §3) that waits for the existing device.
 type pairing struct {
 	server, handle, name string
 	acct                 logs.ID
-	storeID              string
+	stored               storedSecret
 	ps                   crypto.Secret
 	n                    *account.NewDevice
 	anon                 sync.Transport
@@ -31,7 +30,7 @@ type pairing struct {
 	cancel               context.CancelFunc
 	ctx                  context.Context
 	waiting              bool
-	// keys: a pairing with security keys (StartKeyPairing); storeID is then "" and the secret exists only in memory
+	// keys: a pairing with security keys (StartKeyPairing); stored is then empty and the secret exists only in memory
 	// and the keys' wraps.
 	keys *keyJoin
 }
@@ -100,9 +99,6 @@ func (a *App) startPairingLocked(ctx context.Context, req PairingRequest) (Pairi
 	if _, err := a.loadRecord(); !errors.Is(err, errNoDevice) {
 		return PairingCode{}, CodeInvalid // a device exists (or the record is unreadable): never overwrite it
 	}
-	if a.cfg.Store == nil {
-		return PairingCode{}, keystore.ErrUnavailable
-	}
 	server, err := checkServer(strings.TrimSpace(req.Server))
 	if err != nil {
 		return PairingCode{}, err
@@ -119,18 +115,17 @@ func (a *App) startPairingLocked(ctx context.Context, req PairingRequest) (Pairi
 	if err != nil {
 		return PairingCode{}, err
 	}
-	storeID := keystore.NewID()
-	ps, err := a.cfg.Store.Create(ctx, storeID)
+	stored, ps, err := a.newSecret(ctx, req.TPMPIN)
 	if err != nil {
 		return PairingCode{}, err
 	}
-	p, err := a.startRendezvous(ctx, server, acct, a.options(ps, name))
+	p, err := a.startRendezvous(ctx, server, acct, a.options(ps, name, stored.storage))
 	if err != nil {
 		ps.Wipe()
-		_ = a.cfg.Store.Delete(context.WithoutCancel(ctx), storeID)
+		stored.drop(ctx)
 		return PairingCode{}, err
 	}
-	p.handle, p.storeID = handle, storeID
+	p.handle, p.stored = handle, stored
 	a.pairing = p
 	return PairingCode{Code: p.code}, nil
 }
@@ -225,7 +220,7 @@ func (a *App) finishPairing(ctx context.Context, p *pairing, resp account.Pairin
 	if p.keys != nil {
 		p.keys.apply(rec)
 	} else {
-		rec.KeyStore, rec.StoreID = a.cfg.Store.Kind(), p.storeID
+		rec.KeyStore, rec.StoreID = p.stored.store.Kind(), p.stored.id
 	}
 	// A pairing that failed after its first sync left a client state of another holder behind.
 	if err := a.resetDirs(); err != nil {
@@ -269,9 +264,7 @@ func (a *App) finishPairing(ctx context.Context, p *pairing, resp account.Pairin
 func (a *App) dropPairing(ctx context.Context, p *pairing) {
 	p.cancel()
 	p.ps.Wipe()
-	if p.storeID != "" {
-		_ = a.cfg.Store.Delete(context.WithoutCancel(ctx), p.storeID)
-	}
+	p.stored.drop(ctx)
 	a.pairing = nil // the only pairing: StartPairing refuses a second one
 }
 

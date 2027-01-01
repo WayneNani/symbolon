@@ -105,7 +105,7 @@ describe('LockScreen with a security key (spec/07 KS-10)', () => {
     (backend.securityKey as FakeSecurityKey).fail = 'security-key-broker';
     await user.click(button);
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('Der Vermittler für Sicherheitsschlüssel ist nicht installiert');
+    expect(alert.textContent).toContain('Der Vermittler für Sicherheitsschlüssel und TPM-Chip ist nicht installiert');
     expect(alert.textContent).toContain('space.symbolon.Desktop.Hid');
     expect(alert.textContent).toContain('flatpak override --user --device=all space.symbolon.Desktop');
   });

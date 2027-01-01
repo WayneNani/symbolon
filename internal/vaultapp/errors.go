@@ -44,6 +44,17 @@ const (
 	CodeMailAddress Code = "mail-address"
 	// CodeNoMail: the server mails no codes, so it takes no link with an address (18 MC-16).
 	CodeNoMail Code = "no-mail"
+	// The TPM's key store (07 KS-25): no chip, no access to it (group tss), a wrong PIN, locked after too many of them, cleared or
+	// another chip, a chip that cannot protect a PIN, a new PIN that is too short.
+	CodeTPMMissing Code = "tpm-missing"
+	CodeTPMAccess  Code = "tpm-access"
+	CodeTPMPIN     Code = "tpm-pin"
+	// CodeTPMPINRequired: the device opens with the PIN of its TPM; the UI asks and calls again.
+	CodeTPMPINRequired Code = "tpm-pin-required"
+	CodeTPMLocked      Code = "tpm-locked"
+	CodeTPMChanged     Code = "tpm-changed"
+	CodeTPMUnfit       Code = "tpm-unfit"
+	CodeTPMPINShort    Code = "tpm-pin-short"
 	// CodeRPMismatch: the server uses another RP ID than the one given for the account (02 RI-8).
 	CodeRPMismatch Code = "rp-mismatch"
 	// CodeUpdate: a log entry uses a format version this build does not know (03 EV-2, LV-1): only an update reads
@@ -162,6 +173,14 @@ var codeMap = []struct {
 	{keystore.ErrCancelled, CodeCancelled},
 	{context.Canceled, CodeCancelled},
 	{keystore.ErrUnavailable, CodeUnavailable},
+	{keystore.ErrNoTPM, CodeTPMMissing},
+	{keystore.ErrTPMAccess, CodeTPMAccess},
+	{keystore.ErrWrongPIN, CodeTPMPIN},
+	{keystore.ErrLockout, CodeTPMLocked},
+	{keystore.ErrTPMChanged, CodeTPMChanged},
+	{keystore.ErrNoDA, CodeTPMUnfit},
+	{keystore.ErrOwnerPassword, CodeTPMUnfit},
+	{keystore.ErrPIN, CodeTPMPINShort},
 	{keystore.ErrNotFound, CodeUnlockFailed},
 	{keystore.ErrCorrupt, CodeUnlockFailed},
 	{account.ErrSaved, CodeUnlockFailed},

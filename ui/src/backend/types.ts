@@ -89,7 +89,7 @@ export type LockState = 'locked' | 'unlocked';
 /** Whether this installation holds a device: "new" (none yet), "pairing" (waiting for the other device), "ready". */
 export type SetupKind = 'new' | 'pairing' | 'ready';
 /** Where the backend keeps the key of this device (spec 07 §2.4). */
-export type KeyStoreKind = 'secret-service' | 'secure-enclave' | 'file';
+export type KeyStoreKind = 'secret-service' | 'secure-enclave' | 'file' | 'tpm2';
 
 export interface SetupState {
   kind: SetupKind;
@@ -120,6 +120,29 @@ export interface PairingRequest {
    * keys' anchors need it before the device joins); startPairing takes it from the other device.
    */
   rpId: string;
+  /** The new PIN if the TPM is to protect the device (TPMBackend); without it the system's key store does. */
+  tpmPin?: string;
+}
+
+/** The TPM as the key store of this device (spec/07 KS-25). */
+export interface TPMStatus {
+  /** This computer has a TPM that the app reaches. */
+  available: boolean;
+  /** Why it cannot be used now: "tpm-access", "tpm-locked", "tpm-unfit" …; null if it can. */
+  problem: BackendErrorCode | null;
+  /** The fewest characters of a new PIN. */
+  minPin: number;
+  /** The chip limits the guesses of a thief. */
+  limited: boolean;
+  /** How many wrong PINs the chip takes before it locks. */
+  attemptsLeft: number;
+}
+
+/** The TPM of the computer as the key store of the device (spec/07 KS-25). Works while locked. */
+export interface TPMBackend {
+  getTPM(): Promise<TPMStatus>;
+  /** Unlocks a device whose key store is "tpm2". Rejects "tpm-pin" for a wrong PIN and "tpm-locked" after too many. */
+  unlockWithPIN(pin: string): Promise<void>;
 }
 
 export interface PairingCode {
@@ -758,6 +781,8 @@ export interface VaultBackend {
   readonly settings?: SettingsBackend | undefined;
   /** The security-key unlock of the desktop app (securitykey-types.ts, spec/07 KS-9). Optional like `ssh`. */
   readonly securityKey?: SecurityKeyBackend | undefined;
+  /** The TPM as the key store (spec/07 KS-25). Optional like `ssh`. */
+  readonly tpm?: TPMBackend | undefined;
   /** Approval per use for AI agents (agent-types.ts, spec/23 §5). Optional like `ssh`. */
   readonly agents?: AgentBackend | undefined;
   /** Auto-Type into other programs (autotype-types.ts, spec/25). Optional like `ssh`. */
@@ -952,6 +977,22 @@ export const ERROR_CODES = [
   'pin-required',
   /** The security key refused the PIN, or it is too short or too long. */
   'pin-invalid',
+  /** The device opens with the PIN of its TPM (spec/07 KS-25); the UI asks and calls again. */
+  'tpm-pin-required',
+  /** The TPM refused the PIN. */
+  'tpm-pin',
+  /** A new PIN that is too short. */
+  'tpm-pin-short',
+  /** No TPM. */
+  'tpm-missing',
+  /** The user may not use the TPM (group tss). */
+  'tpm-access',
+  /** Too many wrong PINs: the chip takes none for a while. */
+  'tpm-locked',
+  /** The TPM was cleared, or this is another one. */
+  'tpm-changed',
+  /** The TPM cannot protect a PIN (it does not lock after wrong ones, or its owner set a password). */
+  'tpm-unfit',
   /** No fitting security key: none connected, a blocked PIN, no touch in time, a key without hmac-secret. */
   'security-key',
   /** The key does not fit the unlock (spec/07 KS-14c): no hmac-secret, no PIN or built-in verification, unstable output. */

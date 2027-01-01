@@ -78,7 +78,7 @@ func TestKeyPairing(t *testing.T) {
 	wantCode(t, err, CodeInvalid) // no key yet
 	_, err = y.b.FinishKeySetup()
 	wantCode(t, err, CodeNotFound) // a pairing, not a new account
-	wantCode(t, y.b.FinishRecovery("code"), CodeNotFound)
+	wantCode(t, y.b.FinishRecovery("code", nil), CodeNotFound)
 	_, err = y.b.RecoverWithKeys(false)
 	wantCode(t, err, CodeNotFound)
 	st, err = y.b.EnrollSetupKey("")
@@ -88,7 +88,7 @@ func TestKeyPairing(t *testing.T) {
 	}
 	code, err := y.b.StartKeyPairing()
 	must(t, err)
-	if y.app.onboard != nil || y.app.pairing == nil || y.app.pairing.keys == nil || y.app.pairing.storeID != "" {
+	if y.app.onboard != nil || y.app.pairing == nil || y.app.pairing.keys == nil || y.app.pairing.stored.id != "" {
 		t.Fatal("the pairing does not hold the keys")
 	}
 	_, err = y.b.EnrollSetupKey("")
@@ -223,7 +223,7 @@ func TestKeyRecovery(t *testing.T) {
 	rreq := RecoveryRequest{Server: origin, Handle: "carol", DeviceName: "tablet"}
 	_, err = y.b.StartRecovery(rreq)
 	must(t, err)
-	wantCode(t, y.b.FinishRecovery(sheet.Codes[1]), CodeUnavailable) // no key store and no keys
+	wantCode(t, y.b.FinishRecovery(sheet.Codes[1], nil), CodeUnavailable) // no key store and no keys
 	st, err := y.b.RecoverWithKeys(false)
 	must(t, err)
 	if len(st.Keys) != 0 || y.app.onboard.authority == (logs.ID{}) || len(y.app.onboard.ps) == 0 {
@@ -231,7 +231,7 @@ func TestKeyRecovery(t *testing.T) {
 	}
 	_, err = y.b.RecoverWithKeys(true)
 	wantCode(t, err, CodeInvalid) // already with keys
-	wantCode(t, y.b.FinishRecovery(sheet.Codes[1]), CodeInvalid)
+	wantCode(t, y.b.FinishRecovery(sheet.Codes[1], nil), CodeInvalid)
 	_, err = y.b.EnrollSetupKey("")
 	must(t, err)
 	_, err = y.b.StartKeyPairing()
@@ -239,13 +239,13 @@ func TestKeyRecovery(t *testing.T) {
 	_, err = y.b.FinishKeySetup()
 	wantCode(t, err, CodeNotFound)
 	authority := y.app.onboard.authority
-	if err := y.app.FinishRecovery(t.Context(), "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA"); !errors.Is(err, account.ErrCode) {
+	if err := y.app.FinishRecovery(t.Context(), "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA", nil); !errors.Is(err, account.ErrCode) {
 		t.Fatalf("a wrong code: %v", err)
 	}
 	if y.app.onboard == nil || len(y.app.onboard.keys) != 1 || y.app.onboard.authority != authority {
 		t.Fatal("a wrong code drops the keys")
 	}
-	must(t, y.b.FinishRecovery(sheet.Codes[1]))
+	must(t, y.b.FinishRecovery(sheet.Codes[1], nil))
 	rec, err := y.app.loadRecord()
 	must(t, err)
 	if rec.Authority != authority || rec.KeyStore != keyStoreKeys || len(rec.SecurityKeys) != 1 {
@@ -276,7 +276,7 @@ func TestKeyRecoveryFailures(t *testing.T) {
 	_, err = y.b.EnrollSetupKey("")
 	must(t, err)
 	w.net.signInErr = errInjected
-	if err := y.app.FinishRecovery(t.Context(), sheet.Codes[1]); !errors.Is(err, errInjected) {
+	if err := y.app.FinishRecovery(t.Context(), sheet.Codes[1], nil); !errors.Is(err, errInjected) {
 		t.Fatalf("sign-in: %v", err)
 	}
 	w.net.signInErr = nil
@@ -292,7 +292,7 @@ func TestKeyRecoveryFailures(t *testing.T) {
 	must(t, err)
 	_, err = y.b.EnrollSetupKey("")
 	must(t, err)
-	if err := y.app.FinishRecovery(t.Context(), sheet.Codes[1]); err == nil || y.app.onboard != nil {
+	if err := y.app.FinishRecovery(t.Context(), sheet.Codes[1], nil); err == nil || y.app.onboard != nil {
 		t.Fatalf("without envelopes: %v", err)
 	}
 	_, err = y.b.StartRecovery(rreq)

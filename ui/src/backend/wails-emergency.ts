@@ -24,8 +24,8 @@ export class WailsEmergency implements EmergencyBackend {
   approveEmergency(requestId: string, hash: string): Promise<void> {
     return this.call('ApproveEmergency', requestId, hash);
   }
-  openEmergency(requestId: string, handle: string): Promise<void> {
-    return this.call('OpenEmergency', requestId, handle);
+  openEmergency(requestId: string, handle: string, tpmPin: string | null): Promise<void> {
+    return this.call('OpenEmergency', requestId, handle, tpmPin);
   }
   switchAccount(accountId: string): Promise<void> {
     return this.call('SwitchAccount', accountId);

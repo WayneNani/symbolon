@@ -41,6 +41,7 @@ type service struct {
 	mu     sync.Mutex
 	ids    map[string]string // id → sysfs path
 	byPath map[string]string // sysfs path → id
+	relays int               // running TPM relays
 }
 
 func newService(dev Devices, log *slog.Logger, touch func(), hand func(*os.File) bool) *service {

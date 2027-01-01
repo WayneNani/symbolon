@@ -70,10 +70,8 @@ func TestDeleteAccount(t *testing.T) {
 	if n := w.count("select count(*) from app.vaults where owner_account = $1", alice.id); n != 1 {
 		t.Errorf("alice's vaults after the deletion: %d, want the shared one", n)
 	}
-	ok, err := w.st.MayReadAccount(w.ctx, bob.full, alice.id)
-	if err != nil || !ok {
-		t.Errorf("bob reads alice's log: %v %v", ok, err)
-	}
+	_, err = w.st.GetPeerLog(w.ctx, bob.full, alice.id, 0, 1)
+	is(t, "bob reads alice's log", err, nil)
 	_, err = w.st.ResolveAccount(w.ctx, "alice")
 	is(t, "resolve alice", err, store.ErrNotFound)
 	w.signUp("alice") // the handle is free

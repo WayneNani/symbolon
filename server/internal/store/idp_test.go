@@ -101,6 +101,21 @@ func TestIdPGate(t *testing.T) {
 	if logLen(bob.dev(), "vault", v) != 0 {
 		t.Fatal("gated vault log readable")
 	}
+	// The policies of logs and heads ask app.readable_vaults, every other one app.vault_role: the same vaults.
+	outsider := w.signUp("outsider")
+	w.exec("insert into app.vault_members (vault_id, account_id, role) values ($1, $2, 'read')", v, outsider.id)
+	sameVaults := func(when string) {
+		t.Helper()
+		for _, m := range []*member{alice, bob, carol, dave, outsider} {
+			for _, id := range []store.Identity{m.dev(), m.full, m.with(store.AccountRead)} {
+				if n := w.asSession(id, `select count(*) from unnest($1::uuid[]) v where (v = any (app.readable_vaults()))
+				        is distinct from (app.vault_role(v) is not null and app.may('vault.read'))`, []store.ID{v, own}); n != 0 {
+					t.Errorf("%s: %s reads other vaults than its roles allow", when, m.handle)
+				}
+			}
+		}
+	}
+	sameVaults("gated")
 	// The member's own TK envelopes of the linked vault are gated too, the metadata included.
 	w.exec("insert into app.vault_envelopes (vault_id, account_id, id, log_seq, payload, sender_account) "+
 		"values ($1, $2, $3, 0, $4, $5)", v, bob.id, rid(), rnd(16), alice.id)
@@ -147,6 +162,7 @@ func TestIdPGate(t *testing.T) {
 	if logLen(bob.dev(), "vault", v) != 1 {
 		t.Fatal("logged-in member gated")
 	}
+	sameVaults("logged in")
 	if n := w.asSession(bob.dev(), "select count(*) from app.vault_envelopes where vault_id = $1", v); n != 1 {
 		t.Fatalf("logged-in member reads %d own envelopes", n)
 	}

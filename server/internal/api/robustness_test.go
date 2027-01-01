@@ -437,7 +437,7 @@ func TestStorageFailures(t *testing.T) {
 		{"peer visibility", "vault_members", "app_owner", rpc(func() (any, error) {
 			return alice.share.GetPeerAccountLog(ctx, &symbolonv1.GetPeerAccountLogRequest{AccountId: bob.account[:]})
 		})},
-		{"peer log", "log_entries", "app_rw", rpc(func() (any, error) {
+		{"peer log", "log_entries", "app_owner", rpc(func() (any, error) {
 			return alice.share.GetPeerAccountLog(ctx, &symbolonv1.GetPeerAccountLogRequest{AccountId: bob.account[:]})
 		})},
 		{"vault list", "vault_members", "app_rw", rpc(func() (any, error) {

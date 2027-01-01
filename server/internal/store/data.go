@@ -67,6 +67,11 @@ func getLog(ctx context.Context, tx pgx.Tx, kind string, log ID, from int64, lim
 	rows, _ := tx.Query(ctx, `select seq, prev_hash, entry_hash, entry from app.log_entries
 	                             where log_kind = $1 and log_id = $2 and seq >= $3 order by seq limit $4`,
 		kind, uid(log), from, limit+1)
+	return logPage(rows, limit)
+}
+
+// logPage returns a page of the rows, which were fetched with one extra, and whether more follow.
+func logPage(rows pgx.Rows, limit int) ([]LogEntry, bool, error) {
 	entries, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (LogEntry, error) {
 		var e LogEntry
 		err := r.Scan(&e.Seq, &e.PrevHash, &e.EntryHash, &e.Entry)

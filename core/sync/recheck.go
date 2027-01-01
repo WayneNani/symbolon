@@ -38,6 +38,7 @@ func (e *Engine) recheck(ctx context.Context, w *ClientState, check func() error
 // refetch advances the copy of a log that was already fetched in this operation. The keys of new epochs of a vault log
 // are loaded with it: the heads that name its new entries are sealed under them.
 func (e *Engine) refetch(ctx context.Context, w *ClientState, id logs.LogID) error {
+	ctx = Again(ctx)
 	switch id.Kind {
 	case logs.KindVault:
 		if err := e.currentVault(ctx, w, id.ID, e.vault(id.ID)); err != nil {
@@ -56,7 +57,9 @@ func (e *Engine) refetchAccount(ctx context.Context, w *ClientState, id ID) erro
 	if id == e.ownAccount() {
 		return e.catchUp(ctx, w)
 	}
-	_, err := e.fetchPeer(e.call, id)
+	c := *e.call
+	c.ctx = ctx
+	_, err := e.fetchPeer(&c, id)
 	return err
 }
 

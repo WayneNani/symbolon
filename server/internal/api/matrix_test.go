@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/connect"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
+	"github.com/WayneNani/symbolon/api/gen/symbolon/v1/symbolonv1connect"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/store"
@@ -100,6 +101,10 @@ func TestAccessMatrix(t *testing.T) {
 		}},
 		"GetRelyingParty": {"symbolon.v1.AuthService.GetRelyingParty", func(ctx context.Context, p *client) error {
 			_, err := p.auth.GetRelyingParty(ctx, &symbolonv1.GetRelyingPartyRequest{})
+			return err
+		}},
+		"Read of several answers (each as its own RPC)": {"symbolon.v1.SyncService.Read", func(ctx context.Context, p *client) error {
+			_, err := p.sync.Read(ctx, &symbolonv1.ReadRequest{Queries: []*symbolonv1.Query{{Method: symbolonv1connect.SharingServiceListVaultsProcedure}}})
 			return err
 		}},
 		"ResolveAccount of the owner": {"symbolon.v1.AuthService.ResolveAccount", func(ctx context.Context, p *client) error {
@@ -462,16 +467,23 @@ func TestAccessMatrix(t *testing.T) {
 			t.Errorf("%s has no row in %s", md.FullName(), matrixFile)
 		}
 	}
+	answered, refused := map[string]bool{}, map[string]bool{}
 	for i, persona := range columns {
 		p, ok := personas[persona]
 		if !ok {
 			t.Fatalf("%s: unknown persona %q", matrixFile, persona)
 		}
 		t.Run(persona, func(t *testing.T) {
+			compareReads(t, p, answered, refused)
 			for _, r := range rows {
 				expect(t, r.action, calls[r.action].do(ctx, p), parseCell(t, r.cells[i]))
 			}
 		})
+	}
+	for _, m := range readMethods() {
+		if !answered[m] || !refused[m] {
+			t.Errorf("SyncService.Read of %s: answered %v, refused %v", m, answered[m], refused[m])
+		}
 	}
 }
 

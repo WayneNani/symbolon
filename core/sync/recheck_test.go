@@ -1,7 +1,9 @@
 package sync_test
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -10,9 +12,30 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
-// race opens x's engine again over a transport that runs other once, right before x's engine fetches the heads of
-// vault v: what other writes is newer than every log copy of the operation.
+// holding answers a log read from the answer that it gave before, as the client does during a sync (SY-11), until a read
+// has to reach the server (sync.Again).
+type holding struct {
+	sync.Transport
+	held map[string][][]byte
+}
+
+func (h *holding) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]byte, error) {
+	if sync.ReadsAgain(ctx) {
+		return h.Transport.GetLog(ctx, id, from)
+	}
+	key := fmt.Sprint(id, from)
+	if out, ok := h.held[key]; ok {
+		return out, nil
+	}
+	out, err := h.Transport.GetLog(ctx, id, from)
+	h.held[key] = out
+	return out, err
+}
+
+// race opens x's engine again over a transport that holds the answers of log reads and runs other once, right before x's
+// engine fetches the heads of vault v: what other writes is newer than every log copy of the operation.
 func (x *dev) race(v logs.ID, other func()) {
+	x.tr = &holding{Transport: x.tr, held: map[string][][]byte{}}
 	x.withFaults(func(op string, id logs.ID) error {
 		if f := other; op == "GetHeads" && id == v && f != nil {
 			other = nil

@@ -49,7 +49,7 @@ type chainEnd struct {
 func (e *Engine) servedEnd(ctx context.Context, w *ClientState, st *items.VaultState, l *logs.VaultLog) (
 	chainEnd, HeadPage, error) {
 	cur, _ := st.Head() // from the first head without an accepted one
-	page, err := e.cfg.Transport.GetHeads(ctx, l.Vault(), cur.Seq)
+	page, err := e.cfg.Transport.GetHeads(Again(ctx), l.Vault(), cur.Seq)
 	if err != nil {
 		return chainEnd{}, page, err
 	}
@@ -96,7 +96,7 @@ func beyond(err error) bool {
 
 // unmoved returns ErrConflict if the server holds entries after the last one of l.
 func (e *Engine) unmoved(ctx context.Context, l *logs.VaultLog) error {
-	more, err := e.cfg.Transport.GetLog(ctx, vaultLog(l.Vault()), l.Len())
+	more, err := e.cfg.Transport.GetLog(Again(ctx), vaultLog(l.Vault()), l.Len())
 	if err != nil {
 		return err
 	}

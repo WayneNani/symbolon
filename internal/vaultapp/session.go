@@ -162,6 +162,13 @@ func (s *session) personal() logs.ID {
 // offline copy and writes nothing: no maintenance, no gossip, no device record.
 func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 	online := s.local == nil
+	if online {
+		end, err := s.eng.Ahead(ctx, s.conn)
+		if err != nil {
+			return nil, err
+		}
+		defer end()
+	}
 	if _, err := s.eng.SyncAccount(ctx); err != nil {
 		s.alerts.behind = s.alerts.behind || errors.Is(err, sync.ErrRollback) // a fork: Forked
 		return nil, err

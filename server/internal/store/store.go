@@ -145,10 +145,24 @@ func checkTLSConfig(c *tls.Config) error {
 	return nil
 }
 
+type snapshotKey struct{}
+
+// Snapshot runs fn in one transaction: every call of the store with the context it passes sees the same state of the
+// database and is committed with the others, or not at all. The calls come one after the other.
+func (s *Store) Snapshot(ctx context.Context, fn func(context.Context) error) error {
+	return mapErr(pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
+		return fn(context.WithValue(ctx, snapshotKey{}, tx))
+	}))
+}
+
 // tx runs fn in one transaction. A nil identity is an anonymous request: app.current_account_id() is null and only
 // the definer functions for sign-in, recovery and pairing are usable.
 func (s *Store) tx(ctx context.Context, id *Identity, fn func(pgx.Tx) error) error {
-	tx, err := s.pool.Begin(ctx)
+	begin := s.pool.Begin
+	if outer, ok := ctx.Value(snapshotKey{}).(pgx.Tx); ok {
+		begin = outer.Begin // a savepoint: an error undoes only this part
+	}
+	tx, err := begin(ctx)
 	if err != nil {
 		return err
 	}

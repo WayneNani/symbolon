@@ -106,6 +106,22 @@ func (p HeadPage) end() logs.HeadBinding {
 	return p.End
 }
 
+type againKey struct{}
+
+// Again marks a read that has to reach the server: a transport that holds answers of a sync (SY-11) passes them over.
+// The engine uses it wherever a rule fetches something once more (SY-8).
+func Again(ctx context.Context) context.Context { return context.WithValue(ctx, againKey{}, true) }
+
+// ReadsAgain reports whether ctx is marked by Again.
+func ReadsAgain(ctx context.Context) bool { return ctx.Value(againKey{}) != nil }
+
+// AheadTransport is implemented by transports that can ask for the reads of a sync in one request (SY-11).
+type AheadTransport interface {
+	// Ahead calls plan, whose reads find nothing and are not sent, asks for all of them at once and holds the answers
+	// for the same reads until end is called. An error means that the server cannot be reached.
+	Ahead(ctx context.Context, plan func(context.Context)) (end func(), err error)
+}
+
 // Transport is the only way a client reaches a server (spec/harness.md). Every payload is opaque bytes; nothing a
 // Transport returns is trusted. The Connect client (core/client, contract in api/) and the harness (testing/harness) implement it.
 // A Transport is bound to one authenticated session of one account; operations marked public work without one.

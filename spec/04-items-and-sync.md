@@ -452,6 +452,21 @@ revision. An empty vault hashes `CBOR([])`.
   - Implemented in `app.check_log_chain` and `app.check_head_chain` and `testing/harness/memserver`; both
     pass one table of decisions (`testing/harness/headcases`). Clients state the position with every head
     (`sync.HeadAppend.LogSeq`).
+- SY-11 (one request per sync): a client may ask for the reads of a sync in one request, `SyncService.Read`, and run the
+  sync on the answers. The reads and every check stay the same; only the way of the bytes changes.
+  - Server: each query passes the checks of its own method (privilege, input rules, IdP gate, access, access records) as if
+    it had been sent alone, and counts as one request against the limit per client address. All answers show one state of
+    the database. A query that is refused or left out (size) has no response. Only the reads listed in `sync.proto`
+    are allowed, at most 64.
+  - Client: an answer stands for the same request (method and bytes) of one sync and for nothing else. All answers end
+    with the sync, where a rule fetches something again (SY-8), and before any other request is sent than one for logs,
+    heads, envelopes or blobs: it may change something, or its answer (gossip, tree head, a list) may be newer than a held
+    log, which would then look like a rollback. What has no response is asked for alone; it never means "nothing new".
+  - Heads can then be older than a vault log fetched alone: before a head that the log names counts as withheld
+    (HD-11), the client fetches the heads once more.
+  - The request names what the sync would name anyway: the own account and the vaults and orgs whose logs the client
+    has read before, no other account. The server learns nothing new, and it can serve an old state as before, with the same detection
+    (FR-2, HD-2, gossip). Implemented in `core/client/ahead.go`, `core/sync/ahead.go` and `server/internal/api/sync.go`.
 
 ### 3.1 Storage quota of item revisions (OI-315)
 

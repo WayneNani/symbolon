@@ -143,6 +143,7 @@ func (o *other) approve(code string) error {
 
 // memNet is the Connector over the memserver; its fields inject failures.
 type memNet struct {
+	ahead                          ahead                   // what was asked ahead of a sync (04 SY-11)
 	window                         bool                    // the machine window was opened
 	asking                         []client.MachineRequest // the machines that wait
 	reads                          []client.AuditRecord    // what VaultAudit answers; nil: what the server recorded
@@ -333,6 +334,21 @@ func (c *memConn) hit() error {
 		return errInjected
 	}
 	return nil
+}
+
+// ahead counts the syncs that asked ahead and have not ended, and all of them; err refuses them.
+type ahead struct {
+	open, all int
+	err       error
+}
+
+func (c *memConn) Ahead(context.Context, func(context.Context)) (func(), error) {
+	a := &c.n.ahead
+	if a.err != nil {
+		return nil, a.err
+	}
+	a.open, a.all = a.open+1, a.all+1
+	return func() { a.open-- }, nil
 }
 
 func (c *memConn) ListMachines(context.Context) ([]client.RegisteredMachine, error) {

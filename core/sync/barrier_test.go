@@ -227,8 +227,9 @@ func (x *dev) cutting(n int) *int {
 }
 
 // TestBarrierShortChain (HD-11 c): a chain that ends before the named head is withheld (ErrMissing), for a device that
-// holds an older head and for a new one, also one that is served no head. The log did not move on, so the heads are not
-// fetched again. The honest answer afterwards is accepted.
+// holds an older head and for a new one, also one that is served no head. The log did not move on, so the heads are
+// fetched once more (the first ones may be older than the log, SY-11) and not again. The honest answer afterwards is
+// accepted.
 func TestBarrierShortChain(t *testing.T) {
 	f, ms, v, _ := forkBase(t, logs.RoleWrite, logs.RoleRead)
 	a, b, c, d := f.a, ms[0], ms[1], ms[2]
@@ -237,7 +238,7 @@ func TestBarrierShortChain(t *testing.T) {
 	old := accepted(c, v)
 	fetched := c.cutting(1)
 	_, err := c.e.SyncVault(c.w.ctx, v)
-	if be := c.wantBarrier(t, err, sync.ErrMissing, v, a, old); be.Empty || *be.Barrier.Head != *accepted(a, v) || *fetched != 1 {
+	if be := c.wantBarrier(t, err, sync.ErrMissing, v, a, old); be.Empty || *be.Barrier.Head != *accepted(a, v) || *fetched != 2 {
 		t.Fatalf("details %+v, %d fetches", be, *fetched)
 	}
 	ok(t, c.e.LoadIdentity(c.w.ctx, c.d))

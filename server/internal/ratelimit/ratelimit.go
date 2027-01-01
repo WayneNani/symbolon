@@ -38,7 +38,13 @@ func New(perSecond float64, burst int) *Limiter {
 
 // Allow takes one token for the client address key and reports whether one was available. An IPv6 address takes
 // it from the bucket of its /64 (BucketKey).
-func (l *Limiter) Allow(key string) bool {
+func (l *Limiter) Allow(key string) bool { return l.AllowN(key, 1) }
+
+// AllowN is Allow for n tokens, all or none. A nil Limiter allows everything.
+func (l *Limiter) AllowN(key string, n int) bool {
+	if l == nil {
+		return true
+	}
 	key = BucketKey(key)
 	now := l.now()
 	l.mu.Lock()
@@ -58,10 +64,10 @@ func (l *Limiter) Allow(key string) bool {
 	}
 	b.tokens = min(l.burst, b.tokens+now.Sub(b.last).Seconds()*l.rate)
 	b.last = now
-	if b.tokens < 1 {
+	if b.tokens < float64(n) {
 		return false
 	}
-	b.tokens--
+	b.tokens -= float64(n)
 	return true
 }
 

@@ -163,3 +163,20 @@ func TestMiddlewareAndInterceptor(t *testing.T) {
 type fakeConn struct{ connect.StreamingHandlerConn }
 
 func (fakeConn) Spec() connect.Spec { return connect.Spec{} }
+
+func TestAllowN(t *testing.T) {
+	now := time.Unix(1000, 0)
+	l := New(1, 5)
+	l.now = func() time.Time { return now }
+	for i, c := range []struct {
+		n    int
+		want bool
+	}{{3, true}, {3, false}, {2, true}, {0, true}, {1, false}} {
+		if got := l.AllowN("a", c.n); got != c.want {
+			t.Fatalf("call %d: %v, want %v", i, got, c.want)
+		}
+	}
+	if !(*Limiter)(nil).AllowN("a", 1000) {
+		t.Fatal("no limiter refuses")
+	}
+}

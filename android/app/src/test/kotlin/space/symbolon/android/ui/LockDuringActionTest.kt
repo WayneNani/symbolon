@@ -381,7 +381,8 @@ class LockDuringActionTest {
         Case("saveAttachment", { item(); go { addAttachment { 7 to "Rechnung.pdf" } } }) {
             vm.saveAttachment("a1", { 9 }, {})
         },
-        Case("createShareLink", { item(); vm.openShare() }) { vm.createShareLink("") },
+        Case("createShareLink", { item(); vm.openShare() }) { vm.createShareLink("", "") },
+        Case("createShareLink", { item(); vm.openShare() }) { vm.createShareLink("", "jo@example.net") },
         Case("openAddDevice") { vm.openAddDevice() },
         Case("receivePairing", { go { openAddDevice() } }) { vm.receivePairing("GOOD-CODE") },
         Case("scanned", { go { openAddDevice() }; vm.openScan(true) }) { vm.scanned("SYMBOLON:PAIR:GOOD-CODE") },

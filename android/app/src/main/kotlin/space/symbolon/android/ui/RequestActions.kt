@@ -2,6 +2,7 @@ package space.symbolon.android.ui
 
 import kotlinx.coroutines.Job
 import space.symbolon.android.core.BackendException
+import space.symbolon.android.core.CreatedLink
 import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.RequestDraft
 import space.symbolon.android.core.RequestLinkInfo
@@ -99,12 +100,29 @@ fun AppViewModel.openNewRequest() {
     action().show { if (it.screen == Screen.Links) it.copy(screen = Screen.NewRequest, sharing = SharingState()) else it }
 }
 
+/** What stands on the form of a link when its address is the problem. */
+internal fun linkProblem(code: ErrorCode): String? =
+    if (code == ErrorCode.MAIL_ADDRESS || code == ErrorCode.NO_MAIL) AppViewModel.messageOf(code) else null
+
+/**
+ * Says that the link [c] is on the clipboard, and with an [email] that it must not go there (spec/18 MC-15): on its own
+ * screen, or as a message if the user left [form] meanwhile. True if the form is still to be left.
+ */
+internal fun AppViewModel.linkCreated(a: AppViewModel.Action, form: Screen, c: CreatedLink, email: String, itemId: String?): Boolean = with(a) {
+    val there = state.value.screen == form
+    if (there && email.isNotEmpty()) {
+        goTo(Screen.LinkSent(c, email, itemId)) { it.says(null) }
+        return false
+    }
+    tell(Texts.linkCopied(c) + if (email.isEmpty()) "" else " Schick den Link nicht an $email.")
+    return there
+}
+
 /** Creates the request [d] and copies its link. */
 fun AppViewModel.createRequest(d: RequestDraft): Job = launch {
-    val c = callOn(Screen.NewRequest, { if (it == ErrorCode.INVALID) AccountTexts.REQUEST_INVALID else null }) {
+    val c = callOn(Screen.NewRequest, { if (it == ErrorCode.INVALID) AccountTexts.REQUEST_INVALID else linkProblem(it) }) {
         backend.createRequestLink(d)
     } ?: return@launch
-    tell(Texts.linkCopied(c))
-    if (state.value.screen == Screen.NewRequest) leaveTo(Screen.Links)
+    if (linkCreated(this, Screen.NewRequest, c, d.email, null)) leaveTo(Screen.Links)
     reloadLinks(this)
 }

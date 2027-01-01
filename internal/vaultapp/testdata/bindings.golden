@@ -294,6 +294,7 @@ KeyPasskey {rpId: string, user: string, items: []ItemSummary, itemId: string, kn
 KeyPasskeys {passkeys: []KeyPasskey, missing: []ItemSummary}
 KeySetup {keys: []SetupKey, max: number, storage: string}
 LeftMember {accountId: string, name: string}
+LinkMail {email: bool, codesSent: number, codeFailures: number}
 ListQuery {scope: ListScope, text: string, filter: string}
 ListScope {kind: string, vaultId,omitempty: string, tag,omitempty: string}
 LogChange {seq: number, type: string, subject: string, signers: string, at: *string}
@@ -333,8 +334,8 @@ RemovalPlan {deviceId: string, name: string, registered: string, kind: string, v
 RemovalPreview {changes: []WaitingChange, unknown: bool}
 RequestFieldDraft {name: string, concealed: bool}
 RequestInboxView {requestId: string, purpose: string, vaultId: string, vaultName: *string, writable: bool, submissions: []SubmissionView}
-RequestLinkDraft {purpose: string, fields: []RequestFieldDraft, vaultId: string, expiresHours: number, maxSubmissions: number, password: *string}
-RequestLinkView {id: string, state: string, purpose: *string, vaultId: *string, vaultName: *string, createdAt: string, expiresAt: string, maxSubmissions: number, submissions: number, pending: number, failed: number}
+RequestLinkDraft {purpose: string, fields: []RequestFieldDraft, vaultId: string, expiresHours: number, maxSubmissions: number, password: *string, email: *string}
+RequestLinkView {id: string, state: string, purpose: *string, vaultId: *string, vaultName: *string, createdAt: string, expiresAt: string, maxSubmissions: number, submissions: number, pending: number, failed: number, : LinkMail}
 Responder {: VaultPerson, role: string, wait: number, duration: number}
 ReuploadFailure {kind: string, name: string, code: string}
 ReuploadResult {uploaded: number, failed: []ReuploadFailure, problem: *string}
@@ -352,8 +353,8 @@ SecurityReport {exposed: number, reused: number, weak: number, old: number, totp
 Settings {idleLockMinutes: number, clipboardSeconds: number, breachCheck: bool, breachAvailable: bool}
 Setup {kind: string, keyStore: *string, code: *string, accounts: []AccountChoice}
 SetupKey {id: string, name: string, confirmed: bool, model: string}
-ShareLinkDraft {fieldIds: []string, urls: bool, notes: bool, title: *string, expiresHours: number, maxViews: number, password: *string, allowPrivateKey: bool}
-ShareLinkView {id: string, state: string, createdAt: string, expiresAt: string, maxViews: number, views: number, lastViewAt: *string, failed: number}
+ShareLinkDraft {fieldIds: []string, urls: bool, notes: bool, title: *string, expiresHours: number, maxViews: number, password: *string, email: *string, allowPrivateKey: bool}
+ShareLinkView {id: string, state: string, createdAt: string, expiresAt: string, maxViews: number, views: number, lastViewAt: *string, failed: number, : LinkMail}
 SharingState {kind: string, members,omitempty: *number}
 SignInPlace {name: string, items: []PlacedLogin}
 SignInWay {kind: string, where: string}

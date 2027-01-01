@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -96,6 +97,7 @@ func TestShareLinks(t *testing.T) {
 	if c.ID == "" || c.ClearsAfterSeconds == 0 || !bytes.HasPrefix([]byte(p.clip.get()), []byte(origin+"/share/")) {
 		t.Fatalf("%+v %q", c, p.clip.get())
 	}
+	d.SetEmail("")
 	d.SetTitle("Für Bob")
 	d.AllowPrivateKey()
 	_, err = p.app.CreateShareLink(id, d)
@@ -104,8 +106,17 @@ func TestShareLinks(t *testing.T) {
 	wantCode(t, err, vaultapp.CodeInvalid)
 	links, err := p.app.ShareLinks()
 	must(t, err)
-	if links.Len() != 2 || links.Get(2) != nil {
+	if links.Len() != 2 || links.Get(2) != nil || links.Get(0).Email {
 		t.Fatalf("%d links", links.Len())
+	}
+	d.SetEmail("jo@example.net")
+	_, err = p.app.CreateShareLink(id, d)
+	must(t, err)
+	links, err = p.app.ShareLinks()
+	must(t, err)
+	if n := slices.IndexFunc(links.v, func(l ShareLink) bool { return l.Email }); n < 0 || links.v[n].CodesSent != 0 ||
+		links.v[n].CodeFailures != 0 {
+		t.Fatalf("%+v", links.v)
 	}
 	must(t, p.app.RevokeShareLink(c.ID))
 	wantCode(t, p.app.RevokeShareLink("zz"), vaultapp.CodeNotFound)

@@ -352,12 +352,13 @@ In der Desktop-App: „Per Link teilen“ in der Ansicht eines Eintrags; der Lin
 - Der Schlüssel steht nur im Link (nach dem `#`), der Server sieht ihn nie. **Wer den Link sieht, kann den Inhalt
   lesen** (Chatverlauf, Mail-Archiv, Vorschau-Bots). Für alles Wichtige `--password` und das Passwort über einen
   anderen Weg (Anruf, SMS).
-- Ablauf, Abrufzahl und Widerruf setzt **nur der Server** durch. Ein bösartiger Server könnte sie ignorieren, käme aber
+- Ablauf, Abrufzahl, Widerruf und die E-Mail-Bestätigung setzt **nur der Server** durch. Ein bösartiger Server könnte sie ignorieren, käme aber
   nicht an den Inhalt.
 - Die Empfängerseite liefert der Server aus. Ein bösartiger Server könnte sie so ändern, dass sie den Schlüssel
   **dieses einen** Links abgreift. Misstrauische vergleichen die Seite mit `share/SHA256SUMS` des Releases.
 - Optional `--email`: Der Empfänger muss vorher einen Code aus seinem Postfach eingeben. Das hält Leute ab, die nur den
-  Link gefunden haben; den Link nie an dieselbe Adresse schicken. Nur CLI (OI-176).
+  Link gefunden haben; den Link nie an dieselbe Adresse schicken. In den Apps ist es das Feld „E-Mail-Adresse des
+  Empfängers“. Der Server muss dafür Mails verschicken können ([betrieb.md](betrieb.md)).
 - Details: [cli.md „Freigabe-Links“](cli.md#freigabe-links-für-menschen-ohne-konto-spec08).
 
 ## 8. Anfrage-Links
@@ -375,7 +376,8 @@ symbolon request-link discard 3fa2c1d4/2
 In der Desktop-App unter „Anfragen und Links“ (Eingang, Übernehmen, Verwerfen, neue Anfrage).
 
 - **Wer einreicht, ist nicht bestätigt.** Jeder mit dem Link (und dem Passwort) kann etwas schicken. Wichtige Werte
-  auf einem zweiten Weg gegenprüfen, etwa per Rückruf.
+  auf einem zweiten Weg gegenprüfen, etwa per Rückruf. Auch `--email` (in den Apps „E-Mail-Adresse des Absenders“)
+  beweist das nicht; es hält nur Leute ab, die den Link gefunden haben.
 - Die Seite verschlüsselt mit X25519, **noch nicht post-quanten-sicher**. Langfristig wichtige Secrets, die so
   ankommen, nach der Übernahme ändern.
 - Werte mit Steuer- oder Richtungszeichen zeigt die App als `\uXXXX`; trotzdem Vorsicht beim Kopieren in ein Terminal.

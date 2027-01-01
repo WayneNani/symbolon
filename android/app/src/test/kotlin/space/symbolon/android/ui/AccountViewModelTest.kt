@@ -380,6 +380,18 @@ class AccountViewModelTest {
         assertEquals(draft, b.requestDrafts.single())
         assertEquals(2, state.account.requests.size)
         assertTrue(state.message!!.startsWith("Link kopiert."))
+        // With an address the steps stay until the user goes on.
+        val mailed = RequestDraft("v", "WLAN", listOf("Passwort" to true), 168, 1, "", "jo@example.net")
+        go { openNewRequest() }
+        b.requestError = ErrorCode.NO_MAIL
+        go { createRequest(mailed) }
+        assertEquals(AppViewModel.messageOf(ErrorCode.NO_MAIL), state.sharing.problem)
+        b.requestError = null
+        go { createRequest(mailed) }
+        assertEquals("jo@example.net", (state.screen as Screen.LinkSent).email)
+        go { back() }
+        assertEquals(Screen.Links, state.screen)
+        assertEquals(3, state.account.requests.size)
         b.vaults = b.vaults.map { it.copy(writable = false) }
         go { back() }
         go { openLinks() }

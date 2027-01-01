@@ -1,7 +1,6 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { useBackend } from '../backend/context';
 import type {
-  CreatedLink,
   LinksBackend,
   RequestInboxView,
   RequestLinkView,
@@ -21,9 +20,7 @@ import { useI18n, type MessageKey } from '../i18n';
 import { useAsync, type AsyncState } from '../lib/useAsync';
 import { useNow } from '../lib/useNow';
 import { useReveal } from '../lib/useReveal';
-
-/** Lifetimes the link dialogs offer, in hours (the backend allows 1 … 720). */
-export const LINK_HOURS = [1, 24, 168, 720] as const;
+import { LinkForm, LinkMailLine } from './LinkForm';
 
 /** The "Anfragen und Links" view of the sidebar, shown where the backend has links. */
 export function LinksSection({ vaults, onChanged }: { vaults: VaultSummary[]; onChanged: () => void }) {
@@ -32,18 +29,6 @@ export function LinksSection({ vaults, onChanged }: { vaults: VaultSummary[]; on
     return null;
   }
   return <LinksView links={links} vaults={vaults} onChanged={onChanged} />;
-}
-
-/** The toast after a link was created: it went to the clipboard, never to the UI. */
-export function useLinkCopied(): (created: CreatedLink) => void {
-  const { t, date } = useI18n();
-  const notify = useToast();
-  return useCallback(
-    (created: CreatedLink) => {
-      notify(t('links.copied', { date: date(created.expiresAt), seconds: created.clearsAfterSeconds }));
-    },
-    [notify, t, date],
-  );
 }
 
 /** Request inbox, request links and share links (spec/18, spec/08; OI-170). */
@@ -403,6 +388,7 @@ function RequestLinkList({
             <div className="text-xs text-muted">
               {stateLabel(t, l.state)} · {t('links.expires', { date: date(l.expiresAt) })} ·{' '}
               {t('links.requests.counts', { submissions: l.submissions, max: l.maxSubmissions, pending: l.pending, failed: l.failed })}
+              <LinkMailLine link={l} />
             </div>
           </div>
           {l.state === 'active' && <Revoke onRevoke={() => links.revokeRequestLink(l.id).then(onChanged)} />}
@@ -435,33 +421,12 @@ function ShareLinks({ links, onChanged }: { links: LinksBackend; onChanged: () =
             {t('links.expires', { date: date(l.expiresAt) })} ·{' '}
             {t('links.shares.counts', { views: l.views, max: l.maxViews, failed: l.failed })}
             {l.lastViewAt !== null && <> · {t('links.shares.lastView', { when: relative(l.lastViewAt, now) })}</>}
+            <LinkMailLine link={l} />
           </div>
           {l.state === 'active' && <Revoke onRevoke={() => links.revokeShareLink(l.id).then(onChanged)} />}
         </li>
       ))}
     </ul>
-  );
-}
-
-/** The lifetime select of both link dialogs. */
-export function LifetimeSelect({ value, onChange }: { value: number; onChange: (hours: number) => void }) {
-  const { t } = useI18n();
-  return (
-    <Label className="flex flex-col gap-1">
-      {t('links.expiresIn')}
-      <Select
-        value={value}
-        onChange={(event) => {
-          onChange(Number(event.target.value));
-        }}
-      >
-        {LINK_HOURS.map((h) => (
-          <option key={h} value={h}>
-            {t(`links.hours.${String(h)}` as MessageKey)}
-          </option>
-        ))}
-      </Select>
-    </Label>
   );
 }
 
@@ -486,107 +451,68 @@ function RequestLinkDialog({
   onCreated: () => void;
 }) {
   const { t } = useI18n();
-  const copied = useLinkCopied();
-  const fail = useFailure();
   const [purpose, setPurpose] = useState('');
   const [fields, setFields] = useState('Geheimnis*');
   const [vaultId, setVaultId] = useState(vaults[0]?.id ?? '');
-  const [hours, setHours] = useState(168);
   const [max, setMax] = useState(1);
-  const [busy, setBusy] = useState(false);
   return (
-    <Dialog open onOpenChange={onClose}>
-      <DialogContent title={t('links.request.title')} description={t('links.request.description')}>
-        <form
-          className="flex flex-col gap-3 overflow-y-auto px-[18px] py-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const password = (event.currentTarget.elements.namedItem('password') as HTMLInputElement).value;
-            setBusy(true);
-            links
-              .createRequestLink({
-                purpose,
-                fields: parseFields(fields),
-                vaultId,
-                expiresHours: hours,
-                maxSubmissions: max,
-                password: password === '' ? null : password,
-              })
-              .then(
-                (created) => {
-                  copied(created);
-                  onCreated();
-                },
-                (error: unknown) => {
-                  fail(error);
-                },
-              )
-              .finally(() => {
-                setBusy(false);
-              });
+    <LinkForm
+      title={t('links.request.title')}
+      description={t('links.request.description')}
+      emailLabel={t('links.request.email')}
+      emailNote={t('links.request.email.note')}
+      limit={
+        <Label className="flex flex-col gap-1">
+          {t('links.request.max')}
+          <Input
+            type="number"
+            min={1}
+            max={10}
+            value={max}
+            onChange={(event) => {
+              setMax(Number(event.target.value));
+            }}
+          />
+        </Label>
+      }
+      create={(terms) => links.createRequestLink({ ...terms, purpose, fields: parseFields(fields), vaultId, maxSubmissions: max })}
+      onClose={onClose}
+      onDone={onCreated}
+    >
+      <Label className="flex flex-col gap-1">
+        {t('links.request.purpose')}
+        <Input
+          required
+          value={purpose}
+          onChange={(event) => {
+            setPurpose(event.target.value);
+          }}
+        />
+      </Label>
+      <Label className="flex flex-col gap-1">
+        {t('links.request.fields')}
+        <Textarea
+          value={fields}
+          onChange={(event) => {
+            setFields(event.target.value);
+          }}
+        />
+      </Label>
+      <Label className="flex flex-col gap-1">
+        {t('links.request.vault')}
+        <Select
+          value={vaultId}
+          onChange={(event) => {
+            setVaultId(event.target.value);
           }}
         >
-          <Label className="flex flex-col gap-1">
-            {t('links.request.purpose')}
-            <Input
-              required
-              value={purpose}
-              onChange={(event) => {
-                setPurpose(event.target.value);
-              }}
-            />
-          </Label>
-          <Label className="flex flex-col gap-1">
-            {t('links.request.fields')}
-            <Textarea
-              value={fields}
-              onChange={(event) => {
-                setFields(event.target.value);
-              }}
-            />
-          </Label>
-          <Label className="flex flex-col gap-1">
-            {t('links.request.vault')}
-            <Select
-              value={vaultId}
-              onChange={(event) => {
-                setVaultId(event.target.value);
-              }}
-            >
-              {vaults.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name}
-                </option>
-              ))}
-            </Select>
-          </Label>
-          <LifetimeSelect value={hours} onChange={setHours} />
-          <Label className="flex flex-col gap-1">
-            {t('links.request.max')}
-            <Input
-              type="number"
-              min={1}
-              max={10}
-              value={max}
-              onChange={(event) => {
-                setMax(Number(event.target.value));
-              }}
-            />
-          </Label>
-          <Label className="flex flex-col gap-1">
-            {t('links.password')}
-            <Input name="password" type="password" autoComplete="off" />
-          </Label>
-          <div className="flex justify-end gap-2">
-            <DialogClose asChild>
-              <Button>{t('links.cancel')}</Button>
-            </DialogClose>
-            <Button type="submit" variant="primary" disabled={busy}>
-              {t('links.create')}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+          {vaults.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.name}
+            </option>
+          ))}
+        </Select>
+      </Label>
+    </LinkForm>
   );
 }

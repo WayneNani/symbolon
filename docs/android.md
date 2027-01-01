@@ -363,10 +363,11 @@ Sperrbildschirm bleibt jede Meldung stehen.
   nur als Strom liefert (manche Cloud-Anbieter), wird abgelehnt. „Entfernen“ nach Rückfrage; ältere Versionen
   behalten den Anhang.
 - **Per Link teilen** (spec/08, wie in der Desktop-App): Felder, Webseiten und Notizen wählen (anfangs alle Felder
-  und die Webseiten), Gültigkeit (1 Stunde bis 30 Tage, anfangs 7 Tage), Aufrufe (1–10), optional ein Passwort; ein
-  privater SSH-Schlüssel nur nach eigenem Häkchen. Der Link mit seinem Schlüssel geht in Go in die Zwischenablage
+  und die Webseiten), Gültigkeit (1 Stunde bis 30 Tage, anfangs 7 Tage), Aufrufe (1–10), optional ein Passwort und die
+  E-Mail-Adresse des Empfängers (er braucht dann einen Code aus seinem Postfach, spec/18 §10; die App sagt vorher und
+  nachher, dass der Link nicht an diese Adresse darf); ein privater SSH-Schlüssel nur nach eigenem Häkchen. Der Link mit seinem Schlüssel geht in Go in die Zwischenablage
   (als sensibel markiert, nach der eingestellten Zeit geleert) und nie in die App. „Teilen“ → „Links und Anfragen“ zeigt
-  Zustand, Aufrufe und Ablauf und widerruft nach Rückfrage.
+  Zustand, Aufrufe, Ablauf und verschickte Codes und widerruft nach Rückfrage.
 - **Gerät hinzufügen** (spec/05 PR-9, PR-10): Code eintippen oder „QR-Code scannen“ (fragt erst dann nach der
   Kamera). Der Scanner nutzt Camera2 und ZXing in der App, nie eine fremde Scanner-App; weitergereicht wird nur ein
   gelesener Text mit dem Präfix `SYMBOLON:PAIR:` und der richtigen Länge, den der Kern genau prüft. Danach zeigt die

@@ -144,6 +144,7 @@ private fun ColumnScope.Page(
         is Screen.Share -> ShareScreen(state, vm)
         Screen.Links -> LinksScreen(state, vm)
         Screen.NewRequest -> NewRequestScreen(state, vm)
+        is Screen.LinkSent -> LinkSentScreen(screen, vm)
         Screen.AddDevice -> AddDeviceScreen(state, vm, platform)
         Screen.Scan -> ScanScreen(vm, platform)
         Screen.IdP -> IdpScreen(state, vm, platform)

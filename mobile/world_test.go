@@ -217,7 +217,8 @@ func (l linkless) ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, e
 			views = append(views, time.Unix(int64(v), 0))
 		}
 		out = append(out, client.ShareLinkInfo{ID: s.ID, Created: time.Unix(int64(s.Created), 0),
-			Expires: time.Unix(int64(s.Expires), 0), MaxViews: uint32(s.MaxViews), Views: views, State: s.State})
+			Expires: time.Unix(int64(s.Expires), 0), MaxViews: uint32(s.MaxViews), Views: views, State: s.State,
+			Email: s.Email, CodesSent: uint32(s.CodesSent), CodeFailures: uint32(s.CodeFailures)})
 	}
 	return out, err
 }
@@ -227,7 +228,8 @@ func (l linkless) ListRequestLinks(ctx context.Context) ([]client.RequestLinkInf
 	var out []client.RequestLinkInfo
 	for _, r := range list {
 		out = append(out, client.RequestLinkInfo{ID: r.ID, Expires: time.Unix(int64(r.Expires), 0),
-			MaxSubmissions: uint32(r.MaxSubmissions), Submissions: uint32(r.Submissions), Pending: uint32(r.Pending), State: r.State})
+			MaxSubmissions: uint32(r.MaxSubmissions), Submissions: uint32(r.Submissions), Pending: uint32(r.Pending), State: r.State,
+			Email: r.Email, CodesSent: uint32(r.CodesSent), CodeFailures: uint32(r.CodeFailures)})
 	}
 	return out, err
 }

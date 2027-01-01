@@ -25,6 +25,17 @@ func (d *ShareLinkDraft) SetTitle(title string) { d.d.Title = &title }
 // SetPassword protects the link with a password ("" or no call: none).
 func (d *ShareLinkDraft) SetPassword(password string) { d.d.Password = &password }
 
+// SetEmail makes the recipient confirm an address with a mailed code ("" or no call: none).
+func (d *ShareLinkDraft) SetEmail(address string) { d.d.Email = given(address) }
+
+// given returns nil for "".
+func given(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
 // AllowPrivateKey confirms that a private SSH key may be shared.
 func (d *ShareLinkDraft) AllowPrivateKey() { d.d.AllowPrivateKey = true }
 
@@ -65,6 +76,10 @@ type ShareLink struct {
 	// LastViewAt is "" before the first view.
 	LastViewAt string
 	Failed     int
+	// Email: the recipient confirms an address. CodesSent and CodeFailures count the mailed and the wrong codes.
+	Email        bool
+	CodesSent    int
+	CodeFailures int
 }
 
 // ShareLinkList is a list of share links.
@@ -85,7 +100,8 @@ func (x *App) ShareLinks() (*ShareLinkList, error) {
 	out := make([]ShareLink, 0, len(ls))
 	for _, l := range ls {
 		out = append(out, ShareLink{ID: l.ID, State: l.State, CreatedAt: l.CreatedAt, ExpiresAt: l.ExpiresAt,
-			MaxViews: l.MaxViews, Views: l.Views, LastViewAt: deref(l.LastViewAt), Failed: l.Failed})
+			MaxViews: l.MaxViews, Views: l.Views, LastViewAt: deref(l.LastViewAt), Failed: l.Failed, Email: l.Email,
+			CodesSent: l.CodesSent, CodeFailures: l.CodeFailures})
 	}
 	return &ShareLinkList{v: out}, nil
 }

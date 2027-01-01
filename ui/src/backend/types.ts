@@ -968,6 +968,10 @@ export const ERROR_CODES = [
   'no-account-key',
   /** The server does not offer what was asked for, such as links (spec/08 §7, spec/18 §7). */
   'not-offered',
+  /** The address of a link is none that the server would mail to (spec/18 MC-3). */
+  'mail-address',
+  /** The server mails no codes, so it takes no link with an address (spec/18 MC-16). */
+  'no-mail',
   /** The connected key holds none of this device's credentials: it does not unlock this device (KS-10). */
   'security-key-unknown',
   /** Another security-key ceremony of this app is running. */

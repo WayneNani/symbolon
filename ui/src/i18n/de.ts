@@ -120,6 +120,8 @@ export const de = {
   'error.no-account-key':
     'Dein Konto hat noch keinen Sicherheitsschlüssel zum Anmelden. Kopple dieses Gerät mit einem anderen Gerät deines Kontos. Danach machst du den Schlüssel unter „Einstellungen“ zum Kontoschlüssel.',
   'error.not-offered': 'Dein Server bietet das nicht an. Wer ihn betreibt, kann es einschalten.',
+  'error.mail-address': 'Diese E-Mail-Adresse geht nicht. Sie braucht die Form name@example.org, ohne Umlaute.',
+  'error.no-mail': 'Dein Server verschickt keine Bestätigungs-Mails. Lass das Feld leer und nimm stattdessen ein Passwort.',
   'error.integrity':
     'Die Prüfung ist fehlgeschlagen. Symbolon zeigt diese Daten nicht an, weil sie verändert worden sein könnten.',
   'error.invalid': 'Die Eingaben sind unvollständig oder ungültig.',

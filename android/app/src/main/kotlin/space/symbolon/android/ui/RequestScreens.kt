@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -21,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import space.symbolon.android.core.RequestDraft
@@ -88,6 +93,7 @@ private fun AnswerRow(s: Submission, revealed: Map<AnswerField, String>, busy: B
 private fun RequestRow(r: RequestLinkInfo, busy: Boolean, vm: AppViewModel) {
     HolderRow(AccountTexts.purpose(r)) {
         Small(AccountTexts.request(r))
+        r.mail?.let { Small(Texts.linkMail(it)) }
         if (r.state == "active") {
             TextButton(onClick = { vm.askEndRequest(r) }, enabled = !busy,
                 modifier = Modifier.semantics {
@@ -103,6 +109,7 @@ private fun ShareRow(l: ShareLinkInfo, busy: Boolean, vm: AppViewModel) {
     val created = Texts.time(l.createdAt)
     HolderRow("Erstellt $created") {
         Small(Texts.link(l))
+        l.mail?.let { Small(Texts.linkMail(it)) }
         if (l.state == "active") {
             TextButton(onClick = { vm.askRevokeLink(l.id) }, enabled = !busy,
                 modifier = Modifier.semantics { contentDescription = "Link vom $created widerrufen" },
@@ -121,6 +128,7 @@ fun NewRequestScreen(state: UiState, vm: AppViewModel) {
     var hours by remember { mutableIntStateOf(168) }
     var max by remember { mutableIntStateOf(1) }
     var password by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
     TopBar(vm)
     Heading(AccountTexts.REQUEST_NEW)
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -154,18 +162,48 @@ fun NewRequestScreen(state: UiState, vm: AppViewModel) {
         item { Choice("Gültig", shareHours.first { it.first == hours }.second, shareHours) { hours = it } }
         item { Choice("Antworten", max.toString(), shareViews.map { it to it.toString() }) { max = it } }
         item {
-            OutlinedTextField(password, { password = it }, label = { Text("Passwort (optional)") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            LinkProtection("E-Mail-Adresse des Absenders", email, { email = it }, password, { password = it },
+                AccountTexts.MAIL_NO_PROOF)
         }
-        item { Small("Gib das Passwort auf einem anderen Weg weiter als den Link.") }
         state.sharing.problem?.let { item { Problem(it) } }
         item {
             val named = fields.map { it.first.trim() to it.second }
             Button(
-                onClick = { vm.createRequest(RequestDraft(vault!!.id, purpose.trim(), named, hours, max, password)) },
+                onClick = { vm.createRequest(RequestDraft(vault!!.id, purpose.trim(), named, hours, max, password, email.trim())) },
                 enabled = !state.busy && vault != null && purpose.isNotBlank() && named.all { it.first.isNotEmpty() },
             ) { Text("Link erstellen") }
         }
+    }
+}
+
+/**
+ * What the other person needs besides the link: an address that gets a code (spec/18 §10), a password. The link must not go
+ * to the mailbox that gets the code (MC-15). [note]: what else to say about the code.
+ */
+@Composable
+internal fun LinkProtection(
+    emailLabel: String, email: String, onEmail: (String) -> Unit, password: String, onPassword: (String) -> Unit, note: String? = null,
+) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SubHeading("Zusätzlich absichern (optional)")
+    OutlinedTextField(email, onEmail, label = { Text(emailLabel) }, singleLine = true,
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Email),
+        modifier = Modifier.fillMaxWidth())
+    if (email.isNotBlank()) Attention(listOfNotNull(AccountTexts.MAIL_CODE, AccountTexts.MAIL_CHANNEL, note))
+    OutlinedTextField(password, onPassword, label = { Text("Passwort") }, singleLine = true,
+        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+    Small("Gib das Passwort auf einem anderen Weg weiter als den Link.")
+}
+
+/** After creating a link with an address: where it must not go, and what happens when it is opened. */
+@Composable
+fun LinkSentScreen(s: Screen.LinkSent, vm: AppViewModel) {
+    TopBar(vm)
+    Heading("Link kopiert")
+    Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+        Text("1. Schick den Link nicht an ${s.email}, sondern zum Beispiel per Messenger.", fontWeight = FontWeight.Bold)
+        Text("2. Beim Öffnen lässt sich ein Code anfordern. Er kommt an ${s.email} und gilt 10 Minuten.")
+        Small("Die Zwischenablage wird nach ${s.link.clearsAfterSeconds} s geleert. Der Link gilt bis ${Texts.time(s.link.expiresAt)}.")
+        Button(onClick = vm::back, Modifier.fillMaxWidth()) { Text("Fertig") }
     }
 }
 

@@ -122,6 +122,8 @@ class AppViewModelTest {
         assertEquals("ntfy (io.heckel.ntfy)", appName(vm.state.value.pushApp!!))
         assertEquals("com.example.a.push", appName(DistributorApp("com.example.a.push", "com.example.a.push")))
         assertEquals("UnifiedPush-App wählen", pushText(PushStatus.CHOOSE))
+        assertTrue("nothing is registered before the choice", pushIsOff(PushStatus.CHOOSE))
+        assertFalse(pushIsOff(PushStatus.WAITING))
         // The name stays across a lock and comes back from the store after the next unlock.
         vm.lock()
         advanceUntilIdle()

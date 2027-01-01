@@ -18,6 +18,7 @@ import space.symbolon.android.core.FieldView
 import space.symbolon.android.core.Finding
 import space.symbolon.android.core.IdpOrg
 import space.symbolon.android.core.ItemDetail
+import space.symbolon.android.core.LinkMail
 import space.symbolon.android.core.Place
 import space.symbolon.android.core.PlacedLogin
 import space.symbolon.android.core.ShareLinkInfo
@@ -206,6 +207,8 @@ class TextsAndEditorTest {
         assertEquals("aktiv · 1 von 2 Aufrufen · gültig bis 27.11.2026 10:00", Texts.link(l, ZoneOffset.UTC))
         assertEquals("aktiv · 1 von 2 Aufrufen · gültig bis 27.11.2026 10:00 · zuletzt 21.11.2026 08:30",
             Texts.link(l.copy(lastViewAt = "2026-11-21T08:30:00Z"), ZoneOffset.UTC))
+        assertEquals("Mit E-Mail-Bestätigung · 1 Code verschickt, 0 falsch", Texts.linkMail(LinkMail(1, 0)))
+        assertEquals("Mit E-Mail-Bestätigung · 2 Codes verschickt, 5 falsch", Texts.linkMail(LinkMail(2, 5)))
         val o = IdpOrg("o", "Team", "https://idp.example.org", "2026-11-23T22:00:00Z", true)
         assertEquals("Angemeldet bis 23.11.2026 22:00", Texts.idpLogin(o, ZoneOffset.UTC))
         assertEquals("Anmeldung abgelaufen (23.11.2026 22:00)", Texts.idpLogin(o.copy(valid = false), ZoneOffset.UTC))

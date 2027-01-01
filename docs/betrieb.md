@@ -437,7 +437,7 @@ protokollieren (die Share-ID steckt im Body von `OpenShareLink`, nie in der URL)
 Server selbst (alle 5 Minuten und bei jeder Anfrage an den Dienst).
 
 **E-Mail-Bestätigung (optional, spec/18 §10).** Standardmäßig aus und nur zusammen mit Freigabe- oder
-Anfrage-Links sinnvoll. Wer einen Link erstellt, kann eine E-Mail-Adresse angeben (`--email`); der Empfänger bekommt
+Anfrage-Links sinnvoll. Wer einen Link erstellt, kann eine E-Mail-Adresse angeben (Feld in den Apps, CLI `--email`); der Empfänger bekommt
 beim Öffnen einen 6-stelligen Code an diese Adresse und muss ihn eingeben. Das hält Leute ab, die nur den Link
 gefunden haben, wenn der Server ehrlich ist; am Schutz des Inhalts ändert es nichts (der Server setzt die Bestätigung
 durch wie den Ablauf). Der API-Server verschickt **keine** Mail und bekommt keinen Weg nach außen: Ein eigener Dienst

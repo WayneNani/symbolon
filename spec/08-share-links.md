@@ -290,5 +290,4 @@ sender and never served to the page.
 
 ## 11. Follow-ups
 
-Email confirmation in the desktop and mobile apps (OI-176); files in share links (OI-50); native
-opening of links without the page (universal/app links, a CLI `share-link open`, OI-51); team policies for links (forbid, require a password, limits; phase 3).
+Files in share links (OI-50); native opening of links without the page (universal/app links, a CLI `share-link open`, OI-51); team policies for links (forbid, require a password, limits; phase 3).

@@ -16,7 +16,14 @@
 export type RequestLinkState = 'active' | 'used' | 'expired' | 'revoked' | 'locked' | 'unknown';
 export type ShareLinkState = 'active' | 'consumed' | 'expired' | 'revoked' | 'locked' | 'unknown';
 
-export interface RequestLinkView {
+/** Email confirmation of a link (spec/18 §10); the address itself is stored nowhere readable. */
+export interface LinkMail {
+  email: boolean;
+  codesSent: number;
+  codeFailures: number;
+}
+
+export interface RequestLinkView extends LinkMail {
   id: string;
   state: RequestLinkState;
   /** From the requester's state; null when the state does not open. */
@@ -74,6 +81,8 @@ export interface RequestLinkDraft {
   maxSubmissions: number;
   /** Optional password the submitter needs as well; sent on another channel. */
   password: string | null;
+  /** Optional address the submitter confirms with a mailed code: "mail-address" refuses it, "no-mail" the server. */
+  email: string | null;
 }
 
 export interface CreatedLink {
@@ -83,7 +92,7 @@ export interface CreatedLink {
   clearsAfterSeconds: number;
 }
 
-export interface ShareLinkView {
+export interface ShareLinkView extends LinkMail {
   id: string;
   state: ShareLinkState;
   createdAt: string;
@@ -106,6 +115,8 @@ export interface ShareLinkDraft {
   /** 1 … 100. */
   maxViews: number;
   password: string | null;
+  /** As in RequestLinkDraft. */
+  email: string | null;
   /** A private SSH key is shared only when the user confirmed it. */
   allowPrivateKey: boolean;
 }

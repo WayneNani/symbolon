@@ -452,8 +452,7 @@ Bei jedem Abgleich eines bestätigten Geräts laufen außerdem die Zugriffs-Nach
 abgelaufene befristete Zugriffe und erneuert den Schlüssel, gibt Break-Glass-Anfragen nach der Wartezeit (gezählt ab
 der ersten Sichtung auf diesem Gerät, mit dessen Uhr) frei und listet offene Anfragen. Die Desktop-App gleicht beim
 Entsperren und mit „Jetzt synchronisieren“ ab, die Android-App zusätzlich nach einem Push. Wer Freigaben ohne
-geöffnete App braucht, lässt die CLI auf einem Admin-Gerät regelmäßig laufen (BG-10). Anfragen beantworten und
-widersprechen geht weiter nur mit der CLI.
+geöffnete App braucht, lässt die CLI auf einem Admin-Gerät regelmäßig laufen (BG-10).
 
 ## Verlauf (OI-61)
 
@@ -471,7 +470,10 @@ und löscht die Einsendung beim Server, „Verwerfen“ löscht sie ohne Überna
 beschädigte Einsendungen sind markiert. Darunter: Anfrage-Links anlegen (Zweck, Felder, Zieltresor, Gültigkeit,
 Anzahl, optional Passwort) und widerrufen, Freigabe-Links widerrufen. Einen **Freigabe-Link** legt „Per Link teilen“
 in der Ansicht eines Eintrags an (gewählte Felder, Adressen, Notizen; nie TOTP-Geheimnis oder Passkey; ein privater
-SSH-Schlüssel erst nach eigener Bestätigung; die Richtlinie einer Organisation gilt, PO-6). Ein neuer Link enthält
+SSH-Schlüssel erst nach eigener Bestätigung; die Richtlinie einer Organisation gilt, PO-6). Beide Dialoge haben das Feld
+für eine **E-Mail-Adresse** (spec/18 §10): Der Link öffnet sich dann erst mit einem Code aus diesem Postfach, und die App
+sagt vorher und nachher, dass der Link nicht an dieselbe Adresse darf (MC-15). Die Liste zeigt verschickte und falsche
+Codes, nie die Adresse. Verschickt der Server keine Codes, steht das am Feld. Ein neuer Link enthält
 seinen Schlüssel: Die App kopiert ihn in die Zwischenablage (nach 30 s geleert) und zeigt ihn nie in der Oberfläche.
 Aufdecken, Kopieren und neue Links sind zusammen auf 60 pro Minute und 600 pro Stunde begrenzt (`quota`, OI-78).
 

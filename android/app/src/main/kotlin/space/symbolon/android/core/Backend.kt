@@ -567,7 +567,11 @@ data class AgentRequest(
 
 data class AttachmentInfo(val id: String, val name: String, val mediaType: String, val size: Long)
 
-/** What a share link carries (like the desktop dialog): fields by id, the URLs, the notes, lifetime and views. */
+/**
+ * What a share link carries (like the desktop dialog): fields by id, the URLs, the notes, lifetime and views. With [email]
+ * the recipient confirms that address with a mailed code (spec/18 §10); [ErrorCode.MAIL_ADDRESS] refuses it,
+ * [ErrorCode.NO_MAIL] the server.
+ */
 class ShareDraft(
     val fieldIds: List<String>,
     val urls: Boolean,
@@ -576,11 +580,15 @@ class ShareDraft(
     val maxViews: Int,
     val password: String,
     val allowPrivateKey: Boolean,
+    val email: String = "",
 ) {
     override fun toString(): String = "ShareDraft(${fieldIds.size} fields, redacted)"
 }
 
 data class CreatedLink(val id: String, val expiresAt: String, val clearsAfterSeconds: Int)
+
+/** The codes a link with an address sent, and how many were typed wrong. The address is stored nowhere readable. */
+data class LinkMail(val codesSent: Int, val codeFailures: Int)
 
 data class ShareLinkInfo(
     val id: String,
@@ -590,9 +598,11 @@ data class ShareLinkInfo(
     val maxViews: Int,
     val views: Int,
     val lastViewAt: String,
+    /** null: a link without an address. */
+    val mail: LinkMail? = null,
 )
 
-/** A new request: what for ([purpose], which the sender sees), the fields by name (true: concealed) and the limits. */
+/** A new request: what for ([purpose], which the sender sees), the fields by name (true: concealed) and the limits; [email] as in [ShareDraft]. */
 class RequestDraft(
     val vaultId: String,
     val purpose: String,
@@ -600,6 +610,7 @@ class RequestDraft(
     val expiresHours: Int,
     val maxSubmissions: Int,
     val password: String,
+    val email: String = "",
 ) {
     override fun toString(): String = "RequestDraft(${fields.size} fields, redacted)"
 }
@@ -613,6 +624,8 @@ data class RequestLinkInfo(
     val expiresAt: String,
     val maxSubmissions: Int,
     val submissions: Int,
+    /** null: a link without an address. */
+    val mail: LinkMail? = null,
 )
 
 /**
@@ -1283,6 +1296,12 @@ enum class ErrorCode(val code: String) {
 
     /** The server does not offer what was asked for, such as links (spec/08 §7, spec/18 §7). */
     NOT_OFFERED("not-offered"),
+
+    /** The address of a link is none that the server would mail to (spec/18 MC-3). */
+    MAIL_ADDRESS("mail-address"),
+
+    /** The server mails no codes, so it takes no link with an address (spec/18 MC-16). */
+    NO_MAIL("no-mail"),
 
     /** The org wants a login at its identity provider first (spec/24 IP-8b). */
     IDP_LOGIN("idp-login"),

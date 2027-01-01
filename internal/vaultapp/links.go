@@ -13,8 +13,10 @@ import (
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/mailconfirm"
 	"github.com/WayneNani/symbolon/core/requestlink"
 	"github.com/WayneNani/symbolon/core/sharelink"
+	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/core/text"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
@@ -31,6 +33,14 @@ const (
 	untitled     = "Text"
 )
 
+// LinkMail is the email confirmation of a link (18 §10) as the server reports it, never the address (MC-9): whether
+// the link has it, codes sent and wrong codes tried.
+type LinkMail struct {
+	Email        bool `json:"email"`
+	CodesSent    int  `json:"codesSent"`
+	CodeFailures int  `json:"codeFailures"`
+}
+
 // RequestLinkView is a request link of the account as the server reports it, with the purpose and target vault
 // from the requester's state (null when the state does not open).
 type RequestLinkView struct {
@@ -45,6 +55,7 @@ type RequestLinkView struct {
 	Submissions    int     `json:"submissions"`
 	Pending        int     `json:"pending"`
 	Failed         int     `json:"failed"`
+	LinkMail
 }
 
 // SubmissionField is one field of a submission; value is null for a concealed field.
@@ -80,7 +91,8 @@ type RequestFieldDraft struct {
 	Concealed bool   `json:"concealed"`
 }
 
-// RequestLinkDraft is a new request (18 §3): purpose, fields, target vault, lifetime, submissions, password.
+// RequestLinkDraft is a new request (18 §3): purpose, fields, target vault, lifetime, submissions, password, and the
+// address that the submitter confirms with a mailed code (18 §10).
 type RequestLinkDraft struct {
 	Purpose        string              `json:"purpose"`
 	Fields         []RequestFieldDraft `json:"fields"`
@@ -88,6 +100,7 @@ type RequestLinkDraft struct {
 	ExpiresHours   int                 `json:"expiresHours"`
 	MaxSubmissions int                 `json:"maxSubmissions"`
 	Password       *string             `json:"password"`
+	Email          *string             `json:"email"`
 }
 
 // CreatedLink is a new link: its id and expiry; the link itself went to the clipboard.
@@ -107,10 +120,12 @@ type ShareLinkView struct {
 	Views      int     `json:"views"`
 	LastViewAt *string `json:"lastViewAt"`
 	Failed     int     `json:"failed"`
+	LinkMail
 }
 
 // ShareLinkDraft selects what a share link of an item carries (08 §4): fields by id (of the revision the UI
-// showed), the URLs and the notes; never the TOTP secret or a passkey. A private SSH key needs allowPrivateKey.
+// showed), the URLs and the notes; never the TOTP secret or a passkey. A private SSH key needs allowPrivateKey. Email is
+// the address that the recipient confirms with a mailed code (18 §10).
 type ShareLinkDraft struct {
 	FieldIDs        []string `json:"fieldIds"`
 	URLs            bool     `json:"urls"`
@@ -119,6 +134,7 @@ type ShareLinkDraft struct {
 	ExpiresHours    int      `json:"expiresHours"`
 	MaxViews        int      `json:"maxViews"`
 	Password        *string  `json:"password"`
+	Email           *string  `json:"email"`
 	AllowPrivateKey bool     `json:"allowPrivateKey"`
 }
 
@@ -139,6 +155,29 @@ func password(p *string) string {
 		return ""
 	}
 	return *p
+}
+
+// linkEmail returns the address of a draft in the form that is sealed (18 MC-3), "" for none.
+func linkEmail(p *string) (string, error) {
+	if p == nil {
+		return "", nil
+	}
+	a, err := mailconfirm.NormalizeAddress(strings.TrimSpace(*p))
+	if err != nil {
+		return "", CodeMailAddress
+	}
+	return a, nil
+}
+
+// mailRefused names the refusal of a link with an address: the server mails no codes (18 MC-16).
+func mailRefused(err error, address string) error {
+	if address == "" {
+		return err
+	}
+	if errors.Is(err, sync.ErrSequence) {
+		return CodeNoMail
+	}
+	return err
 }
 
 // openedRequest is a request whose state this device opened.
@@ -180,7 +219,7 @@ func (s *session) requestLinks(ctx context.Context) ([]RequestLinkView, error) {
 	for _, l := range links {
 		v := RequestLinkView{ID: l.ID.String(), State: l.State, CreatedAt: iso(l.Created), ExpiresAt: iso(l.Expires),
 			MaxSubmissions: int(l.MaxSubmissions), Submissions: int(l.Submissions), Pending: int(l.Pending),
-			Failed: int(l.Failed)}
+			Failed: int(l.Failed), LinkMail: LinkMail{l.Email, int(l.CodesSent), int(l.CodeFailures)}}
 		if r, err := s.openRequest(ctx, l.ID); err == nil {
 			vault := logs.ID(r.in.Vault())
 			v.Purpose, v.VaultID, v.VaultName = ptr(text.Display(r.in.Form().Purpose)), ptr(vault.String()), s.vaultName(vault)
@@ -378,6 +417,10 @@ func (s *session) createRequestLink(ctx context.Context, d RequestLinkDraft) (st
 	if d.MaxSubmissions < 1 {
 		return "", CreatedLink{}, CodeInvalid
 	}
+	address, err := linkEmail(d.Email)
+	if err != nil {
+		return "", CreatedLink{}, err
+	}
 	fields := make([]requestlink.Field, 0, len(d.Fields))
 	for _, f := range d.Fields {
 		fields = append(fields, requestlink.Field{Name: norm.NFC.String(strings.TrimSpace(f.Name)), Concealed: f.Concealed})
@@ -385,13 +428,13 @@ func (s *session) createRequestLink(ctx context.Context, d RequestLinkDraft) (st
 	now := s.app.now()
 	r, err := requestlink.Create(requestlink.Options{Purpose: norm.NFC.String(strings.TrimSpace(d.Purpose)),
 		Fields: fields, Password: password(d.Password), Created: now, Expires: now + life,
-		MaxSubmissions: uint64(d.MaxSubmissions), Vault: vault},
+		MaxSubmissions: uint64(d.MaxSubmissions), Vault: vault, Email: address},
 		requestlink.Owner{Account: s.d.Log().Account(), AK: s.d.AK(), Epoch: s.d.AKEpoch()})
 	if err != nil {
 		return "", CreatedLink{}, err
 	}
-	if err := s.conn.CreateRequestLink(ctx, r.Link.ID, r.Terms, r.Blob, r.Verifier[:], r.State, nil); err != nil {
-		return "", CreatedLink{}, err
+	if err := s.conn.CreateRequestLink(ctx, r.Link.ID, r.Terms, r.Blob, r.Verifier[:], r.State, r.Mail); err != nil {
+		return "", CreatedLink{}, mailRefused(err, address)
 	}
 	return r.Link.URL(s.origin()), CreatedLink{ID: logs.ID(r.Link.ID).String(), ExpiresAt: iso(unix(now + life))}, nil
 }
@@ -410,7 +453,8 @@ func (s *session) shareLinks(ctx context.Context) ([]ShareLinkView, error) {
 	out := []ShareLinkView{}
 	for _, l := range links {
 		v := ShareLinkView{ID: l.ID.String(), State: l.State, CreatedAt: iso(l.Created), ExpiresAt: iso(l.Expires),
-			MaxViews: int(l.MaxViews), Views: len(l.Views), Failed: int(l.Failed)}
+			MaxViews: int(l.MaxViews), Views: len(l.Views), Failed: int(l.Failed),
+			LinkMail: LinkMail{l.Email, int(l.CodesSent), int(l.CodeFailures)}}
 		if n := len(l.Views); n > 0 {
 			v.LastViewAt = ptr(iso(l.Views[n-1]))
 		}
@@ -438,6 +482,10 @@ func (s *session) createShareLink(ctx context.Context, itemID string, d ShareLin
 		return "", CreatedLink{}, CodeInvalid
 	}
 	views := uint64(d.MaxViews)
+	address, err := linkEmail(d.Email)
+	if err != nil {
+		return "", CreatedLink{}, err
+	}
 	pw := password(d.Password)
 	pol, err := s.eng.HeldPolicy(e.vault)
 	if err != nil {
@@ -453,12 +501,13 @@ func (s *session) createShareLink(ctx context.Context, itemID string, d ShareLin
 		return "", CreatedLink{}, err
 	}
 	now := s.app.now()
-	sh, err := sharelink.Create(c, sharelink.Options{Password: pw, Created: now, Expires: now + life, MaxViews: views})
+	sh, err := sharelink.Create(c, sharelink.Options{Password: pw, Created: now, Expires: now + life, MaxViews: views,
+		Email: address})
 	if err != nil {
 		return "", CreatedLink{}, err
 	}
-	if err := s.conn.CreateShareLink(ctx, sh.Link.ID, sh.Meta, sh.Blob, sh.Verifier[:], nil); err != nil {
-		return "", CreatedLink{}, err
+	if err := s.conn.CreateShareLink(ctx, sh.Link.ID, sh.Meta, sh.Blob, sh.Verifier[:], sh.Mail); err != nil {
+		return "", CreatedLink{}, mailRefused(err, address)
 	}
 	return sh.Link.URL(s.origin()), CreatedLink{ID: logs.ID(sh.Link.ID).String(), ExpiresAt: iso(unix(now + life))}, nil
 }

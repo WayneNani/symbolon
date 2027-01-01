@@ -59,6 +59,9 @@ export class FakeLinks implements LinksBackend {
           submissions: 3,
           pending: 3,
           failed: 1,
+          email: true,
+          codesSent: 2,
+          codeFailures: 5,
         },
         submissions: [
           {
@@ -97,6 +100,9 @@ export class FakeLinks implements LinksBackend {
           submissions: 0,
           pending: 0,
           failed: 0,
+          email: false,
+          codesSent: 0,
+          codeFailures: 0,
         },
         submissions: [],
       },
@@ -111,6 +117,9 @@ export class FakeLinks implements LinksBackend {
         views: 1,
         lastViewAt: at(-5),
         failed: 0,
+        email: true,
+        codesSent: 1,
+        codeFailures: 0,
       },
       {
         id: 's2',
@@ -121,6 +130,9 @@ export class FakeLinks implements LinksBackend {
         views: 1,
         lastViewAt: null,
         failed: 2,
+        email: false,
+        codesSent: 0,
+        codeFailures: 0,
       },
     ];
   }
@@ -209,6 +221,9 @@ export class FakeLinks implements LinksBackend {
           submissions: 0,
           pending: 0,
           failed: 0,
+          email: draft.email !== null,
+          codesSent: 0,
+          codeFailures: 0,
         },
         submissions: [],
       });
@@ -291,6 +306,9 @@ export class FakeLinks implements LinksBackend {
         views: 0,
         lastViewAt: null,
         failed: 0,
+        email: draft.email !== null,
+        codesSent: 0,
+        codeFailures: 0,
       });
       return this.created(draft.expiresHours, id);
     });

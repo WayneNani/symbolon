@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -204,6 +205,17 @@ func TestRequestLinks(t *testing.T) {
 	if r := l.Get(0); l.Len() != 1 || r.ID != c.ID || r.State != "revoked" || r.Purpose != "WLAN" || r.VaultName == "" ||
 		r.ExpiresAt == "" || r.MaxSubmissions != 2 || r.Submissions != 2 {
 		t.Fatalf("requests %+v", r)
+	}
+	draft.SetEmail("x@y")
+	_, err = p.app.CreateRequestLink(draft)
+	wantCode(t, err, vaultapp.CodeMailAddress)
+	draft.SetEmail("ann@example.org")
+	_, err = p.app.CreateRequestLink(draft)
+	must(t, err)
+	l, err = p.app.RequestLinks()
+	must(t, err)
+	if n := slices.IndexFunc(l.v, func(r RequestLink) bool { return r.Email }); n < 0 || l.v[n].ID == c.ID {
+		t.Fatalf("requests %+v", l.v)
 	}
 	p.app.Lock()
 	_, err = p.app.RequestLinks()

@@ -62,7 +62,8 @@ internal fun CheckRow(text: String, checked: Boolean, enabled: Boolean = true, s
     Row(
         Modifier.fillMaxWidth()
             .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
-            .padding(vertical = 8.dp),
+            .heightIn(min = 48.dp).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
         Text(text, Modifier.padding(start = 8.dp).semantics { contentDescription = spoken })
@@ -610,10 +611,13 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, enablePush: () -> Unit, pla
     }
 }
 
+/** Nothing is registered: also while the app that is to deliver still has to be chosen. */
+internal fun pushIsOff(s: PushStatus): Boolean = s in setOf(PushStatus.OFF, PushStatus.NO_DISTRIBUTOR, PushStatus.CHOOSE)
+
 /** The notifications of this device (spec/17): on or off, how they stand, and the app that delivers them. */
 @Composable
 private fun PushSettings(state: UiState, vm: AppViewModel, enable: () -> Unit) {
-    val off = state.push == PushStatus.OFF || state.push == PushStatus.NO_DISTRIBUTOR
+    val off = pushIsOff(state.push)
     Row(
         Modifier.fillMaxWidth().toggleable(!off, enabled = !state.busy, role = Role.Switch) { if (it) enable() else vm.setPush(false) }
             .heightIn(min = 48.dp),

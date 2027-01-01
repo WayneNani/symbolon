@@ -66,8 +66,8 @@ jobs:
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: git merge-base --is-ancestor "$GITHUB_SHA" "origin/$DEFAULT_BRANCH"
-      # Every job of ci.yml and the build for macOS passed on exactly this commit: ci started by hand and macos (push or
-      # by hand), or a nightly run, which has both. The push run of ci alone does not count: it leaves out Android and
+      # Every job of ci.yml and the build for macOS passed on exactly this commit: ci and macos started
+      # by hand, or a nightly run, which has both. The push run of ci alone does not count: it leaves out Android and
       # the extension's end-to-end test when their parts did not change.
       # The runs are counted by their conclusion here, not with the API filter status=success: its index missed a
       # successful run for hours (v0.1.0) while the run itself showed conclusion success.
@@ -86,7 +86,7 @@ jobs:
           fail=0
           passed ci.yml workflow_dispatch ||
             { echo "::error::no full run of ci for $GITHUB_SHA: start ci by hand (Actions → ci → Run workflow) on main or wait for nightly, then tag"; fail=1; }
-          passed macos.yml push workflow_dispatch ||
+          passed macos.yml workflow_dispatch ||
             { echo "::error::no successful run of macos for $GITHUB_SHA: start it by hand on main, then tag"; fail=1; }
           exit "$fail"
 

@@ -14,7 +14,7 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 | Workflow | Auslöser | Jobs | Braucht |
 |---|---|---|---|
 | `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-core`, `race-vaultapp`, `race-cli` (vier Teile), `runtimesecret`, `gates`, `gates-rest`, `testgen`, `mutation-diff-part` (vier Teile) und `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `runtime`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
-| `macos.yml` | PR/Push mit Änderungen an `desktop/`, `ui/`, `internal/`, `cmd/symbolon-nm/`, `tools/desktop/`, den Logos, `go.mod`, `go.sum`, `Makefile` oder dem Workflow, von Hand, aus `nightly.yml` | `macos` | nichts |
+| `macos.yml` | PR mit Änderungen an Code für macOS (`*_darwin*`, Swift, Objective-C, `internal/agentsock`, `internal/ctap`, `internal/sandbox`, Secure Enclave, `macos.sh`) oder dem Workflow, von Hand, aus `nightly.yml` | `macos` | nichts |
 | `server-checks.yml` | PR/Push mit Änderungen an `server/`, `api/`, `core/`, `go.mod`, `go.sum`, `.dockerignore`, `Makefile`, `scripts/build-release.sh` oder dem Workflow | `migrations`, `image` | nichts |
 | `formal.yml` | PR/Push mit Änderungen an `spec/formal/`, `tools/proverif/` oder dem Workflow | `proverif` | nichts |
 | `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `codeql` (Matrix), `changed`, `full-ci` (ruft `ci.yml`), `macos` (ruft `macos.yml`), `mutation`, `typescript` (Matrix), `fuzz-jobs`, `fuzz` (Matrix), `fuzz-corpus`, `cbordiff`, `slhdsa`, `josediff`, `notediff`, `combinations`, `simulation`, `rebuild`, `android-reproducible`, `rebuild-release` | nichts |
@@ -104,7 +104,8 @@ in eigenen Jobs parallel. GitHub lässt 20 Jobs zugleich laufen; die kurzen Jobs
 Baut auf einem Mac mit Apple-Chip das App-Bundle (`tools/desktop/macos.sh`: cgo, Objective-C, Swift) und testet die
 Pakete mit eigenem Mac-Code. Tests mit Touch ID und Secure Enclave überspringen sich dort; sie laufen von Hand auf einem
 echten Mac. Ein eigener Workflow, weil GitHub zeitweise keinen Mac frei hat und den Job dann abbricht: So lässt er sich
-sofort allein neu starten und macht `ci` nicht rot. Ein Release verlangt ihn trotzdem.
+sofort allein neu starten und macht `ci` nicht rot. Aus demselben Grund läuft er im PR nur bei Code für macOS: Macht
+gemeinsamer Code die Mac-App kaputt, zeigt das der nächste nächtliche Lauf. Ein Release verlangt ihn immer.
 
 ### server-checks.yml
 

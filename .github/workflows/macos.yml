@@ -7,13 +7,9 @@ name: macos
 # again at once, without waiting for the rest of ci. release.yml requires it for the tagged commit.
 
 on:
-  pull_request:
-    paths: ["desktop/**", "ui/**", "internal/**", "cmd/symbolon-nm/**", "tools/desktop/**", "packaging/flatpak/**/*.svg",
-      go.mod, go.sum, Makefile, .github/workflows/macos.yml]
-  push:
-    branches: [main]
-    paths: ["desktop/**", "ui/**", "internal/**", "cmd/symbolon-nm/**", "tools/desktop/**", "packaging/flatpak/**/*.svg",
-      go.mod, go.sum, Makefile, .github/workflows/macos.yml]
+  pull_request: # only code for macOS; what else breaks the app shows nightly.yml (calls this) or the release
+    paths: ["**/*_darwin*", "**/*.swift", "desktop/**/*.m", "internal/agentsock/**", "internal/ctap/**",
+      "internal/keystore/enclave*", "internal/sandbox/**", tools/desktop/macos.sh, .github/workflows/macos.yml]
   workflow_dispatch:
   workflow_call:
 

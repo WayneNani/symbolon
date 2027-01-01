@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	stdsync "sync"
 
 	"github.com/WayneNani/symbolon/core/account"
@@ -11,7 +12,11 @@ import (
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
-// The early view (07 CS-24): an unlock shows the items at once from this device's own validated copy (a local session,
+// The view (07 CS-24) is a session that only answers reads while an operation holds App.mu and waits for the server: during
+// every operation that asks it, what the session held when the operation began (showBefore), and already during an unlock the
+// early view.
+//
+// The early view: an unlock shows the items at once from this device's own validated copy (a local session,
 // offline.go) and runs the sign-in and the first sync afterwards. That first sync holds App.mu like every operation, so
 // whatever writes, asks the server or reports on the account waits for it, as it waited for the unlock before. Only what reads
 // single items answers from the early view meanwhile (peek). When the first sync ends, the app is in the state in which an
@@ -20,7 +25,7 @@ import (
 // errEarly is why a local session reads the device's own copy while the first sync runs.
 var errEarly = errors.New("the first sync runs")
 
-// earlyView holds the local session that is shown during the first sync. Its mutex is taken after App.mu or without it, never
+// earlyView holds the session that is shown meanwhile. Its mutex is taken after App.mu or without it, never
 // before.
 type earlyView struct {
 	mu stdsync.Mutex
@@ -39,18 +44,46 @@ func (v *earlyView) drop() (recent []key) {
 	return recent
 }
 
+// before is what the view of an operation reports instead of asking the engine, which the operation uses.
+type before struct {
+	status SyncStatus
+	alerts []SecurityAlert
+}
+
+// showBefore lets peek answer from what the session holds now while an operation asks the server, so that reading and copying
+// never wait for it (07 CS-24). The entries are never changed, only replaced in the index; the view has no keys and no engine.
+// The function it returns ends the view; a.mu is held.
+func (a *App) showBefore(s *session) (end func()) {
+	v := &session{app: a, rec: s.rec, entries: maps.Clone(s.entries), favorites: maps.Clone(s.favorites), recent: slices.Clone(s.recent),
+		stopped: maps.Clone(s.stopped), settings: s.settings, waiting: s.waiting, moreWaiting: s.moreWaiting, report: s.report, findings: s.findings,
+		before: &before{status: a.syncStatusLocked(), alerts: s.alertList()}}
+	for _, i := range s.vaults {
+		v.vaults = append(v.vaults, ptr(*i))
+	}
+	a.early.mu.Lock()
+	if !a.gate.requested() { // Lock drops the view only after its request
+		a.early.s = v
+	}
+	a.early.mu.Unlock()
+	return func() {
+		if recent := a.early.drop(); a.s != nil && recent != nil {
+			a.s.recent = recent
+		}
+	}
+}
+
 // handOn gives a new online session what the view read from the device's copy: the copy itself, and the opened entries, which
 // are not verified and decrypted again.
 func (v *earlyView) handOn(s *session, c *devicelayer.OfflineCopy) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if v.s != nil {
+	if v.s != nil && v.s.before == nil {
 		c.Use(v.s.conn.(offlineConn).Replay)
 		s.opened = maps.Clone(v.s.opened)
 	}
 }
 
-// peek is with for what only reads items: while the first sync runs, fn gets the session of the early view.
+// peek is with for what only reads items: while an operation asks the server, fn gets the session of the view.
 func peek[T any](a *App, fn func(s *session) (T, error)) (T, error) {
 	a.early.mu.Lock()
 	if s := a.early.s; s != nil {

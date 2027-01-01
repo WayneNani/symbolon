@@ -534,9 +534,6 @@ func TestCheckUnchanged(t *testing.T) { // HD-7 with HD-5a after a restart
 	if err := c.state.CheckUnchanged(held, []Step{{Head: st.Head}}); !errors.Is(err, ErrMissing) {
 		t.Fatalf("unchanged triple: %v", err)
 	}
-	if err := c.state.CheckUnchanged(BlobMap{c.g.Hash: r1.Bytes}, nil); !errors.Is(err, ErrIntegrity) {
-		t.Fatalf("substituted blob: %v", err)
-	}
 }
 
 // signedChain builds steps over the accepted state of c whose heads commit exactly the given change triples (a

@@ -254,6 +254,12 @@ class AppViewModelTest {
         advanceUntilIdle()
         assertEquals("ok", vm.state.value.sync!!.state)
         assertEquals(1, unlocked)
+        // A later sync shows what it brought and repeats nothing that belongs to an unlock.
+        b.lastSync = "2027-01-01T12:00:00Z"
+        b.endFirstSync()
+        advanceUntilIdle()
+        assertEquals("2027-01-01T12:00:00Z", vm.state.value.sync!!.lastSync)
+        assertEquals(1, unlocked)
     }
 
     @Test

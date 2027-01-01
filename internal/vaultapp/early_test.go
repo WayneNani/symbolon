@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"os"
+	"reflect"
 	"slices"
 	stdsync "sync"
 	"testing"
@@ -435,5 +436,154 @@ func TestEarlyViewLockBefore(t *testing.T) {
 	within(t, locked)
 	if x.app.early.s != nil || x.app.LockState() != Locked {
 		t.Fatal("open after the lock")
+	}
+}
+
+// hangs runs an operation that asks the server and gets no answer until the returned function is called with its result.
+func hangs(t *testing.T, x *desk) (answer func(error) error) {
+	t.Helper()
+	asked, reply, done := make(chan struct{}), make(chan error, 1), make(chan error, 1)
+	go func() {
+		_, err := online(x.app, context.Background(), func(ctx context.Context, _ *session) (int, error) {
+			close(asked)
+			select {
+			case err := <-reply:
+				return 0, err
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			}
+		})
+		done <- err
+	}()
+	within(t, asked)
+	return func(err error) error {
+		reply <- err
+		return within(t, done)
+	}
+}
+
+// TestReadsDuringRequest (07 CS-24): while any operation waits for the server, reading, revealing, copying and autofill answer
+// as before it, the status stays, and what was opened meanwhile is kept.
+func TestReadsDuringRequest(t *testing.T) {
+	_, x := paired(t)
+	st := status(t, x)
+	before, err := x.b.GetOverview()
+	must(t, err)
+	list, err := x.b.ListItems(ListQuery{Scope: ListScope{Kind: "all"}})
+	must(t, err)
+	want, err := x.b.GetItem(list[0].ID)
+	must(t, err)
+	x.app.s.recent = nil
+
+	answer := hangs(t, x)
+	if got := status(t, x); !reflect.DeepEqual(got, st) {
+		t.Fatalf("status %+v, want %+v", got, st)
+	}
+	ov, err := x.b.GetOverview()
+	must(t, err)
+	if !reflect.DeepEqual(ov, before) {
+		t.Fatalf("overview %+v, want %+v", ov, before)
+	}
+	if got, err := x.b.GetItem(list[0].ID); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("item %+v %v, want %+v", got, err, want)
+	}
+	for _, f := range want.Fields {
+		if f.Kind == items.KindPassword {
+			_, err := x.b.RevealField(list[0].ID, f.ID)
+			must(t, err)
+			must(t, second(x.b.CopyField(list[0].ID, f.ID)))
+		}
+	}
+	target, err := autofill.Web("https://mail.example.org")
+	must(t, err)
+	if cs, err := NewAutofill(x.app).Candidates(target); err != nil || len(cs) != 1 {
+		t.Fatalf("autofill %v %v", cs, err)
+	}
+	if x.app.early.s.report != x.app.s.report {
+		t.Fatal("the health findings are computed again")
+	}
+	must(t, answer(nil))
+	if x.app.early.s != nil || len(x.app.s.recent) != 1 || len(x.app.s.entries) != 1 {
+		t.Fatal("the session after the request")
+	}
+	must(t, hangs(t, x)(nil)) // nothing was opened: what was opened before stays
+	if len(x.app.s.recent) != 1 {
+		t.Fatal("recent items lost")
+	}
+}
+
+// TestReadsDuringRequestLock (07 KS-5a): a lock ends the view of an operation at once, and one that came before the view
+// prevents it.
+func TestReadsDuringRequestLock(t *testing.T) {
+	_, x := paired(t)
+	hangs(t, x)
+	view := x.app.early.s
+	x.app.Lock()
+	if view.entries != nil || x.app.early.s != nil || x.app.LockState() != Locked {
+		t.Fatal("the view stays")
+	}
+	_, err := x.b.GetOverview()
+	wantCode(t, err, CodeLocked)
+	must(t, x.b.Unlock())
+	x.app.mu.Lock()
+	x.app.gate.request()
+	x.app.showBefore(x.app.s)()
+	if end := x.app.showBefore(x.app.s); x.app.early.s != nil {
+		end()
+		t.Fatal("a view after the lock was asked for")
+	}
+	x.app.gate.done()
+	x.app.mu.Unlock()
+}
+
+// TestSyncsByItself: an unlocked app syncs every syncEvery, tells the host, goes on after a failure and offline, and does not
+// count as activity; a host that does not hear of it, and a locked app, get no sync.
+func TestSyncsByItself(t *testing.T) {
+	w, x := paired(t)
+	synced := 0
+	x.app.cfg.OnSynced = func(code string) {
+		if code != "" {
+			t.Errorf("OnSynced(%q)", code)
+		}
+		synced++
+	}
+	calls := w.net.calls
+	w.clock.advance(syncEvery)
+	if synced != 0 || w.net.calls != calls {
+		t.Fatal("synced for nobody")
+	}
+	must(t, second(x.b.SyncNow())) // starts the wait
+	add := func(title string) {
+		w.phone.put(w.phone.personal(), logs.NewID(), &items.Plain{Type: items.TypeNote, Title: title})
+	}
+	ends := func(n int, state string, titles ...string) {
+		t.Helper()
+		x.app.mu.Lock()
+		st, entries := x.app.syncStatusLocked(), len(x.app.s.entries)
+		x.app.mu.Unlock()
+		if synced != n || st.State != state || entries != len(titles) {
+			t.Fatalf("%d syncs, %+v, %d items", synced, st, entries)
+		}
+	}
+	add("A")
+	w.clock.advance(syncEvery - 1)
+	ends(0, "ok", "Mail")
+	w.clock.advance(1)
+	ends(1, "ok", "Mail", "A")
+	add("B")
+	w.net.down = client.ErrUnavailable
+	w.clock.advance(syncEvery)
+	ends(2, "offline", "Mail", "A")
+	w.net.down = nil
+	w.clock.advance(syncEvery)
+	ends(3, "ok", "Mail", "A", "B")
+	w.clock.advance(DefaultIdleTimeout - 3*syncEvery)
+	if x.app.LockState() != Locked {
+		t.Fatal("syncing kept the app unlocked")
+	}
+	n := synced
+	w.clock.advance(10 * syncEvery)
+	if synced != n {
+		t.Fatal("a locked app synced")
 	}
 }

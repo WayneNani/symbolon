@@ -462,7 +462,7 @@ type OfflineCopy struct {
 	files  sync.Store
 	key    crypto.Secret
 	holder logs.ID
-	latest []byte  // the state saved last
+	latest []byte  // the state read or saved last
 	digest []byte  // the digest of the copy on disk; nil until read or written
 	seeded bool    // the stored copy was added to the recording
 	stored *Replay // the stored copy until the first Flush (held); nil until read, or without one
@@ -482,10 +482,10 @@ func (c *OfflineCopy) Transport(t sync.Transport) sync.Transport {
 	return &recorder{Transport: t, c: c}
 }
 
-// Store returns s, which remembers every write of the client state for the next Flush.
+// Store returns s, which remembers the client state read or written last for the next Flush.
 func (c *OfflineCopy) Store(s sync.Store) sync.Store { return &copyStore{Store: s, c: c} }
 
-// Flush writes the offline copy that the state saved last vouches for; the app calls it after every sync and at the
+// Flush writes the offline copy that the stored state vouches for; the app calls it after every sync and at the
 // lock. Where this session's recording lacks something the state vouches for (a vault it did not sync), the stored
 // copy fills in, once per session. A copy equal to the stored one (by digest) is not written again; a copy beyond
 // MaxOffline empties the file. Until the flush, and after a write that fails, the older copy trails the state:
@@ -535,17 +535,25 @@ type copyStore struct {
 	c *OfflineCopy
 }
 
+// Load implements sync.Store.
+func (s *copyStore) Load(name string) ([]byte, error) {
+	data, err := s.Store.Load(name)
+	return data, s.note(name, data, err)
+}
+
 // Save implements sync.Store.
 func (s *copyStore) Save(name string, data []byte) error {
-	if err := s.Store.Save(name, data); err != nil {
-		return err
-	}
-	if name == sync.StateFile {
+	return s.note(name, data, s.Store.Save(name, data))
+}
+
+// note remembers the client state that was read or written without an error, which it returns.
+func (s *copyStore) note(name string, data []byte, err error) error {
+	if err == nil && name == sync.StateFile {
 		s.c.mu.Lock()
 		s.c.latest = data
 		s.c.mu.Unlock()
 	}
-	return nil
+	return err
 }
 
 // TryLock implements sync.Locker with the locks of the store below: other processes may use its directory (CS-4a).
@@ -557,29 +565,34 @@ func (s *copyStore) TryLock(name string) (func(), error) {
 	return l.TryLock(name)
 }
 
-// ReadOnly returns s without writes: what is saved stays in memory, where a later Load finds it. An engine over the
-// offline copy re-validates what the state already holds; nothing of it is written back.
-func ReadOnly(s sync.Store) sync.Store { return &readOnly{Store: s, saved: map[string][]byte{}} }
+// ReadOnly returns s without writes: what is loaded or saved stays in memory, where a later Load finds it, whatever
+// another holder writes to s meanwhile. An engine over the offline copy re-validates what the state already holds; nothing
+// of it is written back.
+func ReadOnly(s sync.Store) sync.Store { return &readOnly{Store: s, files: map[string][]byte{}} }
 
 type readOnly struct {
 	sync.Store
 	mu    stdsync.Mutex
-	saved map[string][]byte
+	files map[string][]byte
 }
 
 func (r *readOnly) Load(name string) ([]byte, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if b, ok := r.saved[name]; ok {
+	if b, ok := r.files[name]; ok {
 		return bytes.Clone(b), nil
 	}
-	return r.Store.Load(name)
+	b, err := r.Store.Load(name)
+	if err == nil {
+		r.files[name] = bytes.Clone(b)
+	}
+	return b, err
 }
 
 func (r *readOnly) Save(name string, data []byte) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.saved[name] = bytes.Clone(data)
+	r.files[name] = bytes.Clone(data)
 	return nil
 }
 

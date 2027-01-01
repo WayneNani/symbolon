@@ -21,7 +21,7 @@ interface VaultBackend {
     val locks: StateFlow<Long>
 
     /**
-     * Counts the ends of an unlock's first sync, until which the items come from this phone's own copy; with the error code for
+     * Counts the ends of the syncs that the core started by itself, an unlock's first one included; with the error code for
      * which the core locked again, "" when it stays open.
      */
     val synced: StateFlow<Pair<Long, String>>

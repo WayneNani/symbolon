@@ -182,7 +182,7 @@ func TestStateTooLarge(t *testing.T) {
 	for _, s := range steps {
 		restore := sync.LimitState(s.limit, 0)
 		before := a.e.State().Counter
-		_, err := a.e.Sync(w.ctx)
+		err := a.e.Persist()
 		restore()
 		if s.err != nil {
 			want(t, err, s.err)

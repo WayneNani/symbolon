@@ -348,7 +348,7 @@ func optional(s string) *string {
 // the device nor a time (04 §1), so both stay empty.
 func (s *session) modification(r *items.Revision) Modification {
 	acct := logs.ID(r.Header.Author.Account)
-	if acct == s.d.Log().Account() {
+	if acct == s.rec.Account {
 		return Modification{By: s.rec.Handle}
 	}
 	return Modification{By: acct.String()[:8]}

@@ -246,7 +246,10 @@ revision. An empty vault hashes `CBOR([])`.
   missing blob is `sync.ErrMissing`.
 - HD-6: per author account, `author.ref.seq` never decreases along the chain (SR-3).
 - HD-7 (completeness, R14): the client holds a blob for every triple of the accepted head and recomputes `items`.
-  A missing blob is a selective deletion (`sync.ErrMissing`); a mismatch is `sync.ErrIntegrity`. Before it accepts
+  A missing blob is a selective deletion (`sync.ErrMissing`). A client names every blob by the hash it computed when it
+  received the bytes, so a blob with other content is a missing one. The signature of a revision is verified when its triple
+  is accepted; opening it later (an unlock) checks the hash in the triple and everything else, not the signature again
+  (`items.Reader.OpenAccepted`). An older version (HI-2) has no accepted triple: its signature is verified. Before it accepts
   further heads, a client that holds no blobs (after a restart) re-checks only the triples the new chain does not
   change; a changed triple is verified through the chain (HD-5, HD-5a), so a revision dropped by a purge (TR-5)
   does not stop it (`items.VaultState.CheckUnchanged`).

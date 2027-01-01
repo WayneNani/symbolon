@@ -223,3 +223,25 @@ func TestOpenRules(t *testing.T) {
 		t.Fatalf("epoch lookup error: %v", err)
 	}
 }
+
+// TestOpenAccepted (HD-7): the signature of an accepted triple is not verified again; its hash and everything else are.
+func TestOpenAccepted(t *testing.T) {
+	f := newFixture(t)
+	f.auth.positions[ref(4, 4)] = 2
+	item := randomID()
+	good := f.seal(t, item, 0, login("a"))
+	forged := mutateBlob(t, good.Bytes, func(w *blobWire) { w.Sig.Ed[0] ^= 1 })
+	if _, err := openBlob(f.reader, f.vault, forged); !errors.Is(err, crypto.ErrSignature) {
+		t.Fatalf("Open: %v", err)
+	}
+	t1 := good.Triple()
+	at := func(h Hash) Triple { return Triple{Item: t1.Item, Rev: t1.Rev, Blob: h} }
+	broken := mutateBlob(t, good.Bytes, func(w *blobWire) { w.Body[100] ^= 1 })
+	out := f.reader.OpenAccepted(f.vault, []Triple{t1, at(hash(forged)), t1, at(hash(broken)), {Item: randomID(), Blob: t1.Blob}},
+		[][]byte{good.Bytes, forged, forged, broken, good.Bytes})
+	for i, want := range []error{nil, nil, ErrIntegrity, crypto.ErrAuth, ErrIntegrity} {
+		if !errors.Is(out[i].Err, want) {
+			t.Errorf("%d: %v, want %v", i, out[i].Err, want)
+		}
+	}
+}

@@ -181,8 +181,8 @@ func TestUploadOrder(t *testing.T) {
 		{"break-glass", []string{"AppendLog", "GetLog", "save"}, nil, owned(setupBreakGlass)},
 		{"end of break-glass", []string{"AppendLog", "GetLog", "save"}, nil,
 			owned(func(v logs.ID) error { return a.e.EndBreakGlass(w.ctx, a.d, v, carol) }, setupBreakGlass)},
-		// Entries that were signed before: the check of the served log is an operation of its own.
-		{"prepared entry", []string{"save", "AppendLog", "GetLog", "save"}, nil, shared(func(v logs.ID) error {
+		// Entries that were signed before: the check of the served log is an operation of its own, which changes nothing.
+		{"prepared entry", []string{"AppendLog", "GetLog", "save"}, nil, shared(func(v logs.ID) error {
 			l := a.e.VaultLog(v).Entries()
 			return a.e.AppendVault(w.ctx, v, []*logs.Entry{vaultEntry(t, v, l[len(l)-1], a, logs.TypeAnchor, logs.AnchorBody{})})
 		})},

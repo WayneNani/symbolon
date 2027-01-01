@@ -410,6 +410,7 @@ class AppViewModel(
 
     /** After every unlock: drop the locked-app notification and bring the subscription up to date (NT-10, NT-13). */
     private suspend fun Action.unlocked() {
+        opening = false
         refreshOverview()
         onUnlocked()
         refreshAgents(open = true)
@@ -482,7 +483,11 @@ class AppViewModel(
         store.update { it.copy(screen = Screen.Setup) }
     }
 
+    /** An unlock whose first sync has not ended: [unlocked] is still to run. */
+    private var opening = false
+
     fun unlock() = launch {
+        opening = true
         try {
             withContext(io) { backend.unlock() }
         } catch (e: BackendException) {
@@ -496,12 +501,12 @@ class AppViewModel(
         if (state.value.sync?.state == "syncing") refreshOverview() else unlocked()
     }
 
-    /** The first sync after an unlock ended: shows what it brought, or why the app locked again. */
+    /** A sync ended that nobody asked for here: shows what it brought, or why the app locked again. */
     private fun onSynced(code: String) {
         if (code.isNotEmpty()) return store.update { it.says(messageOf(code), Notice.Kind.ERROR) }
         launch {
             refreshList()
-            unlocked()
+            if (opening) unlocked() else refreshOverview()
         }
     }
 

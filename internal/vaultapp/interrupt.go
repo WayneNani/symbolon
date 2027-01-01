@@ -148,6 +148,7 @@ func online[T any](a *App, ctx context.Context, fn func(ctx context.Context, s *
 	if err != nil {
 		return zero, err
 	}
+	defer a.showBefore(s)()
 	v, err := fn(c, s)
 	if errors.Is(err, sync.ErrStateChanged) && a.s == s {
 		a.status.problem = a.reopenLocked(c) // the operation failed all the same; the user repeats it on the new state
@@ -210,13 +211,13 @@ func (a *App) tellLock() {
 	}
 }
 
-// idleTimer locks the app after a time without a call of the UI. It has a mutex of its own: a call restarts it also
-// while a long operation holds App.mu.
+// idleTimer calls due after a time in which nothing restarted it: the lock after a time without a call of the UI, a sync after
+// a time without one. It has a mutex of its own: a call restarts it also while a long operation holds App.mu.
 type idleTimer struct {
 	mu    stdsync.Mutex
 	clock Clock
 	after time.Duration
-	lock  func()
+	due   func()
 	timer Timer
 	gen   uint64
 }
@@ -256,7 +257,7 @@ func (t *idleTimer) stop() {
 	}
 }
 
-// fire locks unless the timer of gen was restarted or stopped since.
+// fire calls due unless the timer of gen was restarted or stopped since.
 func (t *idleTimer) fire(gen uint64) {
 	t.mu.Lock()
 	stale := t.timer == nil || t.gen != gen
@@ -265,6 +266,6 @@ func (t *idleTimer) fire(gen uint64) {
 	}
 	t.mu.Unlock()
 	if !stale {
-		t.lock()
+		t.due()
 	}
 }

@@ -292,7 +292,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         keyWait?.countDown()
     }
 
-    private var lastSync = "2026-11-23T10:00:00Z"
+    var lastSync = "2026-11-23T10:00:00Z"
 
     /** What the last sync left open: vaults that failed, and a rotation this device cannot do. */
     var failedVaults = 0

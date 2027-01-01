@@ -38,6 +38,9 @@ const (
 	// pairingTimeout bounds the wait for the other device (as the CLI's rendezvous timeout).
 	pairingTimeout = 10 * time.Minute
 	pollInterval   = 2 * time.Second
+	// syncEvery is the time after a sync until the app syncs by itself while it is unlocked. Without news that is one
+	// request (04 SY-11).
+	syncEvery = time.Minute
 )
 
 // Config configures an App.
@@ -63,9 +66,10 @@ type Config struct {
 	// OnLock is called after every change of the lock state, including the idle lock. It must not call back into
 	// the App synchronously.
 	OnLock func(state string)
-	// OnSynced is called when the first sync of an unlock ended, whose items the app showed from the device's own copy until
-	// then (early.go): with "" when the app stays open (SyncStatus says how the sync went), or with the code of the failure
-	// that locked it again. nil: an unlock returns after its first sync. It must not call back into the App synchronously.
+	// OnSynced is called when a sync ended that the UI did not ask for: the first one of an unlock, whose items the app showed
+	// from the device's own copy until then (early.go), one for a ping and the one every syncEvery: with "" when the app stays
+	// open (SyncStatus says how the sync went), or with the code of the failure that locked it again. nil: an unlock returns
+	// after its first sync, and the app syncs only when it is asked to. It must not call back into the App synchronously.
 	OnSynced func(code string)
 	// IdleTimeout locks the app after this long without a call from the UI; 0 means DefaultIdleTimeout.
 	IdleTimeout time.Duration
@@ -134,10 +138,11 @@ type App struct {
 	// lockSeq counts the locks: a dialog that ran without mu belongs to the current session only
 	// if it did not change meanwhile.
 	lockSeq  uint64
-	early    earlyView   // what an unlock shows until its first sync ended (early.go)
+	early    earlyView   // what reads are answered from while an operation asks the server (early.go)
 	gate     *lockGate   // lets Lock through (interrupt.go)
 	unlocked atomic.Bool // s != nil, readable without mu
 	idle     *idleTimer
+	next     *idleTimer // the next sync by itself (syncEvery)
 	status   syncState
 	broken   brokenGate   // the question about a damaged chain (broken.go), with a mutex of its own
 	agent    *agentHost   // nil without AgentSocket
@@ -220,7 +225,8 @@ func New(cfg Config) *App {
 	}
 	a := &App{cfg: cfg, dir: cfg.Dir, clip: &clipper{cb: cfg.Clipboard, clock: cfg.Clock, after: cfg.ClipboardTimeout},
 		secrets: browserext.NewLimiter(secretWindows...), decidedAgents: map[logs.ID]bool{}, toldAgents: map[string]bool{}, gate: newLockGate()}
-	a.idle = &idleTimer{clock: cfg.Clock, lock: a.Lock}
+	a.idle = &idleTimer{clock: cfg.Clock, due: a.Lock}
+	a.next = &idleTimer{clock: cfg.Clock, due: func() { _ = a.resync(context.Background()) }} // SyncStatus says how it went
 	a.agent = newAgentHost(a)
 	return a
 }
@@ -257,6 +263,7 @@ func (a *App) Lock() {
 // lockLocked locks with a.mu held. The caller calls tellLock once it released a.mu.
 func (a *App) lockLocked() {
 	a.idle.stop()
+	a.next.stop()
 	a.dropImportLocked()
 	if a.idpCancel != nil {
 		a.idpCancel() // the login's token would be presented in a session that is gone
@@ -330,6 +337,7 @@ func (a *App) finishUnlock(ctx context.Context, rec *record, ps crypto.Secret) e
 	s.ps = ps
 	a.setSession(s)
 	a.startIdle()
+	a.startNext()
 	ctx, end := a.gate.opened(ctx)
 	defer end()
 	if s.local == nil {
@@ -504,6 +512,7 @@ func (a *App) sessionOver(rec *record, k, sk crypto.Secret, d *account.Device, c
 // A confirmed device with a recovery in progress completes it here (confirm.go); an upload of that rotation that
 // broke off locks the app (RB-4), and the caller finds a.s nil.
 func (a *App) syncLocked(ctx context.Context) {
+	defer a.startNext()
 	if a.s.local != nil {
 		a.reconnectLocked(ctx)
 		return
@@ -546,9 +555,29 @@ func (a *App) Sync(ctx context.Context) (SyncStatus, error) {
 	})
 }
 
+// startNext starts the wait for the next sync by itself, in an open session of a host that hears of it; a.mu is held.
+func (a *App) startNext() {
+	if a.s != nil && a.cfg.OnSynced != nil {
+		a.next.start(syncEvery)
+	}
+}
+
+// resync is Sync for a caller other than the UI, which hears of it. It is no activity of the user: the idle lock comes as if
+// it had not been.
+func (a *App) resync(ctx context.Context) error {
+	_, err := a.Sync(ctx)
+	if err == nil && a.cfg.OnSynced != nil {
+		a.cfg.OnSynced("")
+	}
+	return err
+}
+
 // SyncStatus reports the last sync.
 func (a *App) SyncStatus() (SyncStatus, error) {
 	return peek(a, func(s *session) (SyncStatus, error) {
+		if s.before != nil {
+			return s.before.status, nil
+		}
 		if errors.Is(s.local, errEarly) {
 			return SyncStatus{State: "syncing", Device: string(s.d.Status()), FailedVaults: []string{}}, nil
 		}

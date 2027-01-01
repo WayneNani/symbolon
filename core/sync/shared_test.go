@@ -229,3 +229,24 @@ func TestLockWait(t *testing.T) {
 		}
 	}
 }
+
+// TestNoWriteWithoutChange (07 CS-4): a sync that finds nothing new writes nothing, and still notices that another process
+// changed the stored state.
+func TestNoWriteWithoutChange(t *testing.T) {
+	f := newFam(t)
+	a := f.a
+	v := a.sharedVault(t)
+	all := func() error {
+		_, err := a.e.Sync(f.w.ctx)
+		_, verr := a.e.SyncVault(f.w.ctx, v)
+		return errors.Join(err, verr)
+	}
+	ok(t, all())
+	s := &countingStore{Store: a.store} // refuses every save
+	a.e, _ = a.open(func(c *sync.Config) { c.Store = s })
+	ok(t, all())
+	other, err := a.open(func(*sync.Config) {})
+	ok(t, err)
+	ok(t, other.Persist())
+	want(t, all(), sync.ErrStateChanged)
+}

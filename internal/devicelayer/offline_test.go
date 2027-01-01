@@ -339,17 +339,18 @@ func (w *world) reopenOver(c *OfflineCopy, t sync.Transport) {
 // session that does not sync every vault keeps the stored copy of the others.
 func TestOfflineCopyFlush(t *testing.T) {
 	w := newWorld(t)
-	c := w.online(nil)
-	c.Flush()
+	NewOfflineCopy(w.files, stateKey, w.d.Authority()).Flush()
 	if w.stored(FileOffline) != nil {
-		t.Fatal("a copy without a saved state")
+		t.Fatal("a copy without a state")
 	}
+	c := w.online(nil)
+	state := c.latest
 	c.latest = []byte{1}
 	c.Flush()
 	if w.stored(FileOffline) != nil {
 		t.Fatal("a copy for a state that does not open")
 	}
-	c.latest = nil
+	c.latest = state
 	rt := c.Transport(w.tr)
 	must(t, syncAll(t, w, w.eng, rt, w.secrets, w.shared))
 	w.files.failSave = errInjected

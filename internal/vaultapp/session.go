@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	stdsync "sync"
 	"time"
 
 	"github.com/WayneNani/symbolon/core/account"
@@ -31,6 +32,8 @@ type entry struct {
 	key
 	rev   *items.Revision
 	plain *items.Plain
+	// strength returns health.Strength(plain), computed once: every index that holds the entry has it (10 HE-11).
+	strength func() float64
 }
 
 // vaultInfo is a vault the device reads.
@@ -87,6 +90,7 @@ type session struct {
 	// (offline.go, 07 CS-18). offline keeps the offline copy of an online session.
 	local    error
 	offline  *devicelayer.OfflineCopy
+	before   *before        // set in the view of an operation (early.go)
 	settings Settings       // the device-local settings (settings.go)
 	autoType autoTypeState  // the Auto-Type switch and sequences (autotype.go)
 	breach   *health.Report // the report with the breach check, until the index changes
@@ -445,7 +449,8 @@ func (s *session) open(v logs.ID, ts []items.Triple) {
 			if err != nil {
 				p = &items.Plain{}
 			}
-			e = &entry{key: key{vault: v, item: logs.ID(ts[i].Item)}, rev: o.Rev, plain: p}
+			e = &entry{key: key{vault: v, item: logs.ID(ts[i].Item)}, rev: o.Rev, plain: p,
+				strength: stdsync.OnceValue(func() float64 { return health.Strength(p) })}
 		}
 		s.opened[ts[i].Blob] = e
 	}
@@ -545,7 +550,7 @@ func (s *session) healthReport() *health.Report {
 	}
 	in := make([]health.Input, 0, len(s.entries))
 	for _, e := range s.sorted() {
-		in = append(in, health.Input{Vault: items.ID(e.vault), Item: items.ID(e.item), Plain: e.plain})
+		in = append(in, health.Input{Vault: items.ID(e.vault), Item: items.ID(e.item), Plain: e.plain, Strength: e.strength})
 	}
 	opt := health.Options{Now: s.app.now()}
 	opt.Sites, _ = health.Embedded() // a list that fails its pin gives no hints (HE-31)

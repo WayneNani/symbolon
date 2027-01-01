@@ -47,6 +47,7 @@ type blobCheck struct {
 	vault ID
 	raw   []byte
 	want  Hash // the hash that raw must have
+	known bool // want names a revision whose signature was verified before
 
 	blob     *Blob
 	identity Identity
@@ -89,8 +90,10 @@ func (c *blobCheck) verify() {
 
 func (c *blobCheck) open() (*Revision, error) {
 	b, h := c.blob, &c.blob.Header
-	if err := crypto.Verify(c.identity.Bundle, labelItem, b.signedMessage(), b.sig); err != nil {
-		return nil, integrity(err)
+	if !c.known {
+		if err := crypto.Verify(c.identity.Bundle, labelItem, b.signedMessage(), b.sig); err != nil {
+			return nil, integrity(err)
+		}
 	}
 	if c.keyErr != nil {
 		return nil, c.keyErr

@@ -757,7 +757,8 @@ OfflineCopy = { v: 1,
   five are written with counter 0); `counter` is the state's write counter at the time of writing. The own account log is not a separate file: its copy is part of the state (CS-13).
 - CS-3: `K_state` is independent of AK, so the state survives AK rotations and is readable before the server is
   reachable. It is wrapped under `KEK_dev` only.
-- CS-4: writes are atomic (write new file, sync, rename). `counter` increases by one per write of the state file.
+- CS-4: writes are atomic (write new file, sync, rename). `counter` increases by one per write of the state file. An
+  operation that leaves the state as it is stored writes nothing; it still makes the check of CS-4a.
   A stored file is `{v: 1, counter: uint, sealed: bytes}` with `sealed` the CAEAD of CS-2: the counter travels in
   clear because it is part of the associated data; the decrypted state must carry the same `counter` and `holder`
   (`sync.SealState`, `sync.OpenState`).
@@ -779,7 +780,11 @@ OfflineCopy = { v: 1,
      holds for an app or library that takes no lock.
   The device record is written only while the client state is unchanged in this sense. The files of CS-11 are read,
   changed and written under a lock of their own; settings with another counter than the one read are not replaced.
-- CS-24 (early view): an app may show the items right after the key store released the platform secret, before it asked the
+- CS-24 (view while the server is asked): an app answers what only reads single items (the list, an item, revealing, copying,
+  opening a URL, a one-time code, autofill) also while an operation waits for the server, from what the open session held when
+  the operation began. A lock ends this view at once.
+
+  Early view: an app may show the items right after the key store released the platform secret, before it asked the
   server: it opens a local session (CS-19: the same checks against the same marks, the same files, nothing written) and runs the
   sign-in and the first sync afterwards. While these run, only what reads single items answers from that session (the list, an
   item, revealing, copying, opening a URL, a one-time code, autofill); whatever writes, asks the server, signs or reports on the

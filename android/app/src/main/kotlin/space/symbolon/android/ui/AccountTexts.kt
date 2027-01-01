@@ -98,7 +98,7 @@ object AccountTexts {
     fun wrongCode(left: Int): String = "Das ist keiner der Codes. Noch $left ${if (left == 1) "Versuch" else "Versuche"}."
 
     fun codes(r: SecurityReport): String =
-        "${r.recoveryRemaining} von ${r.recoveryTotal} Codes ${if (r.recoveryTotal == 1) "gilt" else "gelten"}"
+        r.recoveryCodes.let { "${it.remaining} von ${it.total} Codes ${if (it.total == 1) "gilt" else "gelten"}" }
 
     // The confirmation without another device (confirm.history.*).
 
@@ -161,7 +161,7 @@ object AccountTexts {
         "Nichts wurde gelöscht. Dieses Gerät ist erst kurz in deinem Konto; so kann niemand mit einem frisch hinzugefügten " +
             "Gerät dein Konto löschen. Möglich ist es ab ${Texts.time(d.allowedFrom, zone)} oder sofort von einem älteren Gerät."
     } else {
-        "Nichts wurde gelöscht. Andere brauchen dich noch als einzigen Admin oder Besitzer: ${d.blockers.joinToString(", ")}. " +
+        "Nichts wurde gelöscht. Andere brauchen dich noch als einzigen Admin oder Besitzer: ${d.blockers.joinToString(", ") { it.name }}. " +
             "Übergib das zuerst oder entferne die anderen Mitglieder."
     }
 

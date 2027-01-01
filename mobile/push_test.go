@@ -3,8 +3,10 @@ package mobile
 import (
 	"crypto/ecdh"
 	"crypto/rand"
+	"slices"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/vaultapp"
 )
 
@@ -20,17 +22,17 @@ func TestPush(t *testing.T) {
 	wantCode(t, p.app.RegisterPush("https://push.example.org/up", k.PublicKey().Bytes(), auth), vaultapp.CodeUnavailable)
 	w.srv.SetPushOrigins([]string{"https://push.example.org", "https://ntfy.example.org"})
 	must(t, p.app.RegisterPush("https://push.example.org/up", k.PublicKey().Bytes(), auth))
-	c, err := p.app.PushConfig()
+	c, err := read[sync.PushConfig](p.app.PushConfig())
 	must(t, err)
-	if !c.Enabled || !c.Subscribed || c.Origins != "https://push.example.org https://ntfy.example.org" {
+	if !c.Enabled || !c.Subscribed || !slices.Equal(c.Origins, []string{"https://push.example.org", "https://ntfy.example.org"}) {
 		t.Fatalf("config %+v", c)
 	}
 	wantCode(t, p.app.RegisterPush("https://push.example.org/up", k.PublicKey().Bytes(), auth[:15]), vaultapp.CodeInvalid)
 	w.laptop.put(login("Neu", "https://neu.example.org", "alice", "pw"))
 	must(t, p.app.PushReceived())
-	list, err := p.app.ListItems("all", "neu", "", "")
+	list, err := read[[]vaultapp.ItemSummary](p.app.ListItems("all", "neu", "", ""))
 	must(t, err)
-	if list.Len() != 1 {
+	if len(list) != 1 {
 		t.Fatal("the ping did not sync")
 	}
 	must(t, p.app.UnregisterPush())

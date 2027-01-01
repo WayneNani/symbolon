@@ -570,7 +570,7 @@ class AppViewModel(
     private suspend fun Action.showItem(id: String): Boolean {
         val item = call { backend.item(id) } ?: return false
         val shown = goTo(Screen.Item(id)) { it.copy(item = item) }
-        if (shown && item.hasTotp) startTotp(id)
+        if (shown && item.totp != null) startTotp(id)
         return shown
     }
 
@@ -1248,10 +1248,10 @@ class AppViewModel(
             return@launch
         }
         val draft = ShareDraft(ids.map { it.id }, sh.urls && item.urls.isNotEmpty(), sh.notes && item.notes.isNotEmpty(),
-            sh.hours, sh.views, password, key && sh.allowKey, email.trim())
+            sh.hours, sh.views, password, key && sh.allowKey, email.trim().ifEmpty { null })
         val c = callOn(Screen.Share(item.id), ::linkProblem) { backend.createShareLink(item.id, draft) } ?: return@launch
         // Whoever went on meanwhile (and may be editing) stays there.
-        if (linkCreated(this, Screen.Share(item.id), c, draft.email, item.id)) showItem(item.id)
+        if (linkCreated(this, Screen.Share(item.id), c, draft.email.orEmpty(), item.id)) showItem(item.id)
     }
 
     fun askRevokeLink(id: String) {

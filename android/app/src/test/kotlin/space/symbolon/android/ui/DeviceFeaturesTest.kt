@@ -221,7 +221,7 @@ class DeviceFeaturesTest {
         assertEquals(2, d.maxViews)
         assertFalse("the item has no notes", d.notes)
         assertEquals("pw", d.password)
-        assertEquals("", d.email)
+        assertNull(d.email)
         assertFalse(d.toString().contains("pw"))
         assertEquals(Screen.Item("v:1"), vm.state.value.screen)
         assertNull(vm.state.value.share)

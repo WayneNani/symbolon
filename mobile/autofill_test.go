@@ -21,12 +21,12 @@ func TestAutofill(t *testing.T) {
 	p := w.phone()
 	p.pair()
 
-	cs, err := p.app.AutofillCandidates("https://mail.example.org", "")
+	cs, err := read[[]vaultapp.AutofillCandidate](p.app.AutofillCandidates("https://mail.example.org", ""))
 	must(t, err)
-	if cs.Len() != 1 {
-		t.Fatalf("%d candidates", cs.Len())
+	if len(cs) != 1 {
+		t.Fatalf("%d candidates", len(cs))
 	}
-	c := cs.Get(0)
+	c := cs[0]
 	if c.Title != "Mail" || c.Username != "alice@example.org" {
 		t.Fatalf("candidate %+v", c)
 	}
@@ -41,14 +41,14 @@ func TestAutofill(t *testing.T) {
 	_, err = p.app.AutofillLogin(c.ItemID, "", "org.example.bank")
 	wantCode(t, err, vaultapp.CodeNotFound)
 
-	cs, err = p.app.AutofillCandidates("", "org.example.bank")
+	cs, err = read[[]vaultapp.AutofillCandidate](p.app.AutofillCandidates("", "org.example.bank"))
 	must(t, err)
-	if cs.Len() != 1 || cs.Get(0).Title != "Bank" {
+	if len(cs) != 1 || cs[0].Title != "Bank" {
 		t.Fatal("app match")
 	}
-	cs, err = p.app.AutofillCandidates("", "org.example.evil")
+	cs, err = read[[]vaultapp.AutofillCandidate](p.app.AutofillCandidates("", "org.example.evil"))
 	must(t, err)
-	if cs.Len() != 0 {
+	if len(cs) != 0 {
 		t.Fatal("a foreign app matched")
 	}
 
@@ -62,11 +62,11 @@ func TestAutofill(t *testing.T) {
 	}
 
 	// The passkey item shows its relying party, never its key.
-	list, err := p.app.ListItems("all", "", "Passkey", "passkey")
+	list, err := read[[]vaultapp.ItemSummary](p.app.ListItems("all", "", "Passkey", "passkey"))
 	must(t, err)
-	it, err := p.app.Item(list.Get(0).ID)
+	it, err := read[vaultapp.ItemDetail](p.app.Item(list[0].ID))
 	must(t, err)
-	if it.PasskeyRPID != "pk.example" {
+	if it.Passkey == nil || it.Passkey.RPID != "pk.example" {
 		t.Fatalf("passkey %+v", it)
 	}
 }
@@ -133,10 +133,10 @@ func TestAutofillMemory(t *testing.T) {
 	retained := int64(unlocked) - int64(before)
 	// Eleven of the 2000 items match: indices 0…9 share their host with 1990…1999.
 	target := "https://site-0005.example.org"
-	cs, err := p.app.AutofillCandidates(target, "")
+	cs, err := read[[]vaultapp.AutofillCandidate](p.app.AutofillCandidates(target, ""))
 	must(t, err)
-	if cs.Len() != 2 {
-		t.Fatalf("%d candidates", cs.Len())
+	if len(cs) != 2 {
+		t.Fatalf("%d candidates", len(cs))
 	}
 	var m0, m1 runtime.MemStats
 	const runs = 50

@@ -98,18 +98,11 @@ func newAgentScene(t *testing.T) *agentScene {
 }
 
 // requests returns the open requests the phone shows.
-func (s *agentScene) requests() []*AgentRequest {
+func (s *agentScene) requests() []vaultapp.AgentApproval {
 	s.w.t.Helper()
-	l, err := s.p.app.AgentRequests()
+	l, err := read[vaultapp.AgentRequests](s.p.app.AgentRequests())
 	must(s.w.t, err)
-	out := make([]*AgentRequest, 0, l.Len())
-	for i := range l.Len() {
-		out = append(out, l.Get(i))
-	}
-	if l.Get(l.Len()) != nil {
-		s.w.t.Fatal("a request past the end")
-	}
-	return out
+	return l.Open
 }
 
 // TestAgentHint (AG-30): the table the unlocked app hands out opens the hint of a fresh request while the app is
@@ -146,29 +139,28 @@ func TestAgentHint(t *testing.T) {
 func TestAgentList(t *testing.T) { // spec/23 AG-5
 	s := newAgentScene(t)
 	app := s.p.app
-	l, err := app.Agents()
+	l, err := read[[]vaultapp.AgentView](app.Agents())
 	must(t, err)
-	if l.Len() != 1 || l.Get(1) != nil {
-		t.Fatalf("%d agents", l.Len())
+	if len(l) != 1 {
+		t.Fatalf("%d agents", len(l))
 	}
-	a := l.Get(0)
+	a := l[0]
 	if a.Name != "claude-ci" || a.State != "active" || a.Fingerprint != s.m.Identity().Fingerprint() || a.Vault == "" ||
-		a.ExpiresAt != "" || a.Secrets.Len() != 3 || a.Secrets.Get(3) != nil {
+		a.ExpiresAt != "" || len(a.Secrets) != 3 {
 		t.Fatalf("agent %+v", a)
 	}
-	got := *a.Secrets.Get(1)
-	item := got.ItemID
-	got.ItemID, got.Allow = "", nil
-	if got != (AgentSecret{Handle: "otp", Secret: "pypi login", Destination: "pypi.org", Plain: true, WindowSeconds: 120, TOTP: true}) || item == "" {
+	got := a.Secrets[1]
+	if got.Handle != "otp" || got.Secret != "pypi login" || got.Destination != "pypi.org" || !got.Plain || got.WindowSeconds != 120 ||
+		!got.TOTP || got.ItemID == "" {
 		t.Fatalf("secret %+v", got)
 	}
-	if s := a.Secrets.Get(0); s.Allow.Len() != 1 || s.Allow.Get(0).Path != "/api/v1/repos/**" || !a.Secrets.Get(2).Broker {
+	if s := a.Secrets[0]; len(s.Allow) != 1 || s.Allow[0].Path != "/api/v1/repos/**" || a.Secrets[2].BrokerID == "" {
 		t.Fatalf("secrets %+v", a.Secrets)
 	}
 	must(t, app.MoveToTrash(a.ID))
-	l, err = app.Agents()
+	l, err = read[[]vaultapp.AgentView](app.Agents())
 	must(t, err)
-	if _, ok := s.w.srv.Session(s.w.laptop.d.Log().Account()).Machines()[s.m.Identity().ID()]; ok || l.Len() != 0 {
+	if _, ok := s.w.srv.Session(s.w.laptop.d.Log().Account()).Machines()[s.m.Identity().ID()]; ok || len(l) != 0 {
 		t.Fatal("the agent goes on")
 	}
 	app.Lock()
@@ -181,36 +173,36 @@ func TestAgentList(t *testing.T) { // spec/23 AG-5
 func TestAgentRights(t *testing.T) {
 	s := newAgentScene(t)
 	app := s.p.app
-	agentNow := func() *Agent {
+	agentNow := func() vaultapp.AgentView {
 		t.Helper()
-		l, err := app.Agents()
+		l, err := read[[]vaultapp.AgentView](app.Agents())
 		must(t, err)
-		return l.Get(0)
+		return l[0]
 	}
 	a := agentNow()
-	cs, err := app.AgentChoices(a.VaultID)
+	cs, err := read[[]vaultapp.AgentChoice](app.AgentChoices(a.VaultID))
 	must(t, err)
-	if cs.Len() != 2 || cs.Get(2) != nil {
-		t.Fatalf("%d choices", cs.Len())
+	if len(cs) != 2 {
+		t.Fatalf("%d choices", len(cs))
 	}
-	tok, otp := cs.Get(0), cs.Get(1)
-	if tok.Title != "forgejo token" || tok.TOTP || tok.Foreign || tok.FieldCount() != 2 || tok.Field(2) != nil ||
-		*tok.Field(0) != (AgentField{}) || !otp.TOTP || !otp.Field(0).Short && len("pw-not-a-secret") < agent.MinProxyValue {
+	tok, otp := cs[0], cs[1]
+	if tok.Title != "forgejo token" || tok.TOTP || tok.Foreign || len(tok.Fields) != 2 ||
+		tok.Fields[0] != (vaultapp.AgentField{}) || !otp.TOTP || !otp.Fields[0].Short && len("pw-not-a-secret") < agent.MinProxyValue {
 		t.Fatalf("choices %+v %+v", tok, otp)
 	}
-	d := NewAgentSecretDraft("git", tok.ItemID, "", false, false, 600)
-	d.AddHost("git.example.org")
-	d.AddRule("GET,POST", "/repos/**")
+	secret := vaultapp.AgentSecretView{Handle: "git", ItemID: tok.ItemID, Destination: "git.example.org, git.example.net",
+		WindowSeconds: 600, Allow: []vaultapp.AgentRule{{Methods: []string{"GET", "POST"}, Path: "/repos/**"}}}
+	d := write(secret)
 	must(t, app.SetAgentSecret(a.ID, a.Revision, "", d))
 	for _, err := range []error{app.SetAgentSecret(a.ID, a.Revision, "git", d), app.RemoveAgentSecret(a.ID, a.Revision, "git"),
 		app.SetAgentExpiry(a.ID, a.Revision, 30)} {
 		wantCode(t, err, vaultapp.CodeChanged)
 	}
-	wantCode(t, app.SetAgentSecret(a.ID, a.Revision, "git", nil), vaultapp.CodeInvalid)
+	wantCode(t, app.SetAgentSecret(a.ID, a.Revision, "git", ""), vaultapp.CodeInvalid)
 	a = agentNow()
-	git := a.Secrets.Get(1)
-	if a.Secrets.Len() != 4 || git.Handle != "git" || git.Destination != "git.example.org" || git.WindowSeconds != 600 ||
-		git.Allow.Len() != 1 || git.Allow.Get(0).Methods.Len() != 2 {
+	git := a.Secrets[1]
+	if len(a.Secrets) != 4 || git.Handle != "git" || git.Destination != "git.example.net, git.example.org" || git.WindowSeconds != 600 ||
+		len(git.Allow) != 1 || len(git.Allow[0].Methods) != 2 {
 		t.Fatalf("added %+v", git)
 	}
 	s.w.ask(s.m, agent.Params{Handle: "git", Hosts: []string{"git.example.org"}, Mode: agent.ModeProxy, Window: 60})
@@ -222,9 +214,9 @@ func TestAgentRights(t *testing.T) {
 	if got := s.requests(); len(got) != 0 {
 		t.Fatalf("still allowed: %+v", got)
 	}
-	l, err := app.AgentRequests()
+	l, err := read[vaultapp.AgentRequests](app.AgentRequests())
 	must(t, err)
-	if r := l.Refused(); r.Len() != 1 || r.Get(1) != nil || *r.Get(0) != (AgentRefusal{AgentID: a.ID, Agent: "claude-ci", Handle: "git",
+	if r := l.Refused; len(r) != 1 || r[0] != (vaultapp.AgentRefusal{AgentID: a.ID, Agent: "claude-ci", Handle: "git",
 		Destination: "git.example.org", Reason: "secret"}) {
 		t.Fatalf("refused %+v", r)
 	}
@@ -267,23 +259,23 @@ func TestAgentRequestsAndDecisions(t *testing.T) { // spec/23 §5, AG-9, AG-10, 
 	// The token through the proxy: the item's title, the allow rules, the window of the secret (AG-16).
 	g := got[0]
 	if g.Secret != "forgejo token" || g.Field != "" || g.WindowSeconds != items.DefaultAgentWindow || g.TOTP ||
-		g.Broker != "" || g.SSHKey != "" || g.Purpose != "push the tag" || g.Allow.Len() != 1 {
+		g.Broker != "" || g.SSHKey != "" || g.Purpose != "push the tag" || len(g.Allow) != 1 {
 		t.Fatalf("token: %+v", g)
 	}
-	if r := g.Allow.Get(0); r.Path != "/api/v1/repos/**" || r.Methods.Len() != 2 || r.Methods.Get(0) != "GET" ||
-		r.Methods.Get(1) != "HEAD" || g.Allow.Get(1) != nil {
+	if r := g.Allow[0]; r.Path != "/api/v1/repos/**" || len(r.Methods) != 2 || r.Methods[0] != "GET" ||
+		r.Methods[1] != "HEAD" {
 		t.Fatalf("allow rule %+v", r)
 	}
 	// The TOTP code (AG-23): the item's title, no rules, at most the secret's window; the key is not on the surface.
 	g = got[1]
-	if !g.TOTP || g.Secret != "pypi login" || g.WindowSeconds != 120 || g.Allow.Len() != 0 || g.Broker != "" ||
+	if !g.TOTP || g.Secret != "pypi login" || g.WindowSeconds != 120 || len(g.Allow) != 0 || g.Broker != "" ||
 		g.SSHKey != "" || g.Purpose != "" {
 		t.Fatalf("totp: %+v", g)
 	}
 	// The SSH certificate (AG-20): the broker role, the broker and the fingerprint of the agent side's key.
 	g = got[2]
 	if g.SSHKey != key.Fingerprint() || g.Secret != "deploy-ssh" || g.Broker != s.broker.Identity().ID().String() ||
-		g.TOTP || g.Allow.Len() != 0 || g.WindowSeconds != 60 {
+		g.TOTP || len(g.Allow) != 0 || g.WindowSeconds != 60 {
 		t.Fatalf("ssh: %+v", g)
 	}
 

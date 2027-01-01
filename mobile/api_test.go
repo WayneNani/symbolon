@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-var update = flag.Bool("update", false, "rewrite testdata/api.golden")
+var update = flag.Bool("update", false, "rewrite testdata/api.golden and testdata/samples.json")
 
 // Golden test of the gomobile exports (testing strategy 9, AP 3.1): every exported constant, type, field, function
 // and method of the package with its signature, in a stable order. gobind binds exactly these; a change of the

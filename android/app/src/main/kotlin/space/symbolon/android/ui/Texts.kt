@@ -15,7 +15,6 @@ import space.symbolon.android.core.Finding
 import space.symbolon.android.core.IdpOrg
 import space.symbolon.android.core.Place
 import space.symbolon.android.core.PlacedLogin
-import space.symbolon.android.core.LinkMail
 import space.symbolon.android.core.ShareLinkInfo
 import space.symbolon.android.core.SyncStatus
 import space.symbolon.android.core.Transparency
@@ -52,10 +51,10 @@ object Texts {
         },
         "Lokale Kopie: nur Lesen, bis der Server wieder erreichbar ist".takeIf { s.localCopy },
         "Unbestätigtes Gerät: nur Lesen".takeIf { s.device == "unconfirmed" },
-        when (s.failedVaults) {
+        when (val n = s.failedVaults.size) {
             0 -> null
             1 -> "1 Tresor konnte nicht synchronisiert werden"
-            else -> "${s.failedVaults} Tresore konnten nicht synchronisiert werden"
+            else -> "$n Tresore konnten nicht synchronisiert werden"
         },
         "Eine offene Rotation braucht ein Gerät, das schreiben darf (symbolon status).".takeIf { s.maintenancePending },
     )
@@ -76,8 +75,8 @@ object Texts {
             if (l.lastViewAt.isEmpty()) "" else " · zuletzt ${time(l.lastViewAt, zone)}"
 
     /** The codes of a link with an address (spec/18 §10). */
-    fun linkMail(m: LinkMail): String =
-        "Mit E-Mail-Bestätigung · ${if (m.codesSent == 1) "1 Code" else "${m.codesSent} Codes"} verschickt, ${m.codeFailures} falsch"
+    fun linkMail(sent: Int, failures: Int): String =
+        "Mit E-Mail-Bestätigung · ${if (sent == 1) "1 Code" else "$sent Codes"} verschickt, $failures falsch"
 
     /** A new link: it is on the clipboard and nowhere else. */
     fun linkCopied(c: CreatedLink, zone: ZoneId = ZoneId.systemDefault()): String =
@@ -480,14 +479,14 @@ object Texts {
     /** The evidence of an alarm and the verdict on the own log (TransparencyFacts of the desktop app). */
     fun evidence(t: Transparency): List<String> {
         val out = mutableListOf<String>()
-        if (t.alarm.isNotEmpty()) {
-            out += "Alarm „${t.alarm}“ bei Baumgröße ${t.alarmSize} (andere Größe ${t.alarmOther})."
-            out += alarmKind(t.alarm)
-            if (t.alarmAccount.isNotEmpty()) out += "Betrifft das Konto ${t.alarmAccount}."
+        t.alarm?.let {
+            out += "Alarm „${it.kind}“ bei Baumgröße ${it.size} (andere Größe ${it.other})."
+            out += alarmKind(it.kind)
+            if (it.account.isNotEmpty()) out += "Betrifft das Konto ${it.account}."
         }
-        if (t.allConflicts > 0) {
-            val noun = if (t.allConflicts == 1) "Konflikt" else "Konflikte"
-            out += "${t.allConflicts} $noun, davon ${t.conflicts} nicht bestätigt"
+        if (t.conflicts.isNotEmpty()) {
+            val noun = if (t.conflicts.size == 1) "Konflikt" else "Konflikte"
+            out += "${t.conflicts.size} $noun, davon ${t.conflicts.count { !it.acknowledged }} nicht bestätigt"
         }
         out += own(t.own)
         return out

@@ -216,7 +216,7 @@ class ConsentViewModelTest {
     /** The question of a running operation: over any screen, the yes only after a moment, gone with a lock (HD-12). */
     @Test
     fun brokenChainIsAskedInTheRunningOperation() = test {
-        val q = BrokenChain("3", "Ops", 12, "bb0c", "malformed")
+        val q = BrokenChain("3", "Ops", 12u, "bb0c", "malformed")
         val b = FakeBackend(withTotp = false)
         val vm = unlocked(b)
         b.ask(q)

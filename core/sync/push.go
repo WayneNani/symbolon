@@ -9,9 +9,9 @@ import "context"
 // PushConfig is what a server reports about notifications (NT-19). It is a server claim used only to tell the user
 // whether subscribing can work.
 type PushConfig struct {
-	Enabled    bool     // the server sends pings
-	Origins    []string // push origins (https://host[:port]) an endpoint may belong to
-	Subscribed bool     // the session's device has a subscription
+	Enabled    bool     `json:"enabled"`    // the server sends pings
+	Origins    []string `json:"origins"`    // push origins (https://host[:port]) an endpoint may belong to
+	Subscribed bool     `json:"subscribed"` // the session's device has a subscription
 }
 
 // PushSubscription is a device's subscription (NT-7): the endpoint its UnifiedPush distributor (or APNs relay)

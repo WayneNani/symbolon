@@ -24,9 +24,9 @@ func NewAutofill(a *App) *Autofill { return &Autofill{app: a} }
 
 // AutofillCandidate is a login that matches a target: no secret value.
 type AutofillCandidate struct {
-	ItemID   string
-	Title    string
-	Username string
+	ItemID   string `json:"itemId"`
+	Title    string `json:"title"`
+	Username string `json:"username"`
 }
 
 // AutofillLogin is the credential of the login the user picked.

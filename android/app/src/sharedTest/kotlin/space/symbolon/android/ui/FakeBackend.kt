@@ -25,12 +25,14 @@ import space.symbolon.android.core.Backup
 import space.symbolon.android.core.BrokenChain
 import space.symbolon.android.core.Candidate
 import space.symbolon.android.core.CodeCheck
+import space.symbolon.android.core.CodeCount
 import space.symbolon.android.core.Contact
 import space.symbolon.android.core.ContactCheck
 import space.symbolon.android.core.CreatedLink
 import space.symbolon.android.core.Deletion
 import space.symbolon.android.core.DeviceInfo
 import space.symbolon.android.core.DeviceRemoval
+import space.symbolon.android.core.DeviceVault
 import space.symbolon.android.core.DiffEntry
 import space.symbolon.android.core.EmergencyRequest
 import space.symbolon.android.core.EmergencySetup
@@ -46,11 +48,11 @@ import space.symbolon.android.core.ForkSigner
 import space.symbolon.android.core.History
 import space.symbolon.android.core.IdpLoginResult
 import space.symbolon.android.core.IdpOrg
+import space.symbolon.android.core.Invitation
 import space.symbolon.android.core.ItemDetail
 import space.symbolon.android.core.ItemDraft
 import space.symbolon.android.core.ItemSummary
 import space.symbolon.android.core.KeyAccess
-import space.symbolon.android.core.LinkMail
 import space.symbolon.android.core.LockState
 import space.symbolon.android.core.LogChange
 import space.symbolon.android.core.LogFork
@@ -68,6 +70,7 @@ import space.symbolon.android.core.Place
 import space.symbolon.android.core.PlacedLogin
 import space.symbolon.android.core.PolicyChange
 import space.symbolon.android.core.Proposal
+import space.symbolon.android.core.ProposalChange
 import space.symbolon.android.core.PushConfig
 import space.symbolon.android.core.RecoverySheet
 import space.symbolon.android.core.RemovalPreview
@@ -83,8 +86,11 @@ import space.symbolon.android.core.SignInWay
 import space.symbolon.android.core.Submission
 import space.symbolon.android.core.SubmissionField
 import space.symbolon.android.core.SyncStatus
+import space.symbolon.android.core.TagCount
 import space.symbolon.android.core.TotpCode
+import space.symbolon.android.core.TotpInfo
 import space.symbolon.android.core.Transparency
+import space.symbolon.android.core.TransparencyAlarm
 import space.symbolon.android.core.TrashedItem
 import space.symbolon.android.core.Vault
 import space.symbolon.android.core.VaultAccess
@@ -122,7 +128,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
             FieldView("0.0", "username", "", false, "alice"),
             FieldView("0.1", "password", "", true, ""),
         ),
-        notes = "", tags = listOf("Arbeit"), hasTotp = withTotp, passkeyRpId = "", vaultId = "v",
+        notes = "", tags = listOf("Arbeit"), totp = if (withTotp) TotpInfo() else null, vaultId = "v",
         signIn = listOf(SignInWay("passkey", "YubiKey A"), SignInWay("codes", "")),
     )
     private var mailTrashed = false
@@ -295,7 +301,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     var lastSync = "2026-11-23T10:00:00Z"
 
     /** What the last sync left open: vaults that failed, and a rotation this device cannot do. */
-    var failedVaults = 0
+    var failedVaults = emptyList<String>()
     var maintenancePending = false
 
     /** The first sync after the unlock runs until [endFirstSync]. */
@@ -398,7 +404,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         locked()
         return Overview(if (mailTrashed) 0 else 1, if (mailTrashed) 1 else 0, 0,
             vaults, alerts().size, alarm, waiting.size, false,
-            listOf("Arbeit" to 1, "leer" to 0), listOf("Handy", "YubiKey A"))
+            listOf(TagCount("Arbeit", 1), TagCount("leer", 0)), listOf("Handy", "YubiKey A"))
     }
 
     /** Further entries of the notification area (sign-ins, emergency requests); "end" and "veto" remove one. */
@@ -469,12 +475,13 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     // counts for what was compared last; requestAnswerError fails it.
 
     var account = AccountFork("2026-11-20T10:00:00Z",
-        listOf(ForkChange(AccountChange("remove-authority", "device", "Altes Handy (d7730b4e)"), "Laptop (5c20e9f1)")),
-        listOf(ForkChange(AccountChange("add-authority", "device", "Tablet (09ab6e35)"), "Altes Handy (d7730b4e)")),
+        listOf(ForkChange("remove-authority", "device", "Altes Handy (d7730b4e)", "Laptop (5c20e9f1)")),
+        listOf(ForkChange("add-authority", "device", "Tablet (09ab6e35)", "Altes Handy (d7730b4e)")),
         resolved = false, resolvable = true, signers = listOf(ForkSigner("d1", "Laptop (5c20e9f1)", "device"), ForkSigner("d2", "Tablet (09ab6e35)", "device")))
-    var log = LogFork(false, "9 (3f6a1c02)", "9 (b81d44e7)", listOf(LogChange("revoke", "robin", "dir", "2026-11-21T10:00:00Z")),
+    var log = LogFork("vault", "9 (3f6a1c02)", "9 (b81d44e7)", listOf(LogChange("revoke", "robin", "dir", "2026-11-21T10:00:00Z")),
         LogChange("grant", "tom", "kim", "2026-11-22T10:00:00Z"), listOf(ForkFact("role", "robin", ""), ForkFact("only-own", "ida", "")),
-        listOf(ForkFact("role", "robin", "")), List(3) { WaitingChange(30L + it, "robin") }, forged = 1, suspect = 0,
+        listOf(ForkFact("role", "robin", "")), List(3) { WaitingChange(30L + it, "robin") },
+        forged = listOf(LogChange("grant", "tom", "kim")),
         incomplete = false, resolved = false, resolvedBy = "", resolvable = true, threshold = 1)
     var compareError: ErrorCode? = null
     var afterCompare: () -> Unit = {}
@@ -664,7 +671,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
 
     override fun previewDeviceRemoval(deviceId: String): DeviceRemoval {
         locked()
-        return DeviceRemoval(listOf("Persönlich", "Haushalt"), 212, devices.first { it.id == deviceId }.registered)
+        return DeviceRemoval(listOf(DeviceVault("Persönlich", "rotate"), DeviceVault("Haushalt", "rotate"), DeviceVault("Verein", "stay")), 212, devices.first { it.id == deviceId }.registered)
     }
 
     override fun renameDevice(deviceId: String, name: String) {
@@ -697,8 +704,8 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         transparencyScans++
         val ws = witnesses?.first?.split(Regex("\\s+"))?.filter { it.isNotEmpty() }.orEmpty()
         return Transparency(true, 42, 40, witnesses?.second ?: 0,
-            ws.map { Witness(it.substringBefore('+'), it, true, false, 40, "2026-11-23T10:00:00Z", false) }, 0,
-            if (alarm) "rollback" else "", "", if (alarm) 42 else 0, if (alarm) 50 else 0, 0, 0, false,
+            ws.map { Witness(it.substringBefore('+'), listOf(it), true, false, 40, "2026-11-23T10:00:00Z", false) },
+            if (alarm) TransparencyAlarm("rollback", "", 42, 50) else null, emptyList(), false,
             if (alarm) "contradicted" else "exact", "", generation)
     }
 
@@ -821,7 +828,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
 
     override fun securityReport(): SecurityReport {
         locked()
-        return SecurityReport(0, 2, 1, 0, 1, 0, recoveryLeft, 10,
+        return SecurityReport(0, 2, 1, 0, 1, 0, CodeCount(recoveryLeft, 10),
             listOf(Finding("v:1", "Mail", "reused", 2), Finding("v:1", "Mail", "weak", 30)),
             devices, 1, 0, listOf(Place("YubiKey A", listOf(PlacedLogin("v:1", "Mail", listOf("passkey"), true)))))
     }
@@ -869,7 +876,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
 
     val shareDrafts = mutableListOf<ShareDraft>()
     var shareError: ErrorCode? = null
-    private var links = listOf(ShareLinkInfo("l1", "active", "2026-11-20T10:00:00Z", "2026-11-27T10:00:00Z", 1, 0, "", LinkMail(1, 0)))
+    private var links = listOf(ShareLinkInfo("l1", "active", "2026-11-20T10:00:00Z", "2026-11-27T10:00:00Z", 1, 0, "", true, 1, 0))
 
     override fun createShareLink(itemId: String, draft: ShareDraft): CreatedLink {
         locked()
@@ -1221,7 +1228,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         locked()
         orgError?.let { throw BackendException(it) }
         val o = orgs.firstOrNull { it.id == id && it.role != "waiting" } ?: throw BackendException(ErrorCode.NOT_FOUND)
-        return (if (id == org.id) org else OrgView(id, o.name, o.role, org.members.take(1))).also { viewed = it }
+        return (if (id == org.id) org else OrgView(o, org.members.take(1))).also { viewed = it }
     }
 
     /** The org as it was loaded last; a role or a group is changed on it only, and once. */
@@ -1248,7 +1255,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
 
     override fun inviteMember(orgId: String): String {
         change("invite $orgId")
-        org = org.copy(invited = org.invited + 1)
+        org = org.copy(invitations = org.invitations + Invitation("open"))
         return INVITATION
     }
 
@@ -1268,7 +1275,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     override fun admitMember(orgId: String, accountId: String, name: String, number: String) {
         change("admit $orgId $accountId $name $number")
         if (applicant.pin != "verified" && number != NUMBER) throw BackendException(ErrorCode.INVALID)
-        org = org.copy(applicants = emptyList(), members = org.members + OrgMember(accountId, name, "member", "verified", 1))
+        org = org.copy(invitations = emptyList(), members = org.members + OrgMember(accountId, name, "member", "verified", 1))
     }
 
     override fun setMemberRole(orgId: String, accountId: String, role: String): Approval {
@@ -1298,7 +1305,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
 
     override fun releaseOrg(orgId: String) {
         change("release $orgId")
-        org = org.copy(stuck = emptyList())
+        org = org.copy(waiting = emptyList())
     }
 
     // Emergency access (spec/12) and the backup (spec/05 EX-3).
@@ -1412,8 +1419,9 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
             PastAuthority("Emulator", "device", 1, "2026-11-23T10:00:00Z", "Wiederherstellungscode", "", true),
         ))
 
-        val answer = Submission("r1", 1, "WLAN der Werkstatt", "Persönlich", true, "2026-11-23T10:00:00Z", false, false,
-            listOf(SubmissionField("Name", false, "Werkstatt-Gast"), SubmissionField("Passwort", true, "")))
+        val answer = Submission(1, "2026-11-23T10:00:00Z", null, false,
+            listOf(SubmissionField("Name", false, "Werkstatt-Gast"), SubmissionField("Passwort", true)),
+            "r1", "WLAN der Werkstatt", "Persönlich", true)
         val request = RequestLinkInfo("r1", "active", "WLAN der Werkstatt", "Persönlich", "2026-11-30T10:00:00Z", 2, 1)
 
         const val BACKUP_CODE = "7Q2M-XW3C-9KTR-4HVD"
@@ -1426,16 +1434,17 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
 
         /** An org of the account to add to [orgs]: somebody waits, two changes need signatures, mara may edit the group. */
         val familyOrg = Org("o1", "Familie", "owner")
-        val policyProposal = Proposal("p1", "open", "set-policy", approvers = listOf("kim"), needed = 2,
-            expiresAt = "2026-11-30T10:00:00Z",
-            settings = listOf(PolicyChange("export", "true", "false"), PolicyChange("new_rule", "", "7")))
-        val keyProposal = Proposal("p2", "open", "add-member", member = "ida", accountId = "ffee0011", key = "5f5f", keyState = "differs",
-            role = "member", approvers = listOf("kim"), needed = 2, forged = 1, expiresAt = "2026-11-30T10:00:00Z")
-        val family = OrgView("o1", "Familie", "owner",
+        val policyProposal = Proposal("p1", "open", ProposalChange("set-policy", settings = listOf(PolicyChange("export", "true", "false"),
+            PolicyChange("min_version", "3", "3", false), PolicyChange("new_rule", "", "7"))),
+            approvers = listOf("kim"), needed = 2, expiresAt = "2026-11-30T10:00:00Z")
+        val keyProposal = Proposal("p2", "open",
+            ProposalChange("add-member", member = "ida", accountId = "ffee0011", key = "5f5f", keyState = "differs", role = "member"),
+            approvers = listOf("kim"), needed = 2, forged = 1, expiresAt = "2026-11-30T10:00:00Z")
+        val family = OrgView(familyOrg,
             members = listOf(OrgMember("me", "alice", "owner", "me", 2), OrgMember("c1", "mara", "member", "tofu", 1),
                 OrgMember("c3", "kim", "admin", "verified", 3)),
             groups = listOf(OrgGroup("g1", "Eltern", listOf("me", "c3"), listOf("c1"))),
-            applicants = listOf(OrgMember("a1b2c3d4e5", "a1b2c3d4")), proposals = listOf(policyProposal, keyProposal))
+            invitations = listOf(Invitation("waiting", "a1b2c3d4", "a1b2c3d4e5")), proposals = listOf(policyProposal, keyProposal))
 
         /** A vault of an account the user does not know. */
         val strangersVault = WaitingVault("aaaaaaaa01", "account", "b81e6f0201", "", "12345 67890", "read", "")
@@ -1443,8 +1452,8 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         val agentInfo = AgentInfo(
             id = "v:agent", name = "claude-ci", fingerprint = "B4NK-7Q2M-XW3C-9TJD-5ZPF-6HRA-8EGV", vault = "Privat",
             state = "active", expiresAt = "", secrets = listOf(
-                AgentSecretInfo("forgejo", "Forgejo token", listOf("api.forgejo.example.org"), false, 43_200, "v:tok"),
-                AgentSecretInfo("db", "Datenbank", listOf("db.example.org"), true, 300, "v:db"),
+                AgentSecretInfo("forgejo", "Forgejo token", "api.forgejo.example.org", false, 43_200, "v:tok"),
+                AgentSecretInfo("db", "Datenbank", "db.example.org", true, 300, "v:db"),
             ),
             vaultId = "v", revision = "r1",
         )

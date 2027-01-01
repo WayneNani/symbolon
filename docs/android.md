@@ -15,7 +15,7 @@ Sicherheitsschlüssel angemeldet, oder das erste Gerät eines neuen Kontos.
 |---|---|
 | `core/autofill` | Strenges Paket: Abgleich von Eintrags-URLs mit dem Ziel einer Autofill-Anfrage (spec/04 AF-1…AF-7) |
 | `internal/vaultapp` | Die Logik von Desktop- und Mobil-App (Gerätedatensatz, Kopplung, Entsperren, Sync, schmale Aufrufe); dazu `Autofill` (zweistufige Autofill-Schnittstelle) und `Config.Storage` |
-| `mobile/` | gomobile-Schnittstelle (AP 3.1): dünne Schicht über `internal/vaultapp` mit übersetzbaren Typen, Golden-Test `mobile/testdata/api.golden` |
+| `mobile/` | gomobile-Schnittstelle (AP 3.1): dünne Schicht über `internal/vaultapp`, Ergebnisse als JSON, Golden-Tests in `mobile/testdata` |
 | `android/gobind` | Eigenes Go-Modul, das `golang.org/x/mobile` festnagelt; hier läuft `gomobile bind` (so bleibt x/mobile aus dem `go.mod` des Hauptmoduls) |
 | `android/app` | Die App: `core/` (Kotlin-Sicht auf den Kern, `GoBackend`), `platform/` (Keystore, BiometricPrompt, Zwischenablage, Browser), `autofill/`, `credentials/`, `push/` (Benachrichtigungen, spec/17), `ui/` (Compose, ViewModel) |
 | `tools/android` | `Containerfile` der Build-Umgebung und `build.sh` mit den Schritten |
@@ -31,13 +31,13 @@ urls, listener, securityKeys)`), das die schmalen Methoden der Desktop-Bindings 
 | Einrichten | `setup()`, `startPairing(server, handle, deviceName)` → Code (130 Bit), `awaitPairing()`, `cancelPairing()`; neues Konto `startAccount(…)` → Wiederherstellungsblatt, `confirmAccount(code)`; `startRecovery(…)`, `finishRecovery(code)`; mit Sicherheitsschlüssel `startKeySignIn(…)`, `finishKeySignIn(pin)`; `cancelSetup()` |
 | Konto und Geräte | `account()`, `renameDevice(id, name)`, `previewDeviceRemoval(id)`, `removeDevice(id)`, `newRecoveryCodes()`, `confirmRecoveryCodes(code)`, `discardRecoveryCodes()`, `addSecurityKey(pin, name, anyway)`, `cancelSecurityKey()`, `deleteAccount(handle)` |
 | Bestätigen ohne anderes Gerät (spec/05 CF-5) | `accountHistory()` → alles, was das Konto je hatte, mit dem Stand, den `confirmByHistory(…)` bestätigt |
-| Anfrage-Links (spec/18) | `requestLinks()`, `createRequestLink(draft)`, `revokeRequestLink(id)`, `requestInbox()`, `revealSubmissionValue(…)` (**ein** Wert), `acceptSubmission(…)`, `discardSubmission(…)` |
+| Anfrage-Links (spec/18) | `requestLinks()`, `createRequestLink(draft, password)`, `revokeRequestLink(id)`, `requestInbox()`, `revealSubmissionValue(…)` (**ein** Wert), `acceptSubmission(…)`, `discardSubmission(…)` |
 | Sperre | `lockState()`, `unlock()`, `lock()` |
 | Fehlender Zustand, Bestätigung (spec/07 CS-23) | `startNewState()` nach dem Code `state-missing` und der Zustimmung des Nutzers; `startConfirmation()` → Code, `awaitConfirmation()`, `cancelConfirmation()` |
 | Wartende Tresore (spec/05 SH-11) | `waitingVaults(after)` seitenweise mit Besitzer, Sicherheitsnummer und Rolle, `acceptVaultOwner(vaultId, name)`; `overview().waiting`/`moreWaiting` |
 | Sync | `syncStatus()`, `syncNow()` |
 | Einträge | `overview()`, `listItems(scope, vaultId, text, filter)`, `item(id)`, `revealField(itemId, fieldId)`, `copyField(…)`, `totpCode(itemId)`, `copyTotpCode(itemId)`, `openURL(itemId, i)`, `setFavorite(…)` |
-| Schreiben | `generatePassword()`, `ItemDraft` (`addURL`, `addTag`, `addField` mit Wert, `keepField(id, …)` für einen unveränderten verdeckten Wert, `setTotpSecret`), `createItem(vaultId, draft)`, `updateItem(itemId, draft)`, `saveToPersonal(itemId, draft)` nach `write-lost`; nach `saved-unread` ist die Änderung gespeichert, der Editor schließt |
+| Schreiben | `generatePassword()`; der Entwurf ist JSON (ein Feld mit `id` und `value: null` behält seinen verdeckten Wert, `totpSecret: null` den Schlüssel): `createItem(vaultId, draft)`, `updateItem(itemId, draft)`, `saveToPersonal(itemId, draft)` nach `write-lost`; nach `saved-unread` ist die Änderung gespeichert, der Editor schließt |
 | Papierkorb, Verlauf | `moveToTrash`, `restoreItem`, `purgeItem`, `listTrash()`, `history(itemId)`, `diff(itemId, from, to)` (ohne geheime Werte), `revealDiffValue(itemId, from, to, entryId, newer)` (**ein** Wert je Aufruf), `restoreVersion(itemId, rev)` |
 | Einstellungen, Bericht | `settings()`, `setSettings(idleMinutes, clipboardSeconds)`, `securityReport()` (Zahlen, Befunde, Geräte, Recovery-Codes; ohne Leak-Prüfung) |
 | Meldungen, Transparenz | `alerts()`, `resolveAlert(id, decision)`, `transparency()` (prüft den Baum), `setWitnesses(keys, threshold)`, `confirmGeneration(n)`, `overview().alerts`/`alarm` |
@@ -47,16 +47,19 @@ urls, listener, securityKeys)`), das die schmalen Methoden der Desktop-Bindings 
 | Autofill | `autofillCandidates(webOrigin, appId)` → nur Id, Titel, Benutzername; `autofillLogin(itemId, webOrigin, appId)` → Benutzername und Passwort des **einen** gewählten Eintrags, nach erneuter Prüfung des Ziels; `autofillSave(vaultId, webOrigin, appId, title, user, password)` (die URL des Logins bildet der Kern aus dem geprüften Ziel), `autofillUpdate(itemId, webOrigin, appId, password)` (nur für einen Login, der zum Ziel passt) |
 | Benachrichtigungen | `pushConfig()`, `registerPush(endpoint, p256dh, auth)`, `unregisterPush()`, `pushReceived()` (ohne Argument: der normale Sync, zählt nicht als Aktivität für die Sperre) |
 | Anhänge (OI-89) | `item().attachments`, `addAttachment(itemId, fd, name)`, `saveAttachment(itemId, attachmentId, fd)`, `removeAttachment(…)`: Go übernimmt den Dateideskriptor des Dokuments, das der Nutzer im System-Dialog gewählt oder angelegt hat, und schließt ihn; der Inhalt geht nie durch Kotlin |
-| Teilen per Link (OI-89) | `newShareLinkDraft(stunden, aufrufe, urls, notizen)` mit `addField`, `setPassword`, `allowPrivateKey`; `createShareLink(itemId, draft)` (der Link geht in Go in die Zwischenablage), `shareLinks()`, `revokeShareLink(id)` |
+| Teilen per Link (OI-89) | `createShareLink(itemId, draft, password)` (das Passwort steht nicht im JSON; der Link geht in Go in die Zwischenablage), `shareLinks()`, `revokeShareLink(id)` |
 | Gerät hinzufügen (OI-89) | `pairingQR(code)` (Paketfunktion), `receivePairing(code)`, `receivePairingQR(payload)` → Name, Schlüsselspeicher, Autoritäts-Id; `approvePairing(authorityId)`, `declinePairing()` (spec/05 PR-9, PR-10) |
 | IdP-Anmeldung (OI-250) | `idPOrgs()`, `startIdPLogin(orgId, redirectUri)` → URL des IdP, `finishIdPLogin(callback)`, `cancelIdPLogin()` (spec/24 IP-8b) |
-| KI-Agenten (OI-243) | `agentHints()` und die Paketfunktion `openAgentHint(table, slot)` für die Meldung der gesperrten App (spec/23 AG-30); `agentRequests()` → die offenen Anfragen, die dieses Gerät geprüft hat (spec/23 AG-9), mit den Feldern des Desktop-Dialogs (Id, Hash, Bestätigungscode, Agent mit Fingerabdruck, Secret, Feld, Ziel, Modus, Fenster, Regeln, Broker, SSH-Schlüssel, TOTP, Begründung, Zeitpunkt; zählt nicht als Aktivität), dazu `refused()` mit denen, die der Eintrag des Agenten nicht erlaubt (AG-31, nur zum Anzeigen); `agentChoices(vaultID)`, `setAgentSecret`, `removeAgentSecret` und `setAgentExpiry` ändern die Rechte eines Agenten, nur auf dem gezeigten Stand (`changed` sonst); `decideAgent(id, hash, approve)` entscheidet nur die Anfrage mit genau diesem Hash (`changed`: eine andere Anfrage unter der Id, nichts entschieden). Wert, Zusage für den Broker oder TOTP-Code erzeugt der Kern; die App sieht keinen |
+| KI-Agenten (OI-243) | `agentHints()` und die Paketfunktion `openAgentHint(table, slot)` für die Meldung der gesperrten App (spec/23 AG-30); `agentRequests()` → die offenen Anfragen, die dieses Gerät geprüft hat (spec/23 AG-9), mit den Feldern des Desktop-Dialogs (Id, Hash, Bestätigungscode, Agent mit Fingerabdruck, Secret, Feld, Ziel, Modus, Fenster, Regeln, Broker, SSH-Schlüssel, TOTP, Begründung, Zeitpunkt; zählt nicht als Aktivität), dazu in `refused` die, die der Eintrag des Agenten nicht erlaubt (AG-31, nur zum Anzeigen); `agentChoices(vaultID)`, `setAgentSecret`, `removeAgentSecret` und `setAgentExpiry` ändern die Rechte eines Agenten, nur auf dem gezeigten Stand (`changed` sonst); `decideAgent(id, hash, approve)` entscheidet nur die Anfrage mit genau diesem Hash (`changed`: eine andere Anfrage unter der Id, nichts entschieden). Wert, Zusage für den Broker oder TOTP-Code erzeugt der Kern; die App sieht keinen |
 
 Regeln: Fehler verlassen Go nur als fester Code (`locked`, `not-found`, `unlock-failed`, `update`, …; die Meldung der
-Java-Exception ist der Code). Listen sind Typen mit `len()`/`get(i)`, weil gobind keine Slices außer `[]byte`
-übersetzt. Keine Methode gibt mehr als einen geheimen Wert heraus (Ausnahme: das Wiederherstellungsblatt, das der Nutzer
-aufschreibt); Listen und Details enthalten keine verborgenen
-Werte, TOTP-Seeds und Passkey-Schlüssel nie. Die App implementiert fünf Schnittstellen für Go: `KeyStore`
+Java-Exception ist der Code). Strukturen und Listen kommen als ein JSON-Text, genau die Werte, die auch die Desktop-Oberfläche
+bekommt (`internal/vaultapp`); `GoBackend` liest sie mit kotlinx.serialization in die Klassen von `core/Backend.kt`. Entwürfe
+gehen als JSON hinein; ein unbekanntes Feld ist `invalid`. Die Liste der Methoden bleibt fest, einen Aufruf über den Namen gibt es
+nicht. Geheime Werte stehen in keinem Ergebnis-JSON: Sie sind eigene Rückgaben (`revealField`, `autofillLogin`, `totpCode`,
+Wiederherstellungsblatt, Code der Sicherung). Nur der Entwurf eines Eintrags trägt die Werte, die der Nutzer speichert. Keine
+Methode gibt mehr als einen geheimen Wert heraus (Ausnahme: das Wiederherstellungsblatt, das der Nutzer aufschreibt); Listen und
+Details enthalten keine verborgenen Werte, TOTP-Seeds und Passkey-Schlüssel nie. Die App implementiert fünf Schnittstellen für Go: `KeyStore`
 (Plattform-Secret), `Clipboard`, `URLOpener`, `LockListener`, `SecurityKeys` (HID-Berichte eines Sicherheitsschlüssels am
 USB-Anschluss; CTAP2 und PIN macht derselbe Go-Code wie auf dem Desktop, spec/05 §2.1).
 
@@ -74,8 +77,10 @@ offene Rotation nicht abschließen kann (unbestätigt, gegabelt oder offline).
 
 Golden-Test: `mobile/api_test.go` liest die exportierten Deklarationen aus dem Quelltext, vergleicht sie mit
 `mobile/testdata/api.golden` und prüft, dass jede Signatur und jedes Feld nur Typen nutzt, die gobind übersetzt
-(sonst ließe gobind sie stillschweigend weg). Änderung der Oberfläche: `go test -run API -update ./mobile` und die
-Datei im selben Commit prüfen.
+(sonst ließe gobind sie stillschweigend weg). `mobile/json_test.go` schreibt zu jeder Methode ein Beispiel-JSON, einmal mit
+allen Feldern und einmal leer, nach `mobile/testdata/samples.json`. Der Kotlin-Test `SamplesTest` liest jedes und prüft, dass es
+jede Eigenschaft der Kotlin-Klassen enthält: Ein umbenanntes Feld fällt auf beiden Seiten auf. Änderung der Oberfläche:
+`go test -run 'API|Samples' -update ./mobile` und die Dateien im selben Commit prüfen.
 
 ### Speicherbudget
 
@@ -168,18 +173,19 @@ gilt (spec/02 §13):
 
 ### Abhängigkeiten
 
-Nur aus Googles Maven-Repository und Maven Central, jede mit SHA-256 in `gradle/verification-metadata.xml` (409
+Nur aus Googles Maven-Repository und Maven Central, jede mit SHA-256 in `gradle/verification-metadata.xml` (418
 Komponenten mit Plugins, Lint und R8), Versionen mindestens zwei Wochen alt, Locking aller Konfigurationen
 (`app/gradle.lockfile`, `settings-gradle.lockfile`).
 
 | Abhängigkeit | Grund |
 |---|---|
-| Android Gradle Plugin 9.5.1, Kotlin (Compose-Compiler-Plugin) 2.4.21 | Build; Kotlin ist in AGP 9 eingebaut |
+| Android Gradle Plugin 9.5.1, Kotlin (Compiler-Plugins für Compose und Serialisierung) 2.4.21 | Build; Kotlin ist in AGP 9 eingebaut |
 | `androidx.activity:activity-compose` 1.13.0 | `ComponentActivity`, `setContent`, ViewModel-Anbindung |
 | Compose BOM 2026.09.00: `ui`, `foundation`, `material3` | Bildschirme; Material 3 für zugängliche Standard-Bedienelemente |
 | `androidx.credentials:credentials` 1.3.0 | Credential-Manager-Anbieter (`CredentialProviderService`, `PasswordCredentialEntry`, `PendingIntentHandler`); die Framework-Klassen allein bräuchten selbst gebaute Slices und Bundle-Schlüssel. Bewusst 1.3.0: ab 1.5 zieht die Bibliothek `androidx.biometric` und damit AppCompat, Fragment, DrawerLayout und eine zusätzliche Berechtigung `USE_FINGERPRINT` herein |
 | `androidx.autofill:autofill` 1.3.0 | Inline-Vorschläge (spec/04 AF-9): `InlineSuggestionUi` baut den Slice im Format, das der Renderer des Systems liest (er nutzt dieselbe Bibliothek); `UiVersions` prüft die Vorgaben der Tastatur. Hängt nur an `androidx.core`; Compose zog die Bibliothek schon in 1.0.0 herein. Selbst gebaute Slices wären ein nachgebautes, ungeprüftes Format |
 | `com.google.zxing:core` 3.5.3 | QR-Code der Kopplung (spec/05 PR-9): Zeichnen auf dem neuen Gerät, Lesen aus Kamerabildern auf dem vorhandenen. Reines Java ohne Abhängigkeiten, ohne Netz und ohne Android-Teile; die Kamera steuert die App selbst über Camera2 des Systems (CameraX brächte Lifecycle-, Concurrent- und Guava-Artefakte). Der Scanner des Systems ist keine Alternative: AOSP hat keinen, der Scanner der Google-Dienste braucht Play Services, und eine fremde Scanner-App sähe den Kopplungscode |
+| `org.jetbrains.kotlinx:kotlinx-serialization-json` 1.13.0 | Liest und schreibt das JSON der Kern-Schnittstelle. Das Compiler-Plugin erzeugt den Code dafür beim Bauen, ohne Reflexion. Hängt nur an der Kotlin-Standardbibliothek. Es ersetzt das Kopieren jedes Felds von Hand in Go und Kotlin; `org.json` des Systems bräuchte dieses Kopieren weiter |
 | Test: `junit` 4.13.2, `kotlinx-coroutines-test` | JVM-Unit-Tests der ViewModels und des Autofill-Abgleichs |
 | Instrumentation-Test: Compose `ui-test-junit4` und `ui-test-junit4-accessibility` (aus dem BOM, bringt das Accessibility Test Framework 4.1.1 mit), `androidx.test:runner` 1.7.0, `androidx.test.ext:junit` 1.3.0, `espresso-core` 3.7.0 (Compose bringt 3.5.0 mit, das auf Android 17 an `InputManager.getInstance` scheitert); `ui-test-manifest` nur im Debug-APK | Compose-Tests auf dem Emulator mit den Barrierefreiheitsprüfungen (Gate G3). Nur im Test-APK; das ATF zieht dort AppCompat 1.1, Material 1.2 und Guava herein, die App bleibt ohne |
 

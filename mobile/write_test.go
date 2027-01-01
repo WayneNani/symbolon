@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/items"
@@ -10,21 +11,24 @@ import (
 // personalVault returns the id of the phone's personal vault.
 func (p *phone) personalVault() string {
 	p.w.t.Helper()
-	o, err := p.app.Overview()
+	o, err := read[vaultapp.Overview](p.app.Overview())
 	must(p.w.t, err)
-	return o.Vaults.Get(0).ID
+	return o.Vaults[0].ID
 }
 
 // field returns the first field of kind in it.
-func field(t *testing.T, it *Item, kind string) *Field {
+func field(t *testing.T, it vaultapp.ItemDetail, kind string) vaultapp.FieldView {
 	t.Helper()
-	for i := range it.Fields.Len() {
-		if f := it.Fields.Get(i); f.Kind == kind {
-			return f
-		}
+	i := slices.IndexFunc(it.Fields, func(f vaultapp.FieldView) bool { return f.Kind == kind })
+	if i < 0 {
+		t.Fatalf("no %s field", kind)
 	}
-	t.Fatalf("no %s field", kind)
-	return nil
+	return it.Fields[i]
+}
+
+// typed is a field of a draft with its value.
+func typed(kind, label, value string) vaultapp.DraftField {
+	return vaultapp.DraftField{Kind: kind, Label: &label, Value: &value}
 }
 
 // TestWriteTrashHistory: create, edit with a kept concealed value, history and diff with one secret value at a time,
@@ -40,56 +44,48 @@ func TestWriteTrashHistory(t *testing.T) {
 	if len(pw) != 20 {
 		t.Fatalf("password of %d characters", len(pw))
 	}
-	d := NewItemDraft("login", " Mail ", "first")
-	d.AddURL("https://mail.example.org")
-	d.AddURL(" ")
-	d.AddTag("work")
-	d.AddSignIn("security-key", "YubiKey A")
-	d.AddSignIn("phone", "")
-	d.AddField("username", "", "alice")
-	d.AddField("password", "", "old-secret")
-	d.AddField("text", "Empty", "")
-	d.SetTotpSecret("JBSWY3DPEHPK3PXP")
-	id, err := p.app.CreateItem(vault, d)
+	totp, none := "JBSWY3DPEHPK3PXP", ""
+	ways := []vaultapp.SignInWay{{Kind: "security-key", Where: "YubiKey A"}, {Kind: "phone"}}
+	id, err := p.app.CreateItem(vault, write(vaultapp.ItemDraft{Type: "login", Title: " Mail ", Notes: "first",
+		URLs: []string{"https://mail.example.org", " "}, Tags: []string{"work"}, SignIn: ways, TotpSecret: &totp,
+		Fields: []vaultapp.DraftField{typed("username", "", "alice"), typed("password", "", "old-secret"), typed("text", "Empty", "")}}))
 	must(t, err)
-	it, err := p.app.Item(id)
+	it, err := read[vaultapp.ItemDetail](p.app.Item(id))
 	must(t, err)
-	if it.Title != "Mail" || it.URLs.Len() != 1 || it.Tags.Get(0) != "work" || it.SignIn.Len() != 2 ||
-		*it.SignIn.Get(0) != (SignIn{Kind: "security-key", Where: "YubiKey A"}) || it.Fields.Len() != 2 || !it.HasTotp {
+	if it.Title != "Mail" || len(it.URLs) != 1 || it.Tags[0] != "work" || !slices.Equal(it.SignIn, ways) ||
+		len(it.Fields) != 2 || it.TOTP == nil {
 		t.Fatalf("created %+v", it)
 	}
 
 	// The tag and the place lead to the item.
-	o, err := p.app.Overview()
+	o, err := read[vaultapp.Overview](p.app.Overview())
 	must(t, err)
-	l, err := p.app.ListItems("tag", "work", "", "")
+	l, err := read[[]vaultapp.ItemSummary](p.app.ListItems("tag", "work", "", ""))
 	must(t, err)
-	if o.Tags.Len() != 1 || *o.Tags.Get(0) != (Tag{Name: "work", Count: 1}) || l.Len() != 1 || l.Get(0).ID != id {
+	if len(o.Tags) != 1 || o.Tags[0] != (vaultapp.TagCount{Name: "work", Count: 1}) || len(l) != 1 || l[0].ID != id {
 		t.Fatalf("tags %+v, items %+v", o.Tags, l)
 	}
-	if o.Places.Len() != 1 || o.Places.Get(0) != "YubiKey A" {
+	if len(o.Places) != 1 || o.Places[0] != "YubiKey A" {
 		t.Fatalf("places %+v", o.Places)
 	}
-	ps, err := p.app.SignInPlaces()
+	ps, err := read[[]vaultapp.SignInPlace](p.app.SignInPlaces())
 	must(t, err)
-	if ps.Len() != 1 || ps.Get(0).Name != "YubiKey A" || ps.Get(0).Len() != 1 {
+	if len(ps) != 1 || ps[0].Name != "YubiKey A" || len(ps[0].Items) != 1 {
 		t.Fatalf("places %+v", ps)
 	}
-	if g := ps.Get(0).Get(0); g.ItemID != id || g.Title != "Mail" || g.Kinds.Get(0) != "security-key" || g.Only {
+	if g := ps[0].Items[0]; g.ItemID != id || g.Title != "Mail" || g.Kinds[0] != "security-key" || g.Only {
 		t.Fatalf("login of the place %+v", g)
 	}
 
 	// Edit: the password is kept without the app ever seeing it, the user name changes, the TOTP goes.
 	pf := field(t, it, "password")
-	e := NewItemDraft("login", "Mail", "second")
-	e.AddURL("https://mail.example.org")
-	e.AddField("username", "", "bob")
-	e.KeepField(pf.ID, pf.Kind, pf.Label)
-	e.SetTotpSecret("")
-	must(t, p.app.UpdateItem(id, e))
-	it, err = p.app.Item(id)
+	kept := vaultapp.DraftField{ID: &pf.ID, Kind: pf.Kind, Label: pf.Label}
+	e := vaultapp.ItemDraft{Type: "login", Title: "Mail", Notes: "second", URLs: it.URLs, TotpSecret: &none,
+		Fields: []vaultapp.DraftField{typed("username", "", "bob"), kept}}
+	must(t, p.app.UpdateItem(id, write(e)))
+	it, err = read[vaultapp.ItemDetail](p.app.Item(id))
 	must(t, err)
-	if field(t, it, "username").Value != "bob" || it.HasTotp || it.Notes != "second" {
+	if deref(field(t, it, "username").Value) != "bob" || it.TOTP != nil || deref(it.Notes) != "second" {
 		t.Fatalf("edited %+v", it)
 	}
 	v, err := p.app.RevealField(id, field(t, it, "password").ID)
@@ -98,52 +94,38 @@ func TestWriteTrashHistory(t *testing.T) {
 		t.Fatal("the kept password changed")
 	}
 	// A field id of the older revision is refused.
-	stale := NewItemDraft("login", "Mail", "")
-	stale.KeepField(pf.ID, pf.Kind, pf.Label)
-	wantCode(t, p.app.UpdateItem(id, stale), vaultapp.CodeInvalid)
+	wantCode(t, p.app.UpdateItem(id, write(e)), vaultapp.CodeInvalid)
 
 	// A new password: the diff names the change but carries no value; one value at a time on request.
-	n := NewItemDraft("login", "Mail", "second")
-	n.AddURL("https://mail.example.org")
-	n.AddField("username", "", "bob")
-	n.AddField("password", "", "new-secret")
-	must(t, p.app.UpdateItem(id, n))
-	h, err := p.app.History(id)
+	e.Fields[1] = typed("password", "", "new-secret")
+	must(t, p.app.UpdateItem(id, write(e)))
+	h, err := read[vaultapp.ItemHistory](p.app.History(id))
 	must(t, err)
-	if h.Versions.Len() != 3 || h.Withheld || !h.Versions.Get(0).Current || h.Versions.Get(2).Change != "created" ||
-		h.Versions.Get(0).ChangedPaths.Len() == 0 || h.Versions.Get(0).By != handle {
-		t.Fatalf("history %+v", h.Versions.v)
+	if len(h.Versions) != 3 || h.Withheld || !h.Versions[0].Current || h.Versions[2].Change != "created" ||
+		len(h.Versions[0].ChangedPaths) == 0 || h.Versions[0].By != handle {
+		t.Fatalf("history %+v", h)
 	}
-	cur, first := h.Versions.Get(0).Rev, h.Versions.Get(2).Rev
-	diff, err := p.app.Diff(id, h.Versions.Get(1).Rev, cur)
+	cur, before, first := int64(h.Versions[0].Rev), int64(h.Versions[1].Rev), int64(h.Versions[2].Rev)
+	diff, err := read[[]vaultapp.DiffEntry](p.app.Diff(id, before, cur))
 	must(t, err)
-	var secret *DiffEntry
-	for i := range diff.Len() {
-		if e := diff.Get(i); e.Secret {
-			secret = e
-		}
+	i := slices.IndexFunc(diff, func(e vaultapp.DiffEntry) bool { return e.Secret })
+	if i < 0 || diff[i].Old != nil || diff[i].New != nil || diff[i].Path != "field" || deref(diff[i].FieldKind) != "password" ||
+		diff[i].Kind != "changed" {
+		t.Fatalf("diff %+v", diff)
 	}
-	if secret == nil || secret.Old != "" || secret.New != "" || secret.Path != "field" || secret.FieldKind != "password" ||
-		secret.Kind != "changed" {
-		t.Fatalf("diff %+v", diff.v)
-	}
-	old, err := p.app.RevealDiffValue(id, h.Versions.Get(1).Rev, cur, secret.ID, false)
+	secret := diff[i]
+	old, err := p.app.RevealDiffValue(id, before, cur, secret.ID, false)
 	must(t, err)
-	nv, err := p.app.RevealDiffValue(id, h.Versions.Get(1).Rev, cur, secret.ID, true)
+	nv, err := p.app.RevealDiffValue(id, before, cur, secret.ID, true)
 	must(t, err)
 	if old != "old-secret" || nv != "new-secret" {
 		t.Fatal("revealed values")
 	}
-	full, err := p.app.Diff(id, first, cur)
+	full, err := read[[]vaultapp.DiffEntry](p.app.Diff(id, first, cur))
 	must(t, err)
-	var user *DiffEntry
-	for i := range full.Len() {
-		if e := full.Get(i); e.Path == "field" && e.FieldKind == "username" {
-			user = e
-		}
-	}
-	if user == nil || user.Old != "alice" || user.New != "bob" || user.Secret {
-		t.Fatalf("user name diff %+v", full.v)
+	i = slices.IndexFunc(full, func(e vaultapp.DiffEntry) bool { return e.Path == "field" && deref(e.FieldKind) == "username" })
+	if i < 0 || deref(full[i].Old) != "alice" || deref(full[i].New) != "bob" || full[i].Secret {
+		t.Fatalf("user name diff %+v", full)
 	}
 	_, err = p.app.Diff(id, -1, cur)
 	wantCode(t, err, vaultapp.CodeInvalid)
@@ -159,20 +141,20 @@ func TestWriteTrashHistory(t *testing.T) {
 	// Restore the first version: the TOTP and the old user name come back.
 	wantCode(t, p.app.RestoreVersion(id, -1), vaultapp.CodeInvalid)
 	must(t, p.app.RestoreVersion(id, first))
-	it, err = p.app.Item(id)
+	it, err = read[vaultapp.ItemDetail](p.app.Item(id))
 	must(t, err)
-	if field(t, it, "username").Value != "alice" || !it.HasTotp {
+	if deref(field(t, it, "username").Value) != "alice" || it.TOTP == nil {
 		t.Fatalf("restored %+v", it)
 	}
 
 	// Trash, restore, trash, purge.
 	must(t, p.app.MoveToTrash(id))
-	tr, err := p.app.ListTrash()
+	tr, err := read[[]vaultapp.TrashedItem](p.app.ListTrash())
 	must(t, err)
-	if tr.Len() != 1 || tr.Get(0).ID != id || tr.Get(0).Title != "Mail" || tr.Get(0).Type != "login" ||
-		!tr.Get(0).Writable || tr.Get(0).TrashedAt == "" || tr.Get(0).PurgeAt <= tr.Get(0).TrashedAt ||
-		tr.Get(0).VaultID != vault {
-		t.Fatalf("trash %+v", tr.v)
+	if len(tr) != 1 || tr[0].ID != id || tr[0].Title != "Mail" || deref(tr[0].Type) != "login" ||
+		!tr[0].Writable || tr[0].TrashedAt == "" || tr[0].PurgeAt <= tr[0].TrashedAt ||
+		tr[0].VaultID != vault {
+		t.Fatalf("trash %+v", tr)
 	}
 	_, err = p.app.History(id)
 	wantCode(t, err, vaultapp.CodeNotFound)
@@ -180,19 +162,19 @@ func TestWriteTrashHistory(t *testing.T) {
 	wantCode(t, p.app.PurgeItem(id), vaultapp.CodeNotFound)
 	must(t, p.app.MoveToTrash(id))
 	must(t, p.app.PurgeItem(id))
-	tr, err = p.app.ListTrash()
+	tr, err = read[[]vaultapp.TrashedItem](p.app.ListTrash())
 	must(t, err)
-	if tr.Len() != 0 {
+	if len(tr) != 0 {
 		t.Fatal("purged item still in the trash")
 	}
 
 	// Errors: no draft, an unknown vault, a type the app does not write.
-	_, err = p.app.CreateItem(vault, nil)
+	_, err = p.app.CreateItem(vault, "")
 	wantCode(t, err, vaultapp.CodeInvalid)
-	wantCode(t, p.app.UpdateItem(id, nil), vaultapp.CodeInvalid)
-	_, err = p.app.CreateItem("nope", NewItemDraft("note", "x", ""))
+	wantCode(t, p.app.UpdateItem(id, "{}{}"), vaultapp.CodeInvalid)
+	_, err = p.app.CreateItem("nope", `{"type":"note","title":"x"}`)
 	wantCode(t, err, vaultapp.CodeNotFound)
-	_, err = p.app.CreateItem(vault, NewItemDraft("tombstone", "x", ""))
+	_, err = p.app.CreateItem(vault, `{"type":"tombstone","title":"x"}`)
 	wantCode(t, err, vaultapp.CodeInvalid)
 
 	p.app.Lock()
@@ -207,35 +189,35 @@ func TestSettingsAndReport(t *testing.T) {
 		login("B", "https://b.example.org", "alice", "password"))
 	p := w.phone()
 	p.pair()
-	s, err := p.app.Settings()
+	s, err := read[vaultapp.Settings](p.app.Settings())
 	must(t, err)
 	if s.IdleLockMinutes != 5 || s.ClipboardSeconds != 30 {
 		t.Fatalf("defaults %+v", s)
 	}
 	wantCode(t, p.app.SetSettings(0, 30), vaultapp.CodeInvalid)
 	must(t, p.app.SetSettings(10, 60))
-	s, err = p.app.Settings()
+	s, err = read[vaultapp.Settings](p.app.Settings())
 	must(t, err)
 	if s.IdleLockMinutes != 10 || s.ClipboardSeconds != 60 {
 		t.Fatalf("stored %+v", s)
 	}
-	list, err := p.app.ListItems("all", "", "", "")
+	list, err := read[[]vaultapp.ItemSummary](p.app.ListItems("all", "", "", ""))
 	must(t, err)
-	secs, err := p.app.CopyField(list.Get(0).ID, list.Get(0).CopyFieldID)
+	secs, err := p.app.CopyField(list[0].ID, *list[0].CopyFieldID)
 	must(t, err)
 	if secs != 60 {
 		t.Fatalf("clipboard cleared after %d s", secs)
 	}
 
-	r, err := p.app.SecurityReport()
+	r, err := read[vaultapp.SecurityReport](p.app.SecurityReport())
 	must(t, err)
-	if r.Reused != 2 || r.Weak != 2 || r.BreachStatus != "off" || r.RecoveryTotal == 0 || r.RecoveryRemaining == 0 ||
-		r.Findings.Len() == 0 || r.Findings.Get(0).Title == "" || r.Devices.Len() != 2 {
+	if r.Reused != 2 || r.Weak != 2 || r.BreachCheck.Status != "off" || r.RecoveryCodes.Total == 0 || r.RecoveryCodes.Remaining == 0 ||
+		len(r.Findings) == 0 || r.Findings[0].Title == "" || len(r.Devices) != 2 {
 		t.Fatalf("report %+v", r)
 	}
 	current := 0
-	for i := range r.Devices.Len() {
-		if r.Devices.Get(i).Current {
+	for i := range len(r.Devices) {
+		if r.Devices[i].Current {
 			current++
 		}
 	}
@@ -267,10 +249,10 @@ func TestAutofillSave(t *testing.T) {
 
 	id, err := p.app.AutofillSave(vault, "https://new.example.org", "", "new.example.org", "carol", "s3cret")
 	must(t, err)
-	c, err := p.app.AutofillCandidates("https://new.example.org", "")
+	c, err := read[[]vaultapp.AutofillCandidate](p.app.AutofillCandidates("https://new.example.org", ""))
 	must(t, err)
-	if c.Len() != 1 || c.Get(0).ItemID != id || c.Get(0).Username != "carol" {
-		t.Fatalf("candidates %+v", c.v)
+	if len(c) != 1 || c[0].ItemID != id || c[0].Username != "carol" {
+		t.Fatalf("candidates %+v", c)
 	}
 	l, err := p.app.AutofillLogin(id, "https://new.example.org", "")
 	must(t, err)
@@ -288,24 +270,24 @@ func TestAutofillSave(t *testing.T) {
 	wantCode(t, err, vaultapp.CodeInvalid)
 
 	// Update: the first password changes, the PIN and the second password stay.
-	shop, err := p.app.AutofillCandidates("https://shop.example.org", "")
+	shop, err := read[[]vaultapp.AutofillCandidate](p.app.AutofillCandidates("https://shop.example.org", ""))
 	must(t, err)
-	sid := shop.Get(0).ItemID
-	it, err := p.app.Item(sid)
+	sid := shop[0].ItemID
+	it, err := read[vaultapp.ItemDetail](p.app.Item(sid))
 	must(t, err)
-	if it.SignIn.Len() != 1 {
+	if len(it.SignIn) != 1 {
 		t.Fatalf("ways before %+v", it.SignIn)
 	}
 	must(t, p.app.AutofillUpdate(sid, "https://shop.example.org", "", "three"))
-	it, err = p.app.Item(sid)
+	it, err = read[vaultapp.ItemDetail](p.app.Item(sid))
 	must(t, err)
-	if it.SignIn.Len() != 1 || it.SignIn.Get(0).Kind != "push" {
+	if len(it.SignIn) != 1 || it.SignIn[0].Kind != "push" {
 		t.Fatalf("ways after %+v", it.SignIn)
 	}
 	vals := []string{}
-	for i := range it.Fields.Len() {
-		f := it.Fields.Get(i)
-		v := f.Value
+	for i := range len(it.Fields) {
+		f := it.Fields[i]
+		v := deref(f.Value)
 		if f.Concealed {
 			v, err = p.app.RevealField(sid, f.ID)
 			must(t, err)
@@ -316,10 +298,10 @@ func TestAutofillSave(t *testing.T) {
 		t.Fatalf("fields after the update %v", vals)
 	}
 	// A login without a password field gets one.
-	other, err := p.app.AutofillCandidates("", "org.example.app")
+	other, err := read[[]vaultapp.AutofillCandidate](p.app.AutofillCandidates("", "org.example.app"))
 	must(t, err)
-	must(t, p.app.AutofillUpdate(other.Get(0).ItemID, "", "org.example.app", "fresh"))
-	l, err = p.app.AutofillLogin(other.Get(0).ItemID, "", "org.example.app")
+	must(t, p.app.AutofillUpdate(other[0].ItemID, "", "org.example.app", "fresh"))
+	l, err = p.app.AutofillLogin(other[0].ItemID, "", "org.example.app")
 	must(t, err)
 	if l.Password != "fresh" || l.Username != "bob" {
 		t.Fatal("added password")
@@ -330,15 +312,4 @@ func TestAutofillSave(t *testing.T) {
 	wantCode(t, p.app.AutofillUpdate(sid, "https://shop.example.org", "org.example.app", "x"), vaultapp.CodeInvalid)
 	p.app.Lock()
 	wantCode(t, p.app.AutofillUpdate(sid, "https://shop.example.org", "", "x"), vaultapp.CodeLocked)
-}
-
-func TestNewListsOutOfRange(t *testing.T) {
-	if (&TrashList{}).Get(0) != nil || (&VersionList{}).Get(0) != nil || (&DiffList{}).Get(0) != nil ||
-		(&FindingList{}).Get(0) != nil || (&DeviceList{}).Get(0) != nil || (&WitnessList{}).Get(0) != nil ||
-		(&ChangeList{}).Get(0) != nil {
-		t.Fatal("an element out of range")
-	}
-	if _, err := draftOf(nil); err != vaultapp.CodeInvalid {
-		t.Fatal(err)
-	}
 }

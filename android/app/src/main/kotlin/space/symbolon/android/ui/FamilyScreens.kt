@@ -141,10 +141,10 @@ private fun MemberRow(m: OrgMember, manage: Boolean, busy: Boolean, vm: AppViewM
 /** A proposal with all it changes; only one that is shown in full can be approved (spec/03 QU-4). */
 @Composable
 private fun ProposalRow(p: Proposal, manage: Boolean, busy: Boolean, vm: AppViewModel) {
-    val change = FamilyTexts.change(p)
+    val change = FamilyTexts.change(p.change)
     HolderRow(change) {
-        FamilyTexts.details(p).forEach { Text(it) }
-        FamilyTexts.warning(p)?.let { Problem(it) }
+        FamilyTexts.details(p.change).forEach { Text(it) }
+        FamilyTexts.warning(p.change)?.let { Problem(it) }
         Small("${FamilyTexts.status(p.status)} · ${FamilyTexts.approvals(p)}")
         if (p.forged > 0) Problem(FamilyTexts.forged(p.forged))
         if (p.approvedByMe) Small("Du hast zugestimmt.")

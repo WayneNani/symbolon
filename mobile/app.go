@@ -88,7 +88,7 @@ func (x *App) LockState() string { return x.a.LockState() }
 
 // Unlock reads the platform secret (the KeyStore asks the user), signs in, checks the account log against the
 // persisted high-water mark and syncs (07 KS-2). When the server is unreachable or serves a fork, it opens read-only
-// on the device's own validated copy (07 CS-18, SyncStatus.LocalCopy); the next sync tries the server again.
+// on the device's own validated copy (07 CS-18, localCopy of SyncStatus); the next sync tries the server again.
 func (x *App) Unlock() error { return x.b.Unlock() }
 
 // Lock drops every key and decrypted value and clears a copied value (07 KS-5).
@@ -110,53 +110,24 @@ func (x *App) AwaitPairing() error { return x.b.AwaitPairing() }
 func (x *App) CancelPairing() error { return x.b.CancelPairing() }
 
 // SyncStatus reports the last sync.
-func (x *App) SyncStatus() (*SyncStatus, error) {
-	s, err := x.b.GetSyncStatus()
-	if err != nil {
-		return nil, err
-	}
-	return syncStatus(s), nil
-}
+func (x *App) SyncStatus() (string, error) { return asJSON(x.b.GetSyncStatus()) }
 
 // SyncNow syncs and reports the outcome.
-func (x *App) SyncNow() (*SyncStatus, error) {
-	s, err := x.b.SyncNow()
-	if err != nil {
-		return nil, err
-	}
-	return syncStatus(s), nil
-}
+func (x *App) SyncNow() (string, error) { return asJSON(x.b.SyncNow()) }
 
 // Overview counts the items and lists the vaults.
-func (x *App) Overview() (*Overview, error) {
-	o, err := x.b.GetOverview()
-	if err != nil {
-		return nil, err
-	}
-	return overview(o), nil
-}
+func (x *App) Overview() (string, error) { return asJSON(x.b.GetOverview()) }
 
 // ListItems lists the live items of a scope ("all", "favorites", "recent", "vault" or "tag"; of is the vault's id or the tag)
-// whose title,
-// user name, URLs or tags contain text (case-insensitive), filtered by type ("" or "all" for every type,
+// whose title, user name, URLs or tags contain text (case-insensitive), filtered by type ("" or "all" for every type,
 // "passkey" for items with a passkey).
-func (x *App) ListItems(scope, of, text, filter string) (*ItemList, error) {
-	l, err := x.b.ListItems(vaultapp.ListQuery{Scope: vaultapp.ListScope{Kind: scope, VaultID: of, Tag: of},
-		Text: text, Filter: filter})
-	if err != nil {
-		return nil, err
-	}
-	return itemList(l), nil
+func (x *App) ListItems(scope, of, text, filter string) (string, error) {
+	return asJSON(x.b.ListItems(vaultapp.ListQuery{Scope: vaultapp.ListScope{Kind: scope, VaultID: of, Tag: of},
+		Text: text, Filter: filter}))
 }
 
 // Item returns one live item without concealed values.
-func (x *App) Item(itemID string) (*Item, error) {
-	d, err := x.b.GetItem(itemID)
-	if err != nil {
-		return nil, err
-	}
-	return item(d), nil
-}
+func (x *App) Item(itemID string) (string, error) { return asJSON(x.b.GetItem(itemID)) }
 
 // RevealField returns the value of one field, on an explicit user action.
 func (x *App) RevealField(itemID, fieldID string) (string, error) {
@@ -196,20 +167,12 @@ func (x *App) SetFavorite(itemID string, favorite bool) error {
 // AutofillCandidates returns the logins that match the target of an autofill request (spec 04 §1.2): exactly one
 // of webOrigin (scheme://host[:port], only for a browser the app trusts, AF-2) and appID (the requesting app's
 // package name) is set. The result has ids, titles and user names only (AF-6).
-func (x *App) AutofillCandidates(webOrigin, appID string) (*CandidateList, error) {
+func (x *App) AutofillCandidates(webOrigin, appID string) (string, error) {
 	t, err := targetOf(webOrigin, appID)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	cs, err := x.af.Candidates(t)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Candidate, 0, len(cs))
-	for _, c := range cs {
-		out = append(out, Candidate(c))
-	}
-	return &CandidateList{v: out}, nil
+	return asJSON(x.af.Candidates(t))
 }
 
 // AutofillLogin returns user name and password of the login the user picked, after checking that it matches the

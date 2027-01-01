@@ -53,7 +53,7 @@ data class AgentForm(
 
     /** What would be saved: the value for the agent itself only for a short time. */
     val now: AgentSecretInfo = (draft.plain || onlyPlain).let { plain ->
-        draft.copy(hosts = (draft.hosts + words(host).map(::hostOf)).distinct().sorted(), plain = plain,
+        draft.withHosts((draft.hosts + words(host).map(::hostOf)).distinct().sorted()).copy(plain = plain,
             windowSeconds = if (plain) minOf(draft.windowSeconds, LONGEST_PLAIN) else draft.windowSeconds,
             allow = if (draft.totp) emptyList() else rulesOf(rules))
     }
@@ -64,8 +64,8 @@ data class AgentForm(
     val windows: List<Int>
         get() = (WINDOWS.filter { !now.plain || it <= LONGEST_PLAIN } + now.windowSeconds).distinct().sorted()
 
-    fun addHost() = copy(draft = draft.copy(hosts = now.hosts), host = "")
-    fun removeHost(h: String) = copy(draft = draft.copy(hosts = draft.hosts - h))
+    fun addHost() = copy(draft = draft.withHosts(now.hosts), host = "")
+    fun removeHost(h: String) = copy(draft = draft.withHosts(draft.hosts - h))
     fun withWindow(seconds: Int) = copy(draft = draft.copy(windowSeconds = seconds))
     fun withHandle(handle: String) = copy(draft = draft.copy(handle = handle))
 
@@ -81,7 +81,7 @@ data class AgentForm(
         /** A new access to an item with the safest settings that work for it. */
         fun of(c: AgentChoice, taken: List<AgentSecretInfo>): AgentForm {
             val field = c.fields.firstOrNull { !it.short } ?: c.fields.firstOrNull()
-            val new = AgentSecretInfo(freeHandle(c.title, taken.map { it.handle }), c.title, emptyList(), plain = false,
+            val new = AgentSecretInfo(freeHandle(c.title, taken.map { it.handle }), c.title, "", plain = false,
                 windowSeconds = 3_600, itemId = c.itemId)
             return AgentForm(null, new, c).withField(field?.name)
         }

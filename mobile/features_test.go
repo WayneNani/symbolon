@@ -32,9 +32,9 @@ func TestAttachments(t *testing.T) {
 	w.laptop.put(login("Mail", "https://mail.example.org", "alice", "pw"))
 	p := w.phone()
 	p.pair()
-	l, err := p.app.ListItems("all", "", "", "")
+	l, err := read[[]vaultapp.ItemSummary](p.app.ListItems("all", "", "", ""))
 	must(t, err)
-	id := l.Get(0).ID
+	id := l[0].ID
 	dir := t.TempDir()
 	data := bytes.Repeat([]byte("x"), 3000)
 	src := filepath.Join(dir, "a.txt")
@@ -42,18 +42,18 @@ func TestAttachments(t *testing.T) {
 	f, err := os.Open(src)
 	must(t, err)
 	defer func() { _ = f.Close() }()
-	a, err := p.app.AddAttachment(id, fd(t, f), "Dokument.txt")
+	a, err := read[vaultapp.AttachmentView](p.app.AddAttachment(id, fd(t, f), "Dokument.txt"))
 	must(t, err)
-	if a.Name != "Dokument.txt" || a.Size != int64(len(data)) || a.MediaType != "text/plain; charset=utf-8" {
+	if a.Name != "Dokument.txt" || a.Size != uint64(len(data)) || a.MediaType != "text/plain; charset=utf-8" {
 		t.Fatalf("%+v", a)
 	}
 	_, err = p.app.AddAttachment(id, -1, "x")
 	wantCode(t, err, vaultapp.CodeInvalid)
 	_, err = p.app.AddAttachment(logs.NewID().String(), fd(t, f), "x")
 	wantCode(t, err, vaultapp.CodeNotFound)
-	it, err := p.app.Item(id)
+	it, err := read[vaultapp.ItemDetail](p.app.Item(id))
 	must(t, err)
-	if it.Attachments.Len() != 1 || it.Attachments.Get(0).ID != a.ID || it.Attachments.Get(1) != nil {
+	if len(it.Attachments) != 1 || it.Attachments[0].ID != a.ID {
 		t.Fatal("attachments of the item")
 	}
 	out, err := os.Create(filepath.Join(dir, "out"))
@@ -68,9 +68,9 @@ func TestAttachments(t *testing.T) {
 	wantCode(t, p.app.SaveAttachment(id, a.ID, -1), vaultapp.CodeInvalid)
 	wantCode(t, p.app.SaveAttachment(id, "zz", fd(t, out)), vaultapp.CodeNotFound)
 	must(t, p.app.RemoveAttachment(id, a.ID))
-	it, err = p.app.Item(id)
+	it, err = read[vaultapp.ItemDetail](p.app.Item(id))
 	must(t, err)
-	if it.Attachments.Len() != 0 {
+	if len(it.Attachments) != 0 {
 		t.Fatal("attachment not removed")
 	}
 }
@@ -81,42 +81,38 @@ func TestShareLinks(t *testing.T) {
 	w.laptop.put(login("Mail", "https://mail.example.org", "alice", "pw"))
 	p := w.phone()
 	p.pair()
-	l, err := p.app.ListItems("all", "", "", "")
+	l, err := read[[]vaultapp.ItemSummary](p.app.ListItems("all", "", "", ""))
 	must(t, err)
-	id := l.Get(0).ID
-	it, err := p.app.Item(id)
+	id := l[0].ID
+	it, err := read[vaultapp.ItemDetail](p.app.Item(id))
 	must(t, err)
-	_, err = p.app.CreateShareLink(id, nil)
+	_, err = p.app.CreateShareLink(id, `{"fieldIds":[],"extra":1}`, "")
 	wantCode(t, err, vaultapp.CodeInvalid)
-	d := NewShareLinkDraft(24, 1, true, false)
-	d.AddField(field(t, it, "password").ID)
-	d.SetTitle("")
-	d.SetPassword("")
-	c, err := p.app.CreateShareLink(id, d)
+	d := vaultapp.ShareLinkDraft{FieldIDs: []string{field(t, it, "password").ID}, ExpiresHours: 24, MaxViews: 1, URLs: true}
+	c, err := read[vaultapp.CreatedLink](p.app.CreateShareLink(id, write(d), ""))
 	must(t, err)
 	if c.ID == "" || c.ClearsAfterSeconds == 0 || !bytes.HasPrefix([]byte(p.clip.get()), []byte(origin+"/share/")) {
 		t.Fatalf("%+v %q", c, p.clip.get())
 	}
-	d.SetEmail("")
-	d.SetTitle("Für Bob")
-	d.AllowPrivateKey()
-	_, err = p.app.CreateShareLink(id, d)
+	d.AllowPrivateKey = true
+	_, err = p.app.CreateShareLink(id, write(d), "tür")
 	must(t, err)
-	_, err = p.app.CreateShareLink(id, NewShareLinkDraft(0, 1, true, false))
+	_, err = p.app.CreateShareLink(id, `{"maxViews":1,"urls":true}`, "")
 	wantCode(t, err, vaultapp.CodeInvalid)
-	links, err := p.app.ShareLinks()
+	links, err := read[[]vaultapp.ShareLinkView](p.app.ShareLinks())
 	must(t, err)
-	if links.Len() != 2 || links.Get(2) != nil || links.Get(0).Email {
-		t.Fatalf("%d links", links.Len())
+	if len(links) != 2 || links[0].Email {
+		t.Fatalf("%d links", len(links))
 	}
-	d.SetEmail("jo@example.net")
-	_, err = p.app.CreateShareLink(id, d)
+	address := "jo@example.net"
+	d.Email = &address
+	_, err = p.app.CreateShareLink(id, write(d), "")
 	must(t, err)
-	links, err = p.app.ShareLinks()
+	links, err = read[[]vaultapp.ShareLinkView](p.app.ShareLinks())
 	must(t, err)
-	if n := slices.IndexFunc(links.v, func(l ShareLink) bool { return l.Email }); n < 0 || links.v[n].CodesSent != 0 ||
-		links.v[n].CodeFailures != 0 {
-		t.Fatalf("%+v", links.v)
+	if n := slices.IndexFunc(links, func(l vaultapp.ShareLinkView) bool { return l.Email }); n < 0 || links[n].CodesSent != 0 ||
+		links[n].CodeFailures != 0 {
+		t.Fatalf("%+v", links)
 	}
 	must(t, p.app.RevokeShareLink(c.ID))
 	wantCode(t, p.app.RevokeShareLink("zz"), vaultapp.CodeNotFound)
@@ -143,7 +139,7 @@ func TestApprovePairing(t *testing.T) {
 	must(t, err)
 	qr, err := PairingQR(code)
 	must(t, err)
-	r, err := p.app.ReceivePairingQR(qr)
+	r, err := read[vaultapp.PairingRequestView](p.app.ReceivePairingQR(qr))
 	must(t, err)
 	if r.Name != "Tablet" {
 		t.Fatalf("%+v", r)
@@ -161,7 +157,7 @@ func TestApprovePairing(t *testing.T) {
 	must(t, q.app.CancelPairing())
 	code, err = q.app.StartPairing(origin, handle, "Tablet")
 	must(t, err)
-	r, err = p.app.ReceivePairing(code)
+	r, err = read[vaultapp.PairingRequestView](p.app.ReceivePairing(code))
 	must(t, err)
 	must(t, p.app.ApprovePairing(r.AuthorityID))
 	must(t, q.app.AwaitPairing())
@@ -197,16 +193,16 @@ func TestIdPLogin(t *testing.T) {
 	_, err = p.app.SyncNow()
 	must(t, err)
 	runbook := func() int {
-		l, err := p.app.ListItems("all", "", "runbook", "")
+		l, err := read[[]vaultapp.ItemSummary](p.app.ListItems("all", "", "runbook", ""))
 		must(t, err)
-		return l.Len()
+		return len(l)
 	}
 	if runbook() != 0 {
 		t.Fatal("org vault open without a login")
 	}
-	orgs, err := p.app.IdPOrgs()
+	orgs, err := read[[]vaultapp.IdPOrgView](p.app.IdPOrgs())
 	must(t, err)
-	if orgs.Len() != 0 || orgs.Get(0) != nil { // the org has no directory record on this account
+	if len(orgs) != 0 { // the org has no directory record on this account
 		t.Fatal("orgs")
 	}
 	_, err = p.app.StartIdPLogin(ref.Org.String(), "http://127.0.0.1/callback")
@@ -217,7 +213,7 @@ func TestIdPLogin(t *testing.T) {
 	must(t, err)
 	back, err := idp.Authorize(ctx, auth)
 	must(t, err)
-	res, err := p.app.FinishIdPLogin(back)
+	res, err := read[vaultapp.IdPLoginResult](p.app.FinishIdPLogin(back))
 	must(t, err)
 	if res.ValidUntil == "" || res.SubjectChanged {
 		t.Fatalf("%+v", res)

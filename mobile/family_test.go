@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/sync"
@@ -29,23 +30,24 @@ func TestFamily(t *testing.T) {
 	if _, err := p.app.CopyInvitation("anything else"); !errors.Is(err, vaultapp.CodeInvalid) {
 		t.Fatalf("copied something else: %v", err)
 	}
-	view := func() *OrgView {
+	view := func() vaultapp.OrgAdminView {
 		t.Helper()
-		v, err := p.app.OrgDetails(org)
+		v, err := read[vaultapp.OrgAdminView](p.app.OrgDetails(org))
 		must(t, err)
 		return v
 	}
-	if v := view(); v.Invited != 1 || v.Applicants.Len() != 0 || v.Name != "Familie" || v.ID != org || v.Role != "owner" || v.Threshold != 1 || v.Admins != 1 {
+	if v := view(); len(v.Invitations) != 1 || v.Invitations[0].State != "open" ||
+		v.Org != (vaultapp.OrgSummary{ID: org, Name: "Familie", MyRole: "owner"}) || v.Policy.Threshold != 1 || v.Policy.Admins != 1 {
 		t.Fatalf("org %+v", v)
 	}
 	inv, err := sync.ParseInvitation(token)
 	must(t, err)
 	must(t, o.eng.JoinOrg(w.ctx, inv))
 	v := view()
-	if v.Applicants.Len() != 1 || v.Applicants.Get(0).ID != bob.String() || v.Applicants.Get(0).Name == "" || v.Invited != 0 {
-		t.Fatalf("applicants %+v", v.Applicants)
+	if i := v.Invitations; len(i) != 1 || i[0].State != "waiting" || deref(i[0].AccountID) != bob.String() || deref(i[0].Account) == "" {
+		t.Fatalf("applicants %+v", i)
 	}
-	c, err := p.app.MeetApplicant(org, bob.String())
+	c, err := read[vaultapp.ContactView](p.app.MeetApplicant(org, bob.String()))
 	must(t, err)
 	if err := p.app.AdmitMember(org, bob.String(), "Bob", "1 2"); !errors.Is(err, vaultapp.CodeInvalid) {
 		t.Fatalf("another number: %v", err)
@@ -54,21 +56,17 @@ func TestFamily(t *testing.T) {
 	view()
 	must(t, p.app.SetOrgGroup(org, "", "Eltern", bob.String()+" "+bob.String(), bob.String()))
 	view()
-	r, err := p.app.SetMemberRole(org, bob.String(), "admin")
-	if err != nil || *r != (Approval{Done: true, Approvals: 1, Needed: 1}) {
+	r, err := read[vaultapp.ApprovalResult](p.app.SetMemberRole(org, bob.String(), "admin"))
+	if err != nil || r != (vaultapp.ApprovalResult{Appended: true, Approvals: 1, Threshold: 1}) {
 		t.Fatalf("role %+v %v", r, err)
 	}
 	v = view()
-	var member *OrgMember
-	for i := range v.Members.Len() {
-		if m := v.Members.Get(i); m.Pin != "me" {
-			member = m
-		}
-	}
-	if v.Members.Len() != 2 || *member != (OrgMember{ID: bob.String(), Name: "Bob", Role: "admin", Pin: sync.PinVerified, Devices: 1}) {
+	i := slices.IndexFunc(v.Members, func(m vaultapp.OrgMemberView) bool { return m.AccountID == bob.String() })
+	if len(v.Members) != 2 || i < 0 || v.Members[i].Name != "Bob" || v.Members[i].Role != "admin" ||
+		v.Members[i].Pin != sync.PinVerified || v.Members[i].SoftwareDevices != 1 {
 		t.Fatalf("members %+v", v.Members)
 	}
-	if g := v.Groups.Get(0); v.Groups.Len() != 1 || g.Name != "Eltern" || g.Members.Len() != 1 || g.Managers.Get(0) != bob.String() {
+	if g := v.Groups[0]; len(v.Groups) != 1 || g.Name != "Eltern" || len(g.Members) != 1 || g.Managers[0] != bob.String() {
 		t.Fatalf("groups %+v", v.Groups)
 	}
 
@@ -81,11 +79,12 @@ func TestFamily(t *testing.T) {
 	_, err = o.eng.SetThreshold(w.ctx, o.d, id, 1)
 	must(t, err)
 	v = view()
-	if q := v.Proposals.Get(0); v.Proposals.Len() != 1 || q.Kind != "set-threshold" || q.OldThreshold != 2 || q.Threshold != 1 || q.Needed != 2 ||
-		q.Approvers.Get(0) != "Bob" || q.Status != "open" || q.ExpiresAt == "" || q.ApprovedByMe {
+	if q := v.Proposals[0]; len(v.Proposals) != 1 || q.Change.Kind != "set-threshold" || *q.Change.OldThreshold != 2 ||
+		*q.Change.Threshold != 1 || q.Threshold != 2 ||
+		q.Approvers[0] != "Bob" || q.Status != "open" || q.ExpiresAt == nil || q.ApprovedByMe {
 		t.Fatalf("proposals %+v", v.Proposals)
 	}
-	if r, err := p.app.ApproveProposal(org, v.Proposals.Get(0).ID); err != nil || !r.Done {
+	if r, err := read[vaultapp.ApprovalResult](p.app.ApproveProposal(org, v.Proposals[0].ID)); err != nil || !r.Appended {
 		t.Fatalf("approval %+v %v", r, err)
 	}
 	if _, err := p.app.RemoveMember(org, "zz"); !errors.Is(err, vaultapp.CodeNotFound) {
@@ -97,10 +96,10 @@ func TestFamily(t *testing.T) {
 	if err := p.app.ReleaseOrg(org); err == nil {
 		t.Fatal("released a log that is not stuck")
 	}
-	if r, err := p.app.RemoveMember(org, bob.String()); err != nil || !r.Done {
+	if r, err := read[vaultapp.ApprovalResult](p.app.RemoveMember(org, bob.String())); err != nil || !r.Appended {
 		t.Fatalf("removal %+v %v", r, err)
 	}
-	if v := view(); v.Members.Len() != 1 || v.Applicants.Len() != 0 {
+	if v := view(); len(v.Members) != 1 || len(v.Invitations) != 0 {
 		t.Fatalf("after the removal: %+v", v)
 	}
 }
@@ -118,14 +117,14 @@ func TestJoinFamily(t *testing.T) {
 	if _, err := p.app.JoinOrg("symbolon", "Verein"); !errors.Is(err, vaultapp.CodeInvalid) {
 		t.Fatalf("no invitation: %v", err)
 	}
-	j, err := p.app.JoinOrg(inv.String(), "Verein")
+	j, err := read[vaultapp.OrgJoined](p.app.JoinOrg(inv.String(), "Verein"))
 	must(t, err)
-	if j.OrgID != ref.Org.String() || j.Name != "Verein" || j.Owner.ID != o.d.Log().Account().String() || j.Owner.SafetyNumber == "" {
+	if j.OrgID != ref.Org.String() || j.Name != "Verein" || j.Owner.AccountID != o.d.Log().Account().String() || j.Owner.SafetyNumber == "" {
 		t.Fatalf("joined %+v", j)
 	}
-	l, err := p.app.Orgs()
+	l, err := read[[]vaultapp.OrgSummary](p.app.Orgs())
 	must(t, err)
-	if l.Len() != 1 || *l.Get(0) != (Org{ID: j.OrgID, Name: "Verein", Role: "waiting"}) || l.Get(1) != nil {
+	if len(l) != 1 || l[0] != (vaultapp.OrgSummary{ID: j.OrgID, Name: "Verein", MyRole: "waiting"}) {
 		t.Fatalf("orgs %+v", l)
 	}
 	p.app.Lock()
@@ -138,29 +137,5 @@ func TestJoinFamily(t *testing.T) {
 		if err := call(); !errors.Is(err, vaultapp.CodeLocked) {
 			t.Errorf("%s: %v", name, err)
 		}
-	}
-}
-
-// TestProposal: every kind of change arrives with what the phone shows before it signs (03 QU-4).
-func TestProposal(t *testing.T) {
-	s := func(v string) *string { return &v }
-	n := func(v uint64) *uint64 { return &v }
-	q := proposal(vaultapp.ProposalView{ID: "p", Status: "open", Threshold: 2, Forged: 1, ApprovedByMe: true, Change: &vaultapp.ProposalChange{
-		Kind: "add-member", Member: s("Tom"), AccountID: s("a"), Key: s("5f"), KeyState: s("differs"), OldRole: s("member"), Role: s("admin")}})
-	if q.Kind != "add-member" || q.Member != "Tom" || q.AccountID != "a" || q.Key != "5f" || q.KeyState != "differs" || q.OldRole != "member" ||
-		q.Role != "admin" || q.Needed != 2 || q.Forged != 1 || !q.ApprovedByMe || q.Settings.Len() != 0 {
-		t.Fatalf("add-member %+v", q)
-	}
-	q = proposal(vaultapp.ProposalView{Change: &vaultapp.ProposalChange{Kind: "set-policy", Settings: []vaultapp.PolicySettingView{
-		{Key: "export", Old: s("true"), New: s("true")}, {Key: "idp.issuer", New: s("https://i"), Changed: true}}}})
-	if q.Settings.Len() != 1 || *q.Settings.Get(0) != (PolicyChange{Key: "idp.issuer", New: "https://i"}) || q.Settings.Get(1) != nil {
-		t.Fatalf("set-policy %+v", q.Settings)
-	}
-	q = proposal(vaultapp.ProposalView{Change: &vaultapp.ProposalChange{Kind: "resolve-fork", Seq: n(12), Hash: s("c0"), Type: s("x")}})
-	if q.Seq != 12 || q.Hash != "c0" || q.Type != "x" {
-		t.Fatalf("resolve-fork %+v", q)
-	}
-	if q := proposal(vaultapp.ProposalView{Status: "invalid"}); q.Kind != "" || q.Settings.Len() != 0 {
-		t.Fatalf("unreadable %+v", q)
 	}
 }

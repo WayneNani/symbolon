@@ -1,6 +1,9 @@
 package space.symbolon.android.core
 
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /**
  * The app's view of the core (AP 3.1): the calls of the gomobile surface `space.symbolon.mobile.App` with Kotlin
@@ -479,6 +482,9 @@ interface VaultBackend {
     fun openAgentHint(table: ByteArray, slot: ByteArray): AgentHint?
 }
 
+// What the calls return and take. A @Serializable class is a JSON document of the core: its names are those of internal/vaultapp,
+// unless @SerialName gives another one, and what the core leaves out (null) is the default. SamplesTest compares both sides.
+
 /**
  * What a notification says about an agent request (spec/23 AG-30): from a hint, [secret] is the handle and all but
  * [agent] is the agent's own statement; from a request the unlocked app checked, only [purpose] is.
@@ -486,6 +492,7 @@ interface VaultBackend {
 data class AgentHint(val agent: String, val secret: String, val destination: String, val purpose: String)
 
 /** An agent of the account: [state] is "active", "expired" or "revoked" (the server refuses it), [expiresAt] "" without an end. */
+@Serializable
 data class AgentInfo(
     val id: String,
     val name: String,
@@ -493,44 +500,62 @@ data class AgentInfo(
     val vault: String,
     val state: String,
     val expiresAt: String,
-    val secrets: List<AgentSecretInfo>,
+    val secrets: List<AgentSecretInfo> = emptyList(),
     val vaultId: String,
     val revision: String,
 )
 
 /**
  * A secret an agent may ask for: [secret] is "" for an item that is gone; [plain]: the agent may get the value itself. It
- * is [field] ("" for the value) of [itemId], or its one-time code ([totp]); a secret of a [broker] has no item.
+ * is [field] ("" for the value) of [itemId], or its one-time code ([totp]); a secret of a [broker] has no item. [destination]
+ * are its [hosts] with ", " between them.
  */
+@Serializable
 data class AgentSecretInfo(
     val handle: String,
     val secret: String,
-    val hosts: List<String>,
+    val destination: String,
     val plain: Boolean,
     val windowSeconds: Int,
     val itemId: String = "",
     val field: String = "",
     val totp: Boolean = false,
-    val broker: Boolean = false,
+    val brokerId: String = "",
     val allow: List<AgentRule> = emptyList(),
-)
+) {
+    val hosts: List<String> get() = destination.split(", ").filter { it.isNotEmpty() }
+    val broker: Boolean get() = brokerId.isNotEmpty()
+
+    fun withHosts(hosts: List<String>): AgentSecretInfo = copy(destination = hosts.joinToString(", "))
+}
 
 /** An item an agent may be allowed to ask for. [foreign]: somebody else changed it last, so no agent gets it (AG-9). */
-data class AgentChoice(val itemId: String, val title: String, val fields: List<AgentField>, val totp: Boolean, val foreign: Boolean)
+@Serializable
+data class AgentChoice(
+    val itemId: String,
+    val title: String,
+    val fields: List<AgentField> = emptyList(),
+    val totp: Boolean,
+    val foreign: Boolean,
+)
 
 /** A field of an [AgentChoice], "" for the value of the item. [short]: only the agent itself can get it (PX-12). */
+@Serializable
 data class AgentField(val name: String, val short: Boolean)
 
 /** An allow rule of an agent's secret (spec/23 AG-16): methods and a path pattern. */
-data class AgentRule(val methods: List<String>, val path: String)
+@Serializable
+data class AgentRule(val methods: List<String> = emptyList(), val path: String)
 
 /** The open agent requests: [open] may be decided, [refused] only shown (spec/23 AG-31). */
-data class AgentRequests(val open: List<AgentRequest>, val refused: List<AgentRefusal> = emptyList())
+@Serializable
+data class AgentRequests(val open: List<AgentRequest> = emptyList(), val refused: List<AgentRefusal> = emptyList())
 
 /**
  * An open request the agent's record does not allow. [secret] is "" for a [handle] the record does not have. [reason] is what
  * it lacks: "secret", "host" or "plain". What the agent asked for and its [purpose] are its own statement.
  */
+@Serializable
 data class AgentRefusal(
     val agentId: String,
     val agent: String,
@@ -546,6 +571,7 @@ data class AgentRefusal(
  * agent record and the request's signature; [purpose] is the agent's own claim. [hash] keys the screen: a request
  * swapped under the same [id] has another hash and another [confirm] code (AG-27).
  */
+@Serializable
 data class AgentRequest(
     val id: String,
     val hash: String,
@@ -560,7 +586,7 @@ data class AgentRequest(
     /** "proxy" (symbolon-proxy injects the value) or "plain" (the agent process gets it). */
     val mode: String,
     val windowSeconds: Int,
-    val allow: List<AgentRule>,
+    val allow: List<AgentRule> = emptyList(),
     /** The broker's machine id (hex) of a broker secret, "" otherwise. */
     val broker: String,
     /** The SHA256 fingerprint of the key a broker certifies (AG-20), "" otherwise. */
@@ -571,31 +597,33 @@ data class AgentRequest(
     val requestedAt: String,
 )
 
+@Serializable
 data class AttachmentInfo(val id: String, val name: String, val mediaType: String, val size: Long)
 
 /**
  * What a share link carries (like the desktop dialog): fields by id, the URLs, the notes, lifetime and views. With [email]
  * the recipient confirms that address with a mailed code (spec/18 §10); [ErrorCode.MAIL_ADDRESS] refuses it,
- * [ErrorCode.NO_MAIL] the server.
+ * [ErrorCode.NO_MAIL] the server; null asks for none. The [password] is no part of the document.
  */
+@Serializable
 class ShareDraft(
     val fieldIds: List<String>,
     val urls: Boolean,
     val notes: Boolean,
     val expiresHours: Int,
     val maxViews: Int,
-    val password: String,
-    val allowPrivateKey: Boolean,
-    val email: String = "",
+    @Transient val password: String = "",
+    val allowPrivateKey: Boolean = false,
+    val email: String? = null,
 ) {
     override fun toString(): String = "ShareDraft(${fieldIds.size} fields, redacted)"
 }
 
+@Serializable
 data class CreatedLink(val id: String, val expiresAt: String, val clearsAfterSeconds: Int)
 
-/** The codes a link with an address sent, and how many were typed wrong. The address is stored nowhere readable. */
-data class LinkMail(val codesSent: Int, val codeFailures: Int)
-
+/** A share link. With an address ([email], stored nowhere readable) it sent [codesSent] codes; [codeFailures] were typed wrong. */
+@Serializable
 data class ShareLinkInfo(
     val id: String,
     val state: String,
@@ -603,63 +631,93 @@ data class ShareLinkInfo(
     val expiresAt: String,
     val maxViews: Int,
     val views: Int,
-    val lastViewAt: String,
-    /** null: a link without an address. */
-    val mail: LinkMail? = null,
+    val lastViewAt: String = "",
+    val email: Boolean = false,
+    val codesSent: Int = 0,
+    val codeFailures: Int = 0,
 )
 
-/** A new request: what for ([purpose], which the sender sees), the fields by name (true: concealed) and the limits; [email] as in [ShareDraft]. */
+/**
+ * A new request: what for ([purpose], which the sender sees), the [fields] and the limits; [email] and [password] as in
+ * [ShareDraft].
+ */
+@Serializable
 class RequestDraft(
     val vaultId: String,
     val purpose: String,
-    val fields: List<Pair<String, Boolean>>,
+    val fields: List<RequestField>,
     val expiresHours: Int,
     val maxSubmissions: Int,
-    val password: String,
-    val email: String = "",
+    @Transient val password: String = "",
+    val email: String? = null,
 ) {
     override fun toString(): String = "RequestDraft(${fields.size} fields, redacted)"
 }
 
-/** A request of the account; [purpose] and [vaultName] are "" when this device cannot read them. */
+@Serializable
+data class RequestField(val name: String, val concealed: Boolean)
+
+/** A request of the account; [purpose] and [vaultName] are "" when this device cannot read them; [email] as in [ShareLinkInfo]. */
+@Serializable
 data class RequestLinkInfo(
     val id: String,
     val state: String,
-    val purpose: String,
-    val vaultName: String,
+    val purpose: String = "",
+    val vaultName: String = "",
     val expiresAt: String,
     val maxSubmissions: Int,
     val submissions: Int,
-    /** null: a link without an address. */
-    val mail: LinkMail? = null,
+    val email: Boolean = false,
+    val codesSent: Int = 0,
+    val codeFailures: Int = 0,
 )
 
-/**
- * An answer that waits; nobody confirmed who sent it (spec/18 RL-3). [writable]: this device may take it. [repeated] marks
- * a copy of an earlier answer, [damaged] one that does not open.
- */
-data class Submission(
+/** The answers to one request; [writable]: this device may take them. */
+@Serializable
+data class RequestInbox(
     val requestId: String,
-    val seq: Int,
     val purpose: String,
-    val vaultName: String,
+    val vaultName: String = "",
     val writable: Boolean,
+    val submissions: List<Submission> = emptyList(),
+) {
+    /** The answers, each with what belongs to its request. */
+    val answers: List<Submission>
+        get() = submissions.map { it.copy(requestId = requestId, purpose = purpose, vaultName = vaultName, writable = writable) }
+}
+
+/**
+ * An answer that waits; nobody confirmed who sent it (spec/18 RL-3). [duplicateOf] names the earlier answer that it
+ * repeats, [damaged] marks one that does not open. The rest comes from its [RequestInbox].
+ */
+@Serializable
+data class Submission(
+    val seq: Int,
     val receivedAt: String,
-    val repeated: Boolean,
+    val duplicateOf: Int? = null,
     val damaged: Boolean,
-    val fields: List<SubmissionField>,
+    val fields: List<SubmissionField> = emptyList(),
+    @Transient val requestId: String = "",
+    @Transient val purpose: String = "",
+    @Transient val vaultName: String = "",
+    @Transient val writable: Boolean = false,
 )
 
 /** A field of an answer; [value] is "" for a concealed one. */
-data class SubmissionField(val name: String, val concealed: Boolean, val value: String)
+@Serializable
+data class SubmissionField(val name: String, val concealed: Boolean, val value: String = "")
 
 /** A verified pairing request: the new device's name, key storage and authority id. */
+@Serializable
 data class PairingRequestInfo(val authorityId: String, val name: String, val storage: String)
 
-data class IdpOrg(val orgId: String, val name: String, val issuer: String, val validUntil: String, val valid: Boolean)
+@Serializable
+data class IdpOrg(val orgId: String, val name: String, val issuer: String, val validUntil: String = "", val valid: Boolean)
 
+@Serializable
 data class IdpLoginResult(val validUntil: String, val enforced: Boolean, val subjectChanged: Boolean)
 
+@Serializable
 data class Vault(
     val id: String,
     val name: String,
@@ -671,6 +729,7 @@ data class Vault(
  * A vault whose owner the user did not accept (spec/05 SH-11). [kind]: "account" (shared by an account), "org" (of an
  * org this device did not join, a claim of the server) or "problem" (not checked, see [problem]).
  */
+@Serializable
 data class WaitingVault(
     val id: String,
     val kind: String,
@@ -680,29 +739,45 @@ data class WaitingVault(
     val safetyNumber: String,
     val role: String,
     /** An error code, "" without one. */
-    val problem: String,
+    val problem: String = "",
 )
 
 /** A page of waiting vaults; [next] "" at the end. */
-data class WaitingPage(val vaults: List<WaitingVault>, val next: String)
+@Serializable
+data class WaitingPage(val vaults: List<WaitingVault> = emptyList(), val next: String = "")
 
 /**
  * An account this device pinned (spec/02 PN-1): [pin] is "verified", "tofu" or "seen", [verifiedAt] "" without a
  * comparison; [safetyNumber] has 12 groups of 5 digits.
  */
-data class Contact(val id: String, val name: String, val pin: String, val verifiedAt: String, val safetyNumber: String)
+@Serializable
+data class Contact(
+    @SerialName("accountId") val id: String,
+    val name: String,
+    val pin: String,
+    @SerialName("verified") val verifiedAt: String = "",
+    val safetyNumber: String,
+)
 
 /**
  * What the server shows for a contact: [status] is "current", "key-changed", "forked" or "uncomparable". [servedNumber]
- * is the safety number of another key, "" without one; [resolution] the hash of the entry that resolves a fork, "" without.
+ * is the safety number of another key, "" without one; [resolution] the hash of the entry that resolves the [fork], "" without.
  */
+@Serializable
 data class ContactCheck(
     val status: String,
-    val servedNumber: String = "",
-    val forkSeq: Long = 0,
-    val resolution: String = "",
-    val resolutionSeq: Long = 0,
-)
+    @SerialName("servedSafetyNumber") val servedNumber: String = "",
+    val fork: ContactFork? = null,
+) {
+    val resolution: String get() = fork?.resolution?.hash.orEmpty()
+}
+
+/** Where the contact's log parts, and the entry that resolves it. */
+@Serializable
+data class ContactFork(val seq: Long, val resolution: LogPosition? = null)
+
+@Serializable
+data class LogPosition(val seq: Long, val hash: String)
 
 /**
  * Names an account or a group. A bare id must not: an org's admins choose the id of a group, so it can equal that of an
@@ -719,8 +794,9 @@ sealed interface Holder {
 }
 
 /** Another account that holds a vault, or one that can be added ([role] "" then); [until] "" for a permanent grant. */
+@Serializable
 data class VaultMember(
-    val id: String,
+    @SerialName("accountId") val id: String,
     val name: String,
     val pin: String,
     val role: String = "",
@@ -730,13 +806,14 @@ data class VaultMember(
 }
 
 /** A group of an org: [people] are its accounts without the own one, [holding] the ids of those with access. */
+@Serializable
 data class VaultGroup(
     val orgId: String,
-    val id: String,
+    @SerialName("groupId") val id: String,
     val name: String,
     val org: String,
-    val people: List<VaultMember>,
-    val holding: List<String>,
+    val people: List<VaultMember> = emptyList(),
+    val holding: List<String> = emptyList(),
 ) : Holder {
     override val key get() = HolderKey.Group(orgId, id)
 }
@@ -745,16 +822,17 @@ data class VaultGroup(
  * Who holds the vault [id]. [owner] is "" for a vault of the own account; [manage]: this account may change the access;
  * while [machines] read the vault no account can be added.
  */
+@Serializable
 data class VaultAccess(
-    val id: String,
+    @Transient val id: String = "",
     val name: String,
     val owner: String,
     val manage: Boolean,
     val role: String,
     val machines: Int,
-    val members: List<VaultMember>,
-    val candidates: List<VaultMember>,
-    val groups: List<VaultGroup>,
+    val members: List<VaultMember> = emptyList(),
+    val candidates: List<VaultMember> = emptyList(),
+    val groups: List<VaultGroup> = emptyList(),
     /** An org owns the vault: its members ask for access with the id. */
     val ofOrg: Boolean = false,
 ) {
@@ -765,12 +843,14 @@ data class VaultAccess(
 }
 
 /** Changes of removed accounts that wait for a confirmation; [unknown]: whether there are any could not be checked. */
-data class RemovalPreview(val changes: List<WaitingChange>, val unknown: Boolean)
+@Serializable
+data class RemovalPreview(val changes: List<WaitingChange> = emptyList(), val unknown: Boolean)
 
 /**
  * An item that a removed account could read; for an SSH key [line] is what to remove from every authorized_keys, and
  * [keyType] "" if the key could not be read.
  */
+@Serializable
 data class ExposedItem(
     val title: String,
     val type: String,
@@ -780,61 +860,72 @@ data class ExposedItem(
 )
 
 /** A change of [account] number [seq]; [type] is the kind of a change to who holds the vault, "" for one to its items. */
+@Serializable
 data class WaitingChange(val seq: Long, val account: String, val type: String = "")
 
 /** What the release of a waiting vault accepts: [new] of the [changes] were never seen here. Not [allowed]: another admin must. */
+@Serializable
 data class VaultRelease(
-    val accounts: List<String>,
-    val entries: List<WaitingChange>,
-    val changes: List<WaitingChange>,
+    val accounts: List<String> = emptyList(),
+    val entries: List<WaitingChange> = emptyList(),
+    val changes: List<WaitingChange> = emptyList(),
     val new: Long,
     val allowed: Boolean,
 )
 
 /** A change of one version of the account with the names of who signed it. */
-data class ForkChange(val change: AccountChange, val signers: String)
+@Serializable
+data class ForkChange(val type: String, val kind: String, val subject: String, val signers: String) {
+    val change: AccountChange get() = AccountChange(type, kind, subject)
+}
 
 /** An authority that a resolution can remove; [kind] is "device", "passkey", "recovery" or "emergency". */
+@Serializable
 data class ForkSigner(val id: String, val name: String, val kind: String)
 
 /**
  * The two versions of the account since they part. [resolved]: another device cleaned the server's up. [resolvable]: this one can,
  * and remove [signers].
  */
+@Serializable
 data class AccountFork(
-    val since: String,
-    val own: List<ForkChange>,
-    val served: List<ForkChange>,
+    val since: String = "",
+    val own: List<ForkChange> = emptyList(),
+    val served: List<ForkChange> = emptyList(),
     val resolved: Boolean,
     val resolvable: Boolean,
-    val signers: List<ForkSigner>,
+    val signers: List<ForkSigner> = emptyList(),
 )
 
 /** An entry of the log of a vault or an org; [subject] is whose access it changes, "" for other entries. */
-data class LogChange(val type: String, val subject: String, val signers: String, val at: String)
+@Serializable
+data class LogChange(val type: String, val subject: String, val signers: String, val at: String = "")
 
 /**
  * A difference in rights: "role", "emergency", "only-own", "group", "manager", "threshold", "policy" or "underquorum"; for a group
  * [detail] is its name, for a policy the setting, whose new value is [name] in [LogFork.carried].
  */
+@Serializable
 data class ForkFact(val kind: String, val name: String, val detail: String)
 
 /**
- * The two versions of a vault or an org; [served] is null if the server's ends before. [forged] entries count with the server's
- * version although a removed device may have made them, [suspect] changes of items do not. [incomplete]: more may be missing here.
+ * The two versions of a vault or an org ([kind] "vault" or "org"); [served] is null if the server's ends before. [forged]
+ * entries count with the server's version although a removed device may have made them, [suspect] changes of items do not.
+ * [incomplete]: more may be missing here.
  */
+@Serializable
 data class LogFork(
-    val org: Boolean,
+    val kind: String,
     /** The last entry of both versions, to compare with other members. */
     val ownHead: String,
     val servedHead: String,
-    val own: List<LogChange>,
-    val served: LogChange?,
-    val lost: List<ForkFact>,
-    val carried: List<ForkFact>,
-    val readmitted: List<WaitingChange>,
-    val forged: Int,
-    val suspect: Int,
+    val own: List<LogChange> = emptyList(),
+    val served: LogChange? = null,
+    val lost: List<ForkFact> = emptyList(),
+    val carried: List<ForkFact> = emptyList(),
+    val readmitted: List<WaitingChange> = emptyList(),
+    val forged: List<LogChange> = emptyList(),
+    val suspect: List<WaitingChange> = emptyList(),
     val incomplete: Boolean,
     /** An admin resolved it: [resolvedBy]. */
     val resolved: Boolean,
@@ -843,6 +934,8 @@ data class LogFork(
     val resolvable: Boolean,
     val threshold: Long,
 ) {
+    val org: Boolean get() = kind == "org"
+
     /** This device is to resolve it. */
     val open: Boolean get() = resolvable && !resolved
 
@@ -851,15 +944,18 @@ data class LogFork(
 }
 
 /** What came of an upload; [problem] is the code of the sync after it. */
-data class Reuploaded(val uploaded: Int, val failed: List<ReuploadFailure>, val problem: String)
+@Serializable
+data class Reuploaded(val uploaded: Int, val failed: List<ReuploadFailure> = emptyList(), val problem: String = "")
 
 /** What the server did not take: a vault or org, "" for the account, and why. */
+@Serializable
 data class ReuploadFailure(val name: String, val code: String)
 
 /**
  * The open request of an alert; [hash] names exactly what the alert showed. [until] is the end that was asked for, or that a
  * yes to an emergency request gives. [unmatched]: an emergency request without a setup, by which nobody gets in.
  */
+@Serializable
 data class AccessRequest(
     val vaultId: String,
     val requestId: String,
@@ -871,61 +967,92 @@ data class AccessRequest(
 )
 
 /** An open request of the own account. */
+@Serializable
 data class OwnAccessRequest(
     val vaultId: String,
     val emergency: Boolean,
     val role: String,
-    val until: String,
+    val until: String = "",
     val reason: String,
 )
 
 /** An access record of the server; [who] is an account, or a machine by its short id. */
+@Serializable
 data class VaultRead(val at: String, val who: String, val machine: Boolean, val kind: String, val title: String)
 
 /** An org of the account; [role] is "owner", "admin", "member" or "waiting" (for the admission). */
-data class Org(val id: String, val name: String, val role: String)
+@Serializable
+data class Org(val id: String, val name: String, @SerialName("myRole") val role: String)
 
 /** A member of an org, or an applicant ([role] and [pin] "" then). [pin] is "me" for the own account. */
-data class OrgMember(val id: String, val name: String, val role: String = "", val pin: String = "", val devices: Int = 0)
+@Serializable
+data class OrgMember(
+    @SerialName("accountId") val id: String,
+    val name: String,
+    val role: String = "",
+    val pin: String = "",
+    val hardwareDevices: Int = 0,
+    val softwareDevices: Int = 0,
+) {
+    val devices: Int get() = hardwareDevices + softwareDevices
+}
 
 /** A group of an org; [members] and [managers] are account ids. */
-data class OrgGroup(val id: String, val name: String, val members: List<String>, val managers: List<String>) {
+@Serializable
+data class OrgGroup(
+    @SerialName("groupId") val id: String,
+    val name: String,
+    val members: List<String> = emptyList(),
+    val managers: List<String> = emptyList(),
+) {
     /** False for a group that another admin made: the start of its id stands for a name here. */
     val named: Boolean get() = !id.startsWith(name)
 }
 
-/** A setting of the policy that a proposal changes; a value is "" where it is not set. */
-data class PolicyChange(val key: String, val old: String, val new: String)
+/** A setting of the policy in a proposal, which changes it if [changed]; a value is "" where it is not set. */
+@Serializable
+data class PolicyChange(val key: String, val old: String = "", val new: String = "", val changed: Boolean = true)
 
 /**
- * A change of an org that needs more signatures (spec/13 QR-4). [status] is "open", "stale", "expired" or "invalid"; [kind]
- * names the change, whose fields are set, "other" one that the core cannot show and "" an unreadable one. [keyState] is
- * "pinned", "differs" or "unpinned"; [forged] counts the signatures that do not hold.
+ * What a proposal changes: [kind] names it, whose fields are set, "other" one that the core cannot show and "" an unreadable
+ * one. [keyState] is "pinned", "differs" or "unpinned". The numbers are those of whoever proposes it.
  */
-data class Proposal(
-    val id: String,
-    val status: String,
-    val kind: String,
+@Serializable
+data class ProposalChange(
+    val kind: String = "",
     val member: String = "",
     val accountId: String = "",
     val key: String = "",
     val keyState: String = "",
     val oldRole: String = "",
     val role: String = "",
-    val oldThreshold: Long = 0,
-    val threshold: Long = 0,
+    val oldThreshold: ULong = 0u,
+    val threshold: ULong = 0u,
     val settings: List<PolicyChange> = emptyList(),
-    val seq: Long = 0,
+    val seq: ULong = 0u,
     val hash: String = "",
     val type: String = "",
+) {
+    val changes: List<PolicyChange> get() = settings.filter { it.changed }
+}
+
+/**
+ * A change of an org that needs more signatures (spec/13 QR-4). [status] is "open", "stale", "expired" or "invalid";
+ * [forged] counts the signatures that do not hold.
+ */
+@Serializable
+data class Proposal(
+    val id: String,
+    val status: String,
+    val change: ProposalChange = ProposalChange(),
     val approvers: List<String> = emptyList(),
-    val needed: Long = 0,
+    @SerialName("threshold") val needed: Long = 0,
     val forged: Int = 0,
     val expiresAt: String = "",
     val approvedByMe: Boolean = false,
 ) {
     /** Only a change that this app shows in full may be signed (spec/03 QU-4). */
-    val approvable: Boolean get() = status == "open" && !approvedByMe && kind in SHOWN
+    val approvable: Boolean get() = status == "open" && !approvedByMe && change.kind in SHOWN
 
     private companion object {
         val SHOWN = setOf("set-role", "remove-member", "add-member", "set-threshold", "set-policy", "resolve-fork")
@@ -936,17 +1063,23 @@ data class Proposal(
  * An org that admitted the account. [applicants] redeemed an invitation and wait, [invited] counts the invitations nobody
  * used. While [stuck] names accounts whose changes nobody can confirm (spec/03 AN-4), the org cannot be changed.
  */
+@Serializable
 data class OrgView(
-    val id: String,
-    val name: String,
-    val role: String,
-    val members: List<OrgMember>,
+    val org: Org,
+    val members: List<OrgMember> = emptyList(),
     val groups: List<OrgGroup> = emptyList(),
-    val applicants: List<OrgMember> = emptyList(),
-    val invited: Int = 0,
+    val invitations: List<Invitation> = emptyList(),
     val proposals: List<Proposal> = emptyList(),
-    val stuck: List<String> = emptyList(),
+    val waiting: List<WaitingChange> = emptyList(),
 ) {
+    val id: String get() = org.id
+    val name: String get() = org.name
+    val role: String get() = org.role
+    val applicants: List<OrgMember>
+        get() = invitations.filter { it.state == "waiting" }.map { OrgMember(it.accountId, it.account) }
+    val invited: Int get() = invitations.count { it.state == "open" }
+    val stuck: List<String> get() = waiting.map { it.account }
+
     /** This account may change the org now. */
     val manage: Boolean get() = role in setOf("owner", "admin") && stuck.isEmpty()
 
@@ -954,16 +1087,27 @@ data class OrgView(
         manage || (stuck.isEmpty() && members.any { it.pin == "me" && it.id in g.managers })
 }
 
+/** An invitation of an org: "open", or "waiting" with the account that redeemed it. */
+@Serializable
+data class Invitation(val state: String, val account: String = "", val accountId: String = "")
+
 /** The outcome of a change that may need several signatures: [done], or [approvals] of [needed] (spec/13 QR-6). */
-data class Approval(val done: Boolean, val approvals: Int, val needed: Long)
+@Serializable
+data class Approval(
+    @SerialName("appended") val done: Boolean,
+    val approvals: Int,
+    @SerialName("threshold") val needed: Long,
+)
 
 /** An org after its invitation was redeemed; [owner] is the account to compare, null for an org known from before. */
-data class OrgJoined(val orgId: String, val name: String, val owner: Contact?)
+@Serializable
+data class OrgJoined(val orgId: String, val name: String, val owner: Contact? = null)
 
 /**
  * The emergency access (spec/12): the own one, null without; the accounts that chose this one as a trustee; and the open
  * requests. [incomplete]: the server lists more than the core reads.
  */
+@Serializable
 data class EmergencyView(
     val setup: EmergencySetup? = null,
     val trusts: List<EmergencyTrust> = emptyList(),
@@ -972,16 +1116,19 @@ data class EmergencyView(
 )
 
 /** [threshold] of the [trustees] (names) open the account together after [waitDays], once they hold their shares ([ready]). */
+@Serializable
 data class EmergencySetup(val trustees: List<String>, val threshold: Int, val waitDays: Int, val ready: Boolean)
 
 /** An account whose trustee this one is; [threshold] is 0 if its terms could not be checked. */
-data class EmergencyTrust(val id: String, val name: String, val threshold: Int, val waitDays: Int)
+@Serializable
+data class EmergencyTrust(@SerialName("accountId") val id: String, val name: String, val threshold: Int, val waitDays: Int)
 
 /**
  * A request; [state] is "own" (against this account), "mine" (made by it), "waiting" (until [releaseAt]), "ready" (to
  * approve), "released", "unchecked" or "invalid". [shares] of the [needed] ones are there for "mine", [needed] is 0 if
  * unknown.
  */
+@Serializable
 data class EmergencyRequest(
     val id: String,
     /** Names the request behind the id for [Backend.approveEmergency]. */
@@ -1014,41 +1161,66 @@ data class RecoverySheet(
 }
 
 /** The answer to a code typed back: [stored], or the tries left (0: the set was dropped). */
+@Serializable
 data class CodeCheck(val stored: Boolean, val attemptsLeft: Int)
 
 /** [head] and [own] name the history shown; own is "exact", "unwitnessed", "contradicted" or "unknown". */
-data class AccountHistory(val head: String, val own: String, val entries: List<PastAuthority>)
+@Serializable
+data class AccountHistory(
+    val head: String,
+    val own: String,
+    @SerialName("authorities") val entries: List<PastAuthority> = emptyList(),
+)
 
 /**
  * A device, passkey or set of [count] recovery codes that has access, or had it until [removedAt] ("" if it still has).
  * [kind] is "device", "passkey", "recovery" or "emergency"; [addedBy] is "" for the first device.
  */
+@Serializable
 data class PastAuthority(
     val name: String,
     val kind: String,
     val count: Int,
-    val addedAt: String,
+    val addedAt: String = "",
     val addedBy: String,
-    val removedAt: String,
+    val removedAt: String = "",
     val current: Boolean,
 )
 
 /** What removing a device does: the vaults [rotated] get new keys, and it could read [items]. */
-data class DeviceRemoval(val rotated: List<String>, val items: Int, val registered: String = "")
+@Serializable
+data class DeviceRemoval(val vaults: List<DeviceVault> = emptyList(), val items: Int, val registered: String = "") {
+    val rotated: List<String> get() = vaults.filter { it.action == "rotate" }.map { it.name }
+}
 
+/** A vault the device could read; [action] is "rotate" if this account can change its key. */
+@Serializable
+data class DeviceVault(val name: String, val action: String)
+
+@Serializable
 data class Account(val handle: String, val server: String, val device: String)
 
 /**
  * The answer to a deletion. Not [deleted]: [blockers] name the vaults and orgs to hand over first, [allowedFrom] the time from
  * which this device may ("" if that is not the reason). [localRemoved] is false if data stayed on the phone.
  */
-data class Deletion(val deleted: Boolean, val blockers: List<String>, val allowedFrom: String, val localRemoved: Boolean)
+@Serializable
+data class Deletion(
+    val deleted: Boolean,
+    val blockers: List<Blocker> = emptyList(),
+    val allowedFrom: String = "",
+    val localRemoved: Boolean,
+)
 
+@Serializable
+data class Blocker(val name: String)
+
+@Serializable
 data class Overview(
     val allCount: Int,
     val trashCount: Int,
     val securityAttention: Int,
-    val vaults: List<Vault>,
+    val vaults: List<Vault> = emptyList(),
     /** Entries of the notification area; [alarm] while a transparency alarm or a break-glass request stands. */
     val alerts: Int,
     val alarm: Boolean,
@@ -1056,35 +1228,41 @@ data class Overview(
     val waiting: Int = 0,
     val moreWaiting: Boolean = false,
     /** The tags in use with the number of their items, the most used first. */
-    val tags: List<Pair<String, Int>> = emptyList(),
+    val tags: List<TagCount> = emptyList(),
     /** The places of the ways to sign in, by name. */
     val places: List<String> = emptyList(),
 )
 
+@Serializable
+data class TagCount(val name: String, val count: Int)
+
 /** An entry of an account change: type, the kind of authority it adds or removes, and its name. */
+@Serializable
 data class AccountChange(val type: String, val kind: String, val subject: String)
 
 /**
  * May the new key of [vault] name the end of changes that do not validate? [change] and [hash] are that end as the server
  * states it, [reason] is "malformed" (something that is no change) or "invalid" (a change that does not fit).
  */
-data class BrokenChain(val id: String, val vault: String, val change: Long, val hash: String, val reason: String)
+@Serializable
+data class BrokenChain(val id: String, val vault: String, val change: ULong, val hash: String, val reason: String)
 
 /**
  * An entry of the notification area; [decision] is "accept", "acknowledge", "end", "veto", "complete" or "" for a
  * condition.
  */
+@Serializable
 data class Alert(
     val id: String,
     val kind: String,
     val severity: String,
     val name: String,
-    val vault: String,
+    val vault: String = "",
     val detail: String,
-    val changes: List<AccountChange>,
-    val at: String,
-    val until: String,
-    val decision: String,
+    val changes: List<AccountChange> = emptyList(),
+    val at: String = "",
+    val until: String = "",
+    val decision: String = "",
     /** For a contradicting vault: the last change this device accepted and the one its log names; "" for none. */
     val own: String = "",
     val named: String = "",
@@ -1093,47 +1271,52 @@ data class Alert(
     val request: AccessRequest? = null,
 )
 
-/** A co-signer (spec/20 CO-1): [keys] one per line; [invalid]: its relayed co-signature does not count (CO-4). */
+/** A co-signer (spec/20 CO-1) with its verifier [keys]; [invalid]: its relayed co-signature does not count (CO-4). */
+@Serializable
 data class Witness(
     val name: String,
-    val keys: String,
+    val keys: List<String> = emptyList(),
     val postQuantum: Boolean,
     val invalid: Boolean,
     val size: Long,
-    val at: String,
+    val at: String = "",
     val stale: Boolean,
 )
 
+@Serializable
 data class Transparency(
     val on: Boolean,
     val size: Long,
     val witnessed: Long,
     val threshold: Int,
-    val witnesses: List<Witness>,
-    val stale: Int,
-    /** The alarm kind ("rollback", "split", "conflict", "unlogged", "mismatch"), "" without one. */
-    val alarm: String,
-    val alarmAccount: String,
-    val alarmSize: Long,
-    val alarmOther: Long,
-    /** Conflicts not acknowledged yet, and all conflicts kept as evidence. */
-    val conflicts: Int,
-    val allConflicts: Int,
+    val witnesses: List<Witness> = emptyList(),
+    val alarm: TransparencyAlarm? = null,
+    /** All conflicts kept as evidence. */
+    val conflicts: List<TransparencyConflict> = emptyList(),
     val ownStale: Boolean,
     /** The verdict on the own account log: "exact", "unwitnessed", "contradicted" or "unknown". */
     val own: String,
-    val problem: String,
+    val problem: String = "",
     val generation: Long = 1,
     /** Fewer witnesses must be post-quantum capable than by default (spec/20 CO-6). */
     val pqLow: Boolean = false,
 )
 
+/** An alarm of [kind] "rollback", "split", "conflict", "unlogged" or "mismatch", at tree [size] with the [other] size involved. */
+@Serializable
+data class TransparencyAlarm(val kind: String, val account: String, val size: Long, val other: Long)
+
+@Serializable
+data class TransparencyConflict(val acknowledged: Boolean)
+
 /** A field of a draft: [value] null keeps the stored value of the existing field [id] (it never reaches the app). */
-class DraftField(val id: String?, val kind: String, val label: String, val value: String?) {
+@Serializable
+class DraftField(val id: String?, val kind: String, val label: String = "", val value: String?) {
     override fun toString(): String = "DraftField($kind, redacted)"
 }
 
 /** The input of create and update; [totpSecret] null keeps the stored secret, "" removes it. */
+@Serializable
 class ItemDraft(
     val type: String,
     val title: String,
@@ -1147,40 +1330,54 @@ class ItemDraft(
     override fun toString(): String = "ItemDraft($type, redacted)"
 }
 
+@Serializable
 data class TrashedItem(
     val id: String,
     val title: String,
-    val type: String,
+    val type: String = "",
     val trashedAt: String,
     val purgeAt: String,
     val writable: Boolean,
 )
 
-data class Version(val rev: Long, val by: String, val change: String, val changedPaths: List<String>, val current: Boolean)
+@Serializable
+data class Version(
+    val rev: Long,
+    val by: String,
+    val change: String,
+    val changedPaths: List<String> = emptyList(),
+    val current: Boolean,
+)
 
-data class History(val versions: List<Version>, val withheld: Boolean)
+@Serializable
+data class History(val versions: List<Version> = emptyList(), val withheld: Boolean)
 
 /** A change between two versions; a [secret] one has no values. */
+@Serializable
 data class DiffEntry(
     val id: String,
     val path: String,
-    val fieldKind: String,
-    val label: String,
+    val fieldKind: String = "",
+    val label: String = "",
     val kind: String,
     val secret: Boolean,
-    val old: String,
-    val new: String,
+    val old: String = "",
+    val new: String = "",
 )
 
+@Serializable
 data class Settings(val idleLockMinutes: Int, val clipboardSeconds: Int)
 
+@Serializable
 data class Finding(val itemId: String, val title: String, val category: String, val detail: Long)
 
 /** [registered] is the name in the account log when the user gave the device another one since, "" otherwise. */
+@Serializable
 data class DeviceInfo(
     val id: String, val name: String, val kind: String, val keyStorage: String, val current: Boolean, val registered: String = "",
 )
 
+@Serializable
 data class SecurityReport(
     val exposed: Int,
     val reused: Int,
@@ -1188,18 +1385,21 @@ data class SecurityReport(
     val old: Int,
     val totpCapable: Int,
     val passkeyCapable: Int,
-    val recoveryRemaining: Int,
-    val recoveryTotal: Int,
-    val findings: List<Finding>,
-    val devices: List<DeviceInfo>,
+    val recoveryCodes: CodeCount,
+    val findings: List<Finding> = emptyList(),
+    val devices: List<DeviceInfo> = emptyList(),
     val oneWay: Int = 0,
     val weakWay: Int = 0,
     /** Where the documented ways to sign in are, by name. */
-    val places: List<Place> = emptyList(),
+    @Transient val places: List<Place> = emptyList(),
 )
 
+@Serializable
+data class CodeCount(val remaining: Int, val total: Int)
+
 /** What the server reports about notifications (a claim, shown only). */
-data class PushConfig(val enabled: Boolean, val origins: List<String>, val subscribed: Boolean)
+@Serializable
+data class PushConfig(val enabled: Boolean, val origins: List<String> = emptyList(), val subscribed: Boolean)
 
 enum class LockState { LOCKED, UNLOCKED }
 
@@ -1335,57 +1535,70 @@ class BackendException(val code: ErrorCode, val raw: String = code.code) : Excep
 /** Whether this installation holds a device ("ready"), none yet ("new") or a pairing waits ("pairing"). */
 data class Setup(val kind: String, val keyStore: String, val code: String)
 
+@Serializable
 data class SyncStatus(
     val state: String,
-    val lastSync: String,
-    val problem: String,
+    val lastSync: String = "",
+    val problem: String = "",
     val device: String,
-    val failedVaults: Int,
+    val failedVaults: List<String> = emptyList(),
     val maintenancePending: Boolean,
     /** The app reads its own validated copy (server unreachable or forked at unlock, spec/07 CS-19): read-only. */
     val localCopy: Boolean = false,
 )
 
+@Serializable
 data class ItemSummary(
     val id: String,
     val title: String,
     val subtitle: String,
-    val type: String,
-    val badges: List<String>,
-    val copyFieldId: String,
+    val type: String = "",
+    val badges: List<String> = emptyList(),
+    val copyFieldId: String = "",
 )
 
+@Serializable
 data class FieldView(
     val id: String,
     val kind: String,
-    val label: String,
+    val label: String = "",
     val concealed: Boolean,
-    val value: String,
+    val value: String = "",
 )
 
 /** A way to sign in outside the item (spec/04 IT-16); [where] is the user's name of the place, "" without one. */
+@Serializable
 data class SignInWay(val kind: String, val where: String)
 
 /** A place of ways to sign in, such as a security key, with the logins that have one there. */
-data class Place(val name: String, val logins: List<PlacedLogin>)
+@Serializable
+data class Place(val name: String, @SerialName("items") val logins: List<PlacedLogin> = emptyList())
 
 /** [only]: the login has no way elsewhere. */
-data class PlacedLogin(val itemId: String, val title: String, val kinds: List<String>, val only: Boolean)
+@Serializable
+data class PlacedLogin(val itemId: String, val title: String, val kinds: List<String> = emptyList(), val only: Boolean)
 
+@Serializable
 data class ItemDetail(
     val id: String,
     val title: String,
-    val type: String,
-    val urls: List<String>,
-    val fields: List<FieldView>,
-    val notes: String,
-    val tags: List<String>,
-    val hasTotp: Boolean,
-    val passkeyRpId: String,
+    val type: String = "",
+    val urls: List<String> = emptyList(),
+    val fields: List<FieldView> = emptyList(),
+    val notes: String = "",
+    val tags: List<String> = emptyList(),
+    val totp: TotpInfo? = null,
+    val passkey: PasskeyInfo? = null,
     val vaultId: String = "",
     val attachments: List<AttachmentInfo> = emptyList(),
     val signIn: List<SignInWay> = emptyList(),
 )
+
+@Serializable
+data class TotpInfo(val issuer: String = "", val account: String = "")
+
+@Serializable
+data class PasskeyInfo(val rpId: String)
 
 data class TotpCode(val code: String, val period: Long, val validUntilMillis: Long)
 
@@ -1396,6 +1609,7 @@ sealed class AutofillTarget {
 }
 
 /** A login that matches an autofill target: no secret (AF-6). */
+@Serializable
 data class Candidate(val itemId: String, val title: String, val username: String)
 
 /** The credential of the login the user picked. */

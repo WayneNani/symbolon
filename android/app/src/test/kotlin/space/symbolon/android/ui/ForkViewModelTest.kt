@@ -242,11 +242,11 @@ class ForkViewModelTest {
 
     @Test
     fun warnsOfWhatCountsAgain() {
-        val w = ForkTexts.warnings(b.log.copy(forged = 2, readmitted = b.log.readmitted + WaitingChange(40, "ida"), incomplete = true))
+        val w = ForkTexts.warnings(b.log.copy(forged = b.log.forged + b.log.own, readmitted = b.log.readmitted + WaitingChange(40, "ida"), incomplete = true))
         assertTrue(w[0], w[0].startsWith("Vorsicht: 2 Änderungen") && w[0].endsWith("Sie gelten dann."))
         assertEquals(listOf("3 Änderungen von robin an Einträgen gelten dann wieder.", "1 Änderung von ida an Einträgen gilt dann wieder.",
             ForkTexts.INCOMPLETE), w.drop(1))
-        assertTrue(ForkTexts.warnings(b.log.copy(forged = 0, readmitted = emptyList())).isEmpty())
+        assertTrue(ForkTexts.warnings(b.log.copy(forged = emptyList(), readmitted = emptyList())).isEmpty())
         assertEquals("", ForkTexts.suspect(0))
     }
 

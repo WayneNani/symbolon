@@ -15,6 +15,7 @@ import space.symbolon.android.core.Finding
 import space.symbolon.android.core.IdpOrg
 import space.symbolon.android.core.Place
 import space.symbolon.android.core.PlacedLogin
+import space.symbolon.android.core.LinkMail
 import space.symbolon.android.core.ShareLinkInfo
 import space.symbolon.android.core.SyncStatus
 import space.symbolon.android.core.Transparency
@@ -72,6 +73,10 @@ object Texts {
     fun link(l: ShareLinkInfo, zone: ZoneId = ZoneId.systemDefault()): String =
         "${linkState(l.state)} · ${l.views} von ${l.maxViews} Aufrufen · gültig bis ${time(l.expiresAt, zone)}" +
             if (l.lastViewAt.isEmpty()) "" else " · zuletzt ${time(l.lastViewAt, zone)}"
+
+    /** The codes of a link with an address (spec/18 §10). */
+    fun linkMail(m: LinkMail): String =
+        "Mit E-Mail-Bestätigung · ${if (m.codesSent == 1) "1 Code" else "${m.codesSent} Codes"} verschickt, ${m.codeFailures} falsch"
 
     /** A new link: it is on the clipboard and nowhere else. */
     fun linkCopied(c: CreatedLink, zone: ZoneId = ZoneId.systemDefault()): String =

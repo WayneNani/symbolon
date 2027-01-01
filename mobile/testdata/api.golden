@@ -237,6 +237,7 @@ func (*PolicyChangeList).Len() (int)
 func (*ProposalList).Get(int) (*Proposal)
 func (*ProposalList).Len() (int)
 func (*RequestLinkDraft).AddField(string, bool) ()
+func (*RequestLinkDraft).SetEmail(string) ()
 func (*RequestLinkDraft).SetPassword(string) ()
 func (*RequestLinkList).Get(int) (*RequestLink)
 func (*RequestLinkList).Len() (int)
@@ -244,6 +245,7 @@ func (*ReuploadFailureList).Get(int) (*ReuploadFailure)
 func (*ReuploadFailureList).Len() (int)
 func (*ShareLinkDraft).AddField(string) ()
 func (*ShareLinkDraft).AllowPrivateKey() ()
+func (*ShareLinkDraft).SetEmail(string) ()
 func (*ShareLinkDraft).SetPassword(string) ()
 func (*ShareLinkDraft).SetTitle(string) ()
 func (*ShareLinkList).Get(int) (*ShareLink)
@@ -394,7 +396,7 @@ type ProposalList struct {}
 type PushConfig struct {Enabled bool; Origins string; Subscribed bool}
 type RecoverySheet struct {Codes string; Server string; Handle string; Fingerprint string; RPID string; Replaces int}
 type RemovalPreview struct {Changes *WaitingChangeList; Unknown bool}
-type RequestLink struct {ID string; State string; Purpose string; VaultName string; ExpiresAt string; MaxSubmissions int; Submissions int}
+type RequestLink struct {ID string; State string; Purpose string; VaultName string; ExpiresAt string; MaxSubmissions int; Submissions int; Email bool; CodesSent int; CodeFailures int}
 type RequestLinkDraft struct {}
 type RequestLinkList struct {}
 type ReuploadFailure struct {Name string; Code string}
@@ -403,7 +405,7 @@ type ReuploadResult struct {Uploaded int; Failed *ReuploadFailureList; Problem s
 type SecurityReport struct {Exposed int; Reused int; Weak int; Old int; TotpCapable int; PasskeyCapable int; OneWay int; WeakWay int; BreachStatus string; BreachChecked int; BreachTotal int; RecoveryRemaining int; RecoveryTotal int; Findings *FindingList; Devices *DeviceList}
 type Settings struct {IdleLockMinutes int; ClipboardSeconds int}
 type Setup struct {Kind string; KeyStore string; Code string}
-type ShareLink struct {ID string; State string; CreatedAt string; ExpiresAt string; MaxViews int; Views int; LastViewAt string; Failed int}
+type ShareLink struct {ID string; State string; CreatedAt string; ExpiresAt string; MaxViews int; Views int; LastViewAt string; Failed int; Email bool; CodesSent int; CodeFailures int}
 type ShareLinkDraft struct {}
 type ShareLinkList struct {}
 type SignIn struct {Kind string; Where string}

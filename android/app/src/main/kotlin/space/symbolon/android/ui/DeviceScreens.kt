@@ -27,7 +27,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import space.symbolon.android.core.AttachmentInfo
 import space.symbolon.android.core.ItemDetail
@@ -98,11 +97,13 @@ fun ShareScreen(state: UiState, vm: AppViewModel) {
     val item = state.item ?: return
     val sh = state.share ?: return
     var password by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         TextButton(onClick = vm::back) { Text("Abbrechen") }
-        Button(onClick = { vm.createShareLink(password) }, enabled = !state.busy) { Text("Link erstellen") }
+        Button(onClick = { vm.createShareLink(password, email) }, enabled = !state.busy) { Text("Link erstellen") }
     }
     Heading("„${item.title.ifEmpty { "(ohne Titel)" }}“ per Link teilen")
+    state.sharing.problem?.let { Problem(it) } // the button is above the list: what it says must not be below the fold
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         item {
             Small("Der Link enthält den Schlüssel der Kopie. Er wird in die Zwischenablage kopiert und nirgends " +
@@ -135,8 +136,7 @@ fun ShareScreen(state: UiState, vm: AppViewModel) {
             }
         }
         item {
-            OutlinedTextField(password, { password = it }, label = { Text("Passwort (optional)") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            LinkProtection("E-Mail-Adresse des Empfängers", email, { email = it }, password, { password = it })
         }
     }
 }

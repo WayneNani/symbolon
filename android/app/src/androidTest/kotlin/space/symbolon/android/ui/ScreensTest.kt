@@ -329,6 +329,33 @@ class ScreensTest {
         screen("62-requests")
     }
 
+    /** Sharing an item with somebody who confirms an address (spec/18 §10): the warning, a refusal, the steps. */
+    @Test
+    fun shareWithMailedCode() {
+        val b = FakeBackend(withTotp = false).apply { unlock(); shareError = ErrorCode.NO_MAIL }
+        show(b)
+        waitFor("Mail")
+        compose.onNodeWithText("Mail").performClick()
+        waitForAction("Weitere Aktionen")
+        compose.onNodeWithContentDescription("Weitere Aktionen").performClick()
+        waitFor("Per Link teilen")
+        compose.onNodeWithText("Per Link teilen").performClick()
+        waitFor("Link erstellen")
+        scrollTo(hasSetTextAction() and hasText("E-Mail-Adresse des Empfängers")).performTextReplacement("jo@example.net")
+        scrollTo(hasText(AccountTexts.MAIL_CHANNEL))
+        screen("100-share-mail")
+        compose.onNodeWithText("Link erstellen").performClick()
+        waitForNode(AppViewModel.messageOf(ErrorCode.NO_MAIL))
+        screen("101-share-no-mail")
+        b.shareError = null
+        compose.onNodeWithText("Link erstellen").performClick()
+        waitFor("Link kopiert")
+        screen("102-share-sent")
+        compose.onNodeWithText("Fertig").performClick()
+        waitForAction("Weitere Aktionen")
+        assertTrue(b.shareDrafts.single().email == "jo@example.net")
+    }
+
     /** Waits until a list has [text], also below the fold. */
     private fun waitForNode(text: String) = compose.waitUntil(TIMEOUT) {
         runCatching { compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text)) }.isSuccess

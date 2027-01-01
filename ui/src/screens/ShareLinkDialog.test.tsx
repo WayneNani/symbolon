@@ -42,11 +42,11 @@ describe('ShareLinkDialog', () => {
     await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Gültig für' }), '1');
     await user.clear(within(dialog).getByRole('spinbutton'));
     await user.type(within(dialog).getByRole('spinbutton'), '3');
-    await user.type(within(dialog).getByLabelText(/Passwort \(optional/), 'lang genug');
+    await user.type(within(dialog).getByLabelText(/Passwort \(auf anderem Weg/), 'lang genug');
     await user.click(within(dialog).getByRole('button', { name: 'Erstellen und kopieren' }));
     expect(await screen.findByText(/Link kopiert/)).toBeTruthy();
     expect(drafts).toHaveLength(1);
-    expect(drafts[0]).toMatchObject({ urls: false, notes: false, expiresHours: 1, maxViews: 3, password: 'lang genug' });
+    expect(drafts[0]).toMatchObject({ urls: false, notes: false, expiresHours: 1, maxViews: 3, password: 'lang genug', email: null });
     expect(drafts[0]?.fieldIds).toHaveLength(1);
     expect(findInDom(links.copied[0] as string).text).toBe(false);
     await waitFor(() => {
@@ -88,6 +88,73 @@ describe('ShareLinkDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Per Link teilen' }));
     await screen.findByRole('dialog');
     expect(confirm().checked).toBe(false);
+  });
+
+  it('asks for a code by mail: says where not to send the link, before and after', async () => {
+    const { user, links, drafts } = await renderDetail('mail');
+    await user.click(screen.getByRole('button', { name: 'Per Link teilen' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Per Link teilen' });
+    const address = within(dialog).getByRole('textbox', { name: 'E-Mail-Adresse des Empfängers' });
+    expect(within(dialog).queryByText(/nicht an dieselbe Adresse/)).toBeNull();
+    await user.type(address, '  ');
+    expect(within(dialog).queryByText(/nicht an dieselbe Adresse/)).toBeNull();
+    await user.type(address, 'jo@example.net ');
+    expect(within(dialog).getByText(/nicht an dieselbe Adresse/)).toBeTruthy();
+    expect(address.getAttribute('aria-invalid')).toBe('false');
+    await expectAccessible();
+    await user.click(within(dialog).getByRole('button', { name: 'Erstellen und kopieren' }));
+    const done = await screen.findByRole('dialog', { name: 'Link kopiert' });
+    expect(drafts[0]?.email).toBe('jo@example.net');
+    expect(within(done).getByText('Schick den Link nicht an jo@example.net, sondern zum Beispiel per Messenger.')).toBeTruthy();
+    expect(within(done).getByText(/Er kommt an jo@example.net und gilt 10 Minuten/)).toBeTruthy();
+    expect(within(done).getByText(/Die Zwischenablage wird nach 30 s geleert/)).toBeTruthy();
+    expect(findInDom(links.copied[0] as string).text).toBe(false);
+    await expectAccessible();
+    expect(document.activeElement).toBe(within(done).getByRole('button', { name: 'Fertig' }));
+    await user.click(within(done).getByRole('button', { name: 'Fertig' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('stays open while the link is created', async () => {
+    const { user, links } = await renderDetail('mail');
+    await user.click(screen.getByRole('button', { name: 'Per Link teilen' }));
+    const dialog = await screen.findByRole('dialog');
+    const create = links.createShareLink.bind(links);
+    let answer: () => void = () => undefined;
+    links.createShareLink = async (id, draft) => {
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      return create(id, draft);
+    };
+    await user.type(within(dialog).getByRole('textbox', { name: 'E-Mail-Adresse des Empfängers' }), 'jo@example.net');
+    await user.click(within(dialog).getByRole('button', { name: 'Erstellen und kopieren' }));
+    await user.keyboard('{Escape}');
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Abbrechen' }).disabled).toBe(true);
+    answer();
+    expect(await screen.findByRole('dialog', { name: 'Link kopiert' })).toBeTruthy();
+  });
+
+  it.each([
+    ['mail-address', /Diese E-Mail-Adresse geht nicht/],
+    ['no-mail', /Dein Server verschickt keine Bestätigungs-Mails/],
+  ] as const)('keeps the input when the address is refused (%s)', async (code, text) => {
+    const { user, links } = await renderDetail('mail');
+    await user.click(screen.getByRole('button', { name: 'Per Link teilen' }));
+    const dialog = await screen.findByRole('dialog');
+    const address = within(dialog).getByRole<HTMLInputElement>('textbox', { name: 'E-Mail-Adresse des Empfängers' });
+    await user.type(address, 'jo@example.net');
+    links.failNext('createShareLink', code);
+    await user.click(within(dialog).getByRole('button', { name: 'Erstellen und kopieren' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch(text);
+    expect(address.value).toBe('jo@example.net');
+    expect(address.getAttribute('aria-invalid')).toBe('true');
+    expect(within(dialog).queryByText(/nicht an dieselbe Adresse/)).toBeNull();
+    await expectAccessible();
+    await user.clear(address);
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Erstellen und kopieren' }));
+    expect(await screen.findByText(/Link kopiert, gültig/)).toBeTruthy();
   });
 
   it('offers notes when the item has some, and nothing without links', async () => {

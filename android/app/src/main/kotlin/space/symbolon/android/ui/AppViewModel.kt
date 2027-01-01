@@ -20,6 +20,7 @@ import space.symbolon.android.core.Backup
 import space.symbolon.android.core.BrokenChain
 import space.symbolon.android.core.Contact
 import space.symbolon.android.core.ContactCheck
+import space.symbolon.android.core.CreatedLink
 import space.symbolon.android.core.DiffEntry
 import space.symbolon.android.core.EmergencyView
 import space.symbolon.android.core.ErrorCode
@@ -90,6 +91,11 @@ sealed interface Screen {
     /** What came in for the account's requests, the requests and the share links; and the form of a new request. */
     data object Links : Screen
     data object NewRequest : Screen
+
+    /** What to do with the new [link] of an item (null: a request) whose code goes to [email]; stays until the user goes on. */
+    data class LinkSent(val link: CreatedLink, val email: String, val itemId: String?) : Screen {
+        override fun toString(): String = "LinkSent"
+    }
 
     /** Adding a new device of the account from this one (spec/05 PR-9, PR-10): code, scan, confirmation. */
     data object AddDevice : Screen
@@ -578,6 +584,7 @@ class AppViewModel(
             Screen.IdP, Screen.Waiting, Screen.Contacts, EmergencyScreen.Overview -> leave()
             is Screen.Menu -> toVault()
             Screen.NewRequest -> leaveTo(Screen.Links)
+            is Screen.LinkSent -> if (s.itemId != null) open(s.itemId) else openLinks()
             is SetupStep.Key, is AccountScreen.AddKey -> cancelKey()
             is AccountScreen -> backFromAccount(this, s)
             is ForkScreen.Resolve -> show { it.copy(screen = s.from, sharing = SharingState()) }
@@ -1200,7 +1207,7 @@ class AppViewModel(
         val item = state.value.item ?: return
         action().goTo(Screen.Share(item.id)) {
             val fields = item.fields.map { f -> f.id }.toSet()
-            it.copy(item = item, share = ShareState(item.id, fields, item.urls.isNotEmpty()))
+            it.copy(item = item, share = ShareState(item.id, fields, item.urls.isNotEmpty()), sharing = SharingState())
         }
     }
 
@@ -1208,8 +1215,8 @@ class AppViewModel(
         action().show { s -> s.share?.let { s.copy(share = change(it)) } ?: s }
     }
 
-    /** Creates the link; [password] is optional. A private SSH key needs the extra confirmation. */
-    fun createShareLink(password: String) = launch {
+    /** Creates the link; [password] and [email] are optional. A private SSH key needs the extra confirmation. */
+    fun createShareLink(password: String, email: String) = launch {
         val st = state.value
         val sh = st.share ?: return@launch
         val item = st.item ?: return@launch
@@ -1224,11 +1231,10 @@ class AppViewModel(
             return@launch
         }
         val draft = ShareDraft(ids.map { it.id }, sh.urls && item.urls.isNotEmpty(), sh.notes && item.notes.isNotEmpty(),
-            sh.hours, sh.views, password, key && sh.allowKey)
-        val c = call { backend.createShareLink(item.id, draft) } ?: return@launch
-        show { it.copy(share = null) }
-        tell(Texts.linkCopied(c))
-        showItem(item.id)
+            sh.hours, sh.views, password, key && sh.allowKey, email.trim())
+        val c = callOn(Screen.Share(item.id), ::linkProblem) { backend.createShareLink(item.id, draft) } ?: return@launch
+        // Whoever went on meanwhile (and may be editing) stays there.
+        if (linkCreated(this, Screen.Share(item.id), c, draft.email, item.id)) showItem(item.id)
     }
 
     fun askRevokeLink(id: String) {
@@ -1838,6 +1844,9 @@ class AppViewModel(
             ErrorCode.NO_ACCOUNT_KEY ->
                 "Dein Konto hat noch keinen Security Key zum Anmelden. Geh zurück und koppele dieses Handy mit einem anderen Gerät."
             ErrorCode.NOT_OFFERED -> "Dein Server bietet das nicht an. Wer ihn betreibt, kann es einschalten."
+            ErrorCode.MAIL_ADDRESS -> "Diese E-Mail-Adresse geht nicht. Sie braucht die Form name@example.org, ohne Umlaute."
+            ErrorCode.NO_MAIL ->
+                "Dein Server verschickt keine Bestätigungs-Mails. Lass das Feld leer und nimm stattdessen ein Passwort."
             ErrorCode.IDP_LOGIN ->
                 "Diese Organisation verlangt erst eine Anmeldung bei ihrem Identitätsanbieter: Konto → „Anmeldung bei " +
                     "Organisationen“."

@@ -40,6 +40,10 @@ const (
 	CodeQuota        Code = "quota"
 	// CodeNotOffered: the server does not offer what was asked for, such as links (08 §7, 18 §7).
 	CodeNotOffered Code = "not-offered"
+	// CodeMailAddress: the address of a link is none that the mailer accepts (18 MC-3).
+	CodeMailAddress Code = "mail-address"
+	// CodeNoMail: the server mails no codes, so it takes no link with an address (18 MC-16).
+	CodeNoMail Code = "no-mail"
 	// CodeRPMismatch: the server uses another RP ID than the one given for the account (02 RI-8).
 	CodeRPMismatch Code = "rp-mismatch"
 	// CodeUpdate: a log entry uses a format version this build does not know (03 EV-2, LV-1): only an update reads

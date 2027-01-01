@@ -902,11 +902,19 @@ func (c *memConn) ResetIdPSubject(ctx context.Context, org, account logs.ID) err
 
 // Share and request links (spec/08, spec/18) in the types of core/client, as the CLI's harness adapts them.
 
+// linkError maps the refusal of a link with email as core/client does (spec/18 MC-16).
+func linkError(err error) error {
+	if errors.Is(err, memserver.ErrNoMail) {
+		return sync.ErrSequence
+	}
+	return err
+}
+
 func (c *memConn) CreateShareLink(ctx context.Context, id logs.ID, meta, blob, verifier, mail []byte) error {
 	if err := c.hit(); err != nil {
 		return err
 	}
-	return c.Session.CreateShareLink(ctx, id, meta, blob, verifier, mail)
+	return linkError(c.Session.CreateShareLink(ctx, id, meta, blob, verifier, mail))
 }
 
 func (c *memConn) ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, error) {
@@ -922,7 +930,8 @@ func (c *memConn) ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, e
 		}
 		out = append(out, client.ShareLinkInfo{ID: l.ID, Created: time.Unix(int64(l.Created), 0),
 			Expires: time.Unix(int64(l.Expires), 0), MaxViews: uint32(l.MaxViews), Views: views,
-			Failed: uint32(l.Failed), State: l.State})
+			Failed: uint32(l.Failed), State: l.State, Email: l.Email, CodesSent: uint32(l.CodesSent),
+			CodeFailures: uint32(l.CodeFailures)})
 	}
 	return out, err
 }
@@ -938,7 +947,7 @@ func (c *memConn) CreateRequestLink(ctx context.Context, id logs.ID, terms, blob
 	if err := c.hit(); err != nil {
 		return err
 	}
-	return c.Session.CreateRequestLink(ctx, id, terms, blob, verifier, state, mail)
+	return linkError(c.Session.CreateRequestLink(ctx, id, terms, blob, verifier, state, mail))
 }
 
 func (c *memConn) ListRequestLinks(ctx context.Context) ([]client.RequestLinkInfo, error) {
@@ -950,7 +959,8 @@ func (c *memConn) ListRequestLinks(ctx context.Context) ([]client.RequestLinkInf
 	for _, l := range list {
 		out = append(out, client.RequestLinkInfo{ID: l.ID, Created: time.Unix(int64(l.Created), 0),
 			Expires: time.Unix(int64(l.Expires), 0), MaxSubmissions: uint32(l.MaxSubmissions),
-			Submissions: uint32(l.Submissions), Pending: uint32(l.Pending), Failed: uint32(l.Failed), State: l.State})
+			Submissions: uint32(l.Submissions), Pending: uint32(l.Pending), Failed: uint32(l.Failed), State: l.State,
+			Email: l.Email, CodesSent: uint32(l.CodesSent), CodeFailures: uint32(l.CodeFailures)})
 	}
 	return out, err
 }

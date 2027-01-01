@@ -438,6 +438,7 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
         val d = Mobile.newShareLinkDraft(draft.expiresHours.toLong(), draft.maxViews.toLong(), draft.urls, draft.notes)
         draft.fieldIds.forEach { d.addField(it) }
         if (draft.password.isNotEmpty()) d.setPassword(draft.password)
+        d.setEmail(draft.email)
         if (draft.allowPrivateKey) d.allowPrivateKey()
         val c = app.createShareLink(itemId, d)
         CreatedLink(c.id, c.expiresAt, c.clearsAfterSeconds.toInt())
@@ -447,9 +448,12 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
         val l = app.shareLinks()
         (0 until l.len().toInt()).map { i ->
             val s = l.get(i.toLong())
-            ShareLinkInfo(s.id, s.state, s.createdAt, s.expiresAt, s.maxViews.toInt(), s.views.toInt(), s.lastViewAt)
+            ShareLinkInfo(s.id, s.state, s.createdAt, s.expiresAt, s.maxViews.toInt(), s.views.toInt(), s.lastViewAt,
+                mail(s.email, s.codesSent, s.codeFailures))
         }
     }
+
+    private fun mail(email: Boolean, sent: Long, failed: Long) = if (email) LinkMail(sent.toInt(), failed.toInt()) else null
 
     override fun revokeShareLink(id: String) = call { app.revokeShareLink(id) }
 
@@ -457,6 +461,7 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
         val d = Mobile.newRequestLinkDraft(draft.vaultId, draft.purpose, draft.expiresHours.toLong(), draft.maxSubmissions.toLong())
         for ((name, concealed) in draft.fields) d.addField(name, concealed)
         if (draft.password.isNotEmpty()) d.setPassword(draft.password)
+        d.setEmail(draft.email)
         val c = app.createRequestLink(d)
         CreatedLink(c.id, c.expiresAt, c.clearsAfterSeconds.toInt())
     }
@@ -465,7 +470,8 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
         val l = app.requestLinks()
         each(l.len()) { i ->
             l.get(i).let {
-                RequestLinkInfo(it.id, it.state, it.purpose, it.vaultName, it.expiresAt, it.maxSubmissions.toInt(), it.submissions.toInt())
+                RequestLinkInfo(it.id, it.state, it.purpose, it.vaultName, it.expiresAt, it.maxSubmissions.toInt(), it.submissions.toInt(),
+                    mail(it.email, it.codesSent, it.codeFailures))
             }
         }
     }

@@ -146,6 +146,51 @@ class DeviceFeaturesTest {
         assertEquals(Texts.BACKUP_CUT_OFF, vm.state.value.message)
     }
 
+    /** With an address the steps stay on screen; a refused one stands on the form, which keeps the input (spec/18 §10). */
+    @Test
+    fun shareLinkWithCode() = test {
+        val b = FakeBackend(withTotp = false)
+        val vm = unlocked(b)
+        vm.open("v:1")
+        advanceUntilIdle()
+        vm.openShare()
+        for (code in listOf(ErrorCode.MAIL_ADDRESS, ErrorCode.NO_MAIL)) {
+            b.shareError = code
+            vm.createShareLink("", "jo@example.net")
+            advanceUntilIdle()
+            assertEquals(Screen.Share("v:1"), vm.state.value.screen)
+            assertEquals(AppViewModel.messageOf(code), vm.state.value.sharing.problem)
+        }
+        b.shareError = ErrorCode.QUOTA // no problem of the address: a message
+        vm.createShareLink("", "jo@example.net")
+        advanceUntilIdle()
+        assertNull(vm.state.value.sharing.problem)
+        assertEquals(AppViewModel.messageOf(ErrorCode.QUOTA), vm.state.value.message)
+        b.shareError = null
+        vm.createShareLink("", " jo@example.net ")
+        advanceUntilIdle()
+        assertEquals("jo@example.net", b.shareDrafts.single().email)
+        val sent = vm.state.value.screen as Screen.LinkSent
+        assertEquals("jo@example.net", sent.email)
+        assertFalse(vm.state.value.toString().contains("jo@example.net"))
+        assertNull(vm.state.value.share)
+        assertNull("the old failure is gone", vm.state.value.message)
+        vm.back()
+        advanceUntilIdle()
+        assertEquals(Screen.Item("v:1"), vm.state.value.screen)
+        // Whoever goes on meanwhile stays there and still reads where the link must not go.
+        for ((email, said) in listOf("jo@example.net" to "Schick den Link nicht an jo@example.net.", "" to "Link kopiert.")) {
+            vm.openShare()
+            b.duringCall = { b.duringCall = {}; vm.openAddDevice() }
+            vm.createShareLink("", email)
+            advanceUntilIdle()
+            assertEquals(Screen.AddDevice, vm.state.value.screen)
+            assertTrue(vm.state.value.message!!.contains(said))
+            vm.open("v:1")
+            advanceUntilIdle()
+        }
+    }
+
     /** The share dialog starts like the desktop's, refuses an empty selection and passes the choices on. */
     @Test
     fun shareLinks() = test {
@@ -163,12 +208,12 @@ class DeviceFeaturesTest {
         assertEquals(168, sh.hours)
         assertEquals(1, sh.views)
         vm.editShare { it.copy(fields = emptySet(), urls = false) }
-        vm.createShareLink("")
+        vm.createShareLink("", "")
         advanceUntilIdle()
         assertTrue(b.shareDrafts.isEmpty())
         assertEquals("Wähle mindestens ein Feld, die Webseiten oder die Notizen.", vm.state.value.message)
         vm.editShare { it.copy(fields = setOf("0.1"), hours = 24, views = 2, notes = true) }
-        vm.createShareLink("pw")
+        vm.createShareLink("pw", " ")
         advanceUntilIdle()
         val d = b.shareDrafts.single()
         assertEquals(listOf("0.1"), d.fieldIds)
@@ -176,6 +221,7 @@ class DeviceFeaturesTest {
         assertEquals(2, d.maxViews)
         assertFalse("the item has no notes", d.notes)
         assertEquals("pw", d.password)
+        assertEquals("", d.email)
         assertFalse(d.toString().contains("pw"))
         assertEquals(Screen.Item("v:1"), vm.state.value.screen)
         assertNull(vm.state.value.share)

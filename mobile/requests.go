@@ -23,6 +23,9 @@ func (d *RequestLinkDraft) AddField(name string, concealed bool) {
 // SetPassword protects the form with a password.
 func (d *RequestLinkDraft) SetPassword(password string) { d.d.Password = &password }
 
+// SetEmail makes the sender confirm an address with a mailed code ("" or no call: none).
+func (d *RequestLinkDraft) SetEmail(address string) { d.d.Email = given(address) }
+
 // CreateRequestLink creates the request and puts its link on the clipboard.
 func (x *App) CreateRequestLink(draft *RequestLinkDraft) (*CreatedLink, error) {
 	if draft == nil {
@@ -40,6 +43,10 @@ type RequestLink struct {
 	ExpiresAt      string
 	MaxSubmissions int
 	Submissions    int
+	// Email, CodesSent and CodeFailures as in ShareLink.
+	Email        bool
+	CodesSent    int
+	CodeFailures int
 }
 
 // RequestLinkList is a list of requests.
@@ -60,7 +67,8 @@ func (x *App) RequestLinks() (*RequestLinkList, error) {
 	out := make([]RequestLink, 0, len(ls))
 	for _, l := range ls {
 		out = append(out, RequestLink{ID: l.ID, State: l.State, Purpose: deref(l.Purpose), VaultName: deref(l.VaultName),
-			ExpiresAt: l.ExpiresAt, MaxSubmissions: l.MaxSubmissions, Submissions: l.Submissions})
+			ExpiresAt: l.ExpiresAt, MaxSubmissions: l.MaxSubmissions, Submissions: l.Submissions, Email: l.Email,
+			CodesSent: l.CodesSent, CodeFailures: l.CodeFailures})
 	}
 	return &RequestLinkList{v: out}, nil
 }

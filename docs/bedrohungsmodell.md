@@ -223,7 +223,7 @@ Symbolon-Server kann dort trotzdem nichts unterschieben (M15; `TestRule_BR_Malic
 
 - **Freigabe-Link:** Der Schlüssel steht nur im Fragment des Links (`#…`), das der Browser nie an den Server schickt.
   Wer den Link sieht, kann den Inhalt lesen, außer es gibt zusätzlich ein Passwort, das über einen zweiten Weg geht
-  (M6). Ablauf, Abrufzahl und Widerruf setzt **nur der Server** durch.
+  (M6). Ablauf, Abrufzahl, Widerruf und die E-Mail-Bestätigung setzt **nur der Server** durch.
 - **Anfrage-Link:** Wer den Link hat, kann etwas einreichen. Wer eingereicht hat, ist **nicht** bestätigt
   ([spec/18](../spec/18-request-links.md) RL-3, M7 L1). Wichtige Werte auf einem zweiten Weg gegenprüfen.
 - Belege: `TestRule_A13_ShareLink`, `TestRule_M3_RequestLink`, `TestRule_MC_ReleaseWithoutCode`.

@@ -430,7 +430,8 @@ over another channel than the confirmed mailbox, MC-15, M12 S3); a malicious pag
   confirmation is on.
 - Native clients: `symbolon share-link create --email ADDR` and `symbolon request-link create --email ADDR`
   (check MC-3, seal MC-4, refuse if the server does not offer email confirmation); `list` shows email, codes sent
-  and wrong codes. Native opening of email links (OI-51, OI-173) will need the code step as well.
+  and wrong codes. The desktop and the Android app do the same with a field in the dialogs of both links and repeat MC-15
+  after creating one. Native opening of email links (OI-51, OI-173) will need the code step as well.
 
 ### 10.7 Threats and operation (MC-15, MC-16)
 
@@ -502,7 +503,6 @@ transport · MC-15 creator and operator duties · MC-16 off by default.
 
 ## 13. Follow-ups
 
-OI-11 (X-Wing on the page once WebCrypto ships it), OI-176 (email confirmation in the desktop and mobile apps),
-OI-170 (inbox in the apps),
+OI-11 (X-Wing on the page once WebCrypto ships it),
 OI-171 (org policy key for request links: forbid, require a password, caps; until then team policies do not cover
 them), OI-172 (files in submissions, with OI-50), OI-173 (native submitting without the page, like OI-51).

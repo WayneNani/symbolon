@@ -150,7 +150,7 @@ type Conn interface {
 	sync.AttachmentTransport
 	sync.PushTransport
 	// CreateShareLink stores a share link of the account (spec/08 §5); mail is the sealed address of a link with
-	// email confirmation (spec/18 §10), which the app does not create (OI-176): always nil.
+	// email confirmation (spec/18 §10), nil without.
 	CreateShareLink(ctx context.Context, id logs.ID, meta, blob, verifier, mail []byte) error
 	// ListShareLinks returns the account's share links as the server reports them.
 	ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, error)

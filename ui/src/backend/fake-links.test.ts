@@ -34,11 +34,11 @@ describe('FakeLinks', () => {
     expect(await code(links.revokeShareLink('nope'))).toBe('not-found');
     await links.revokeShareLink('s1');
     expect((await links.listShareLinks())[0]?.state).toBe('revoked');
-    const draft = { purpose: ' ', fields: [], vaultId: 'v', expiresHours: 1, maxSubmissions: 1, password: null };
+    const draft = { purpose: ' ', fields: [], vaultId: 'v', expiresHours: 1, maxSubmissions: 1, password: null, email: null };
     expect(await code(links.createRequestLink(draft))).toBe('invalid');
     const created = await links.createRequestLink({ ...draft, purpose: 'x' });
     expect((await links.listRequestLinks())[0]).toMatchObject({ id: created.id, vaultName: 'Persönlich' });
-    const share = { fieldIds: [], urls: false, notes: false, title: null, expiresHours: 1, maxViews: 1, password: null, allowPrivateKey: false };
+    const share = { fieldIds: [], urls: false, notes: false, title: null, expiresHours: 1, maxViews: 1, password: null, email: null, allowPrivateKey: false };
     expect(await code(links.createShareLink('i', share))).toBe('invalid');
     expect(await code(links.createShareLink('i', { ...share, notes: true }))).toBe('ok');
     links.clear();

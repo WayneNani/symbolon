@@ -11,6 +11,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/requestlink"
 	"github.com/WayneNani/symbolon/core/sharelink"
+	"github.com/WayneNani/symbolon/core/sync"
 )
 
 // submit plays the submitter of a request link: it opens the form through the memserver and sends values.
@@ -389,6 +390,86 @@ func TestShareLinks(t *testing.T) {
 	_, err = x.b.CreateShareLink(d.ID, ShareLinkDraft{URLs: true, ExpiresHours: 1, MaxViews: 1})
 	wantCode(t, err, CodeUnavailable)
 	x.clip.setErr = nil
+}
+
+// TestLinkMail (18 §10, OI-176): with an address both kinds of link open only with the code mailed to it; the lists
+// count codes without naming the address. A bad address and a server that mails nothing have codes of their own, and
+// nothing reaches the clipboard then.
+func TestLinkMail(t *testing.T) {
+	w, x := paired(t)
+	d, err := firstItem(x)
+	must(t, err)
+	share := ShareLinkDraft{URLs: true, ExpiresHours: 1, MaxViews: 1, Email: ptr(" Jo@Example.NET ")}
+	_, err = x.b.CreateShareLink(d.ID, share)
+	must(t, err)
+	l, err := sharelink.ParseFragment(strings.TrimPrefix(x.clip.get(), origin+sharelink.Path+"#"))
+	must(t, err)
+	o, err := sharelink.NewOpener(l, "")
+	must(t, err)
+	ctx := context.Background()
+	page := w.srv.Session(logs.ID{})
+	if _, _, err := page.OpenShareLink(ctx, l.ID, o.Access(), ""); err == nil {
+		t.Fatal("the share opened without a code")
+	}
+	must(t, page.SendShareLinkCode(ctx, l.ID, o.Access(), o.MailKey()))
+	if _, _, err := page.OpenShareLink(ctx, l.ID, o.Access(), "wrong"); err == nil {
+		t.Fatal("the share opened with a wrong code")
+	}
+	meta, blob, err := page.OpenShareLink(ctx, l.ID, o.Access(), w.srv.Mails()[0].Code)
+	must(t, err)
+	_, _, err = o.Open(meta, blob)
+	must(t, err)
+
+	request := wlan(x.personalID())
+	request.Email = ptr("ann@example.org")
+	_, err = x.b.CreateRequestLink(request)
+	must(t, err)
+	r, err := requestlink.ParseFragment(strings.TrimPrefix(x.clip.get(), origin+requestlink.Path+"#"))
+	must(t, err)
+	sub, err := requestlink.NewSubmitter(r, "")
+	must(t, err)
+	must(t, page.SendRequestLinkCode(ctx, r.ID, sub.Access(), sub.MailKey()))
+	for range 2 {
+		if _, _, err := page.OpenRequestLink(ctx, r.ID, sub.Access(), "wrong"); err == nil {
+			t.Fatal("the request opened with a wrong code")
+		}
+	}
+	if m := w.srv.Mails(); len(m) != 2 || m[0].Address != "Jo@example.net" || m[1].Address != "ann@example.org" {
+		t.Fatalf("mails %+v", m)
+	}
+
+	shares, err := x.b.ListShareLinks()
+	must(t, err)
+	requests, err := x.b.ListRequestLinks()
+	must(t, err)
+	if shares[0].LinkMail != (LinkMail{true, 1, 1}) || requests[0].LinkMail != (LinkMail{true, 1, 2}) {
+		t.Fatalf("lists %+v %+v", shares[0], requests[0])
+	}
+
+	before := x.clip.get()
+	refused := func(email *string, share, request Code) {
+		t.Helper()
+		_, err := x.b.CreateShareLink(d.ID, ShareLinkDraft{URLs: true, ExpiresHours: 1, MaxViews: 1, Email: email})
+		wantCode(t, err, share)
+		dr := wlan(x.personalID())
+		dr.Email = email
+		_, err = x.b.CreateRequestLink(dr)
+		wantCode(t, err, request)
+	}
+	refused(ptr("x@y"), CodeMailAddress, CodeMailAddress)
+	refused(ptr(""), CodeMailAddress, CodeMailAddress)
+	w.net.down = errInjected
+	refused(ptr("jo@example.net"), CodeUnknown, CodeUnknown)
+	w.net.down = nil
+	w.srv.DisableMailConfirm()
+	refused(ptr("jo@example.net"), CodeNoMail, CodeNoMail)
+	if x.clip.get() != before {
+		t.Fatal("a refused link reached the clipboard")
+	}
+	// Without an address the same answer of the server keeps its meaning.
+	if err := mailRefused(sync.ErrSequence, ""); err != sync.ErrSequence {
+		t.Fatal(err)
+	}
 }
 
 // TestShareLinkRules: a private SSH key is shared only when allowed; an org policy bounds links from its vaults

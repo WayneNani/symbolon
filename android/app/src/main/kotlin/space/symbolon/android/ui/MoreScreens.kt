@@ -62,7 +62,8 @@ internal fun CheckRow(text: String, checked: Boolean, enabled: Boolean = true, s
     Row(
         Modifier.fillMaxWidth()
             .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
-            .padding(vertical = 8.dp),
+            .heightIn(min = 48.dp).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
         Text(text, Modifier.padding(start = 8.dp).semantics { contentDescription = spoken })

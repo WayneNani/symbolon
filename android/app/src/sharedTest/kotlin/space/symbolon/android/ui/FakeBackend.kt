@@ -50,6 +50,7 @@ import space.symbolon.android.core.ItemDetail
 import space.symbolon.android.core.ItemDraft
 import space.symbolon.android.core.ItemSummary
 import space.symbolon.android.core.KeyAccess
+import space.symbolon.android.core.LinkMail
 import space.symbolon.android.core.LockState
 import space.symbolon.android.core.LogChange
 import space.symbolon.android.core.LogFork
@@ -856,10 +857,12 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     }
 
     val shareDrafts = mutableListOf<ShareDraft>()
-    private var links = listOf(ShareLinkInfo("l1", "active", "2026-11-20T10:00:00Z", "2026-11-27T10:00:00Z", 1, 0, ""))
+    var shareError: ErrorCode? = null
+    private var links = listOf(ShareLinkInfo("l1", "active", "2026-11-20T10:00:00Z", "2026-11-27T10:00:00Z", 1, 0, "", LinkMail(1, 0)))
 
     override fun createShareLink(itemId: String, draft: ShareDraft): CreatedLink {
         locked()
+        shareError?.let { throw BackendException(it) }
         shareDrafts += draft
         return CreatedLink("l2", "2026-11-30T10:00:00Z", 30)
     }

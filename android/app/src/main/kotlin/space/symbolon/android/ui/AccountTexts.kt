@@ -175,6 +175,9 @@ object AccountTexts {
     const val READ_ONLY = "In diesen Tresor kannst du gerade nicht schreiben."
     const val REQUEST_NEW = "Neue Anfrage"
     const val REQUEST_BODY = "Jemand ohne Konto schickt dir über einen Link Werte. Sie landen hier unter „Eingegangen“."
+    const val MAIL_CODE = "Beim Öffnen kommt ein Code an diese Adresse. Das prüft nur der Server; stärker schützt ein Passwort."
+    const val MAIL_CHANNEL = "Schick den Link deshalb nicht an dieselbe Adresse, sondern zum Beispiel per Messenger."
+    const val MAIL_NO_PROOF = "Von wem eine Antwort stammt, beweist der Code nicht."
     const val REQUEST_INVALID = "Das geht so nicht. Kürze den Zweck oder die Namen der Felder; jeder Name geht nur einmal."
 
     fun received(s: Submission, zone: ZoneId = ZoneId.systemDefault()): String =

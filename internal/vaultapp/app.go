@@ -73,8 +73,12 @@ type Config struct {
 	AgentSocket string
 	// OnSSH is called when the state of the SSH agent's dialog changes: attention is true when the agent needs the
 	// user (a confirmation dialog opened, a sign request waits for the unlock) and false when that dialog closed or
-	// the unlock ended (every true is followed by one false). It must not call back into the App synchronously.
+	// the unlock ended. After an unlock that needs the user in the app (a PIN, a security key) no false follows: the next change
+	// of the lock ends the attention. It must not call back into the App synchronously.
 	OnSSH func(attention bool)
+	// OnAgentRequest is called with true when a request of an AI agent was found that was not open before, and with false once
+	// none is open any more (spec/17 §10). It must not call back into the App synchronously.
+	OnAgentRequest func(open bool)
 	// OnBrokenChain is called when a question about a damaged chain of item changes opens (attention true) or closes
 	// (Bindings.GetBrokenChain). It must not call back into the App synchronously.
 	OnBrokenChain func(attention bool)
@@ -138,11 +142,14 @@ type App struct {
 	secrets    *browserext.Limiter
 	// decidedAgents are the agent requests this app decided while it runs (agents.go, OI-240).
 	decidedAgents map[logs.ID]bool
-	typing        typingHost         // Auto-Type (autotype.go)
-	imp           *importState       // the open import dialog (imports.go)
-	importBusy    bool               // an import worker runs (one at a time)
-	idpCancel     context.CancelFunc // ends the IdP login that waits for the browser (idp.go)
-	keyCancel     context.CancelFunc // ends the running security-key ceremony of the session (securitykey.go)
+	// toldAgents are the hashes of the open agent requests that OnAgentRequest reported.
+	toldAgents map[string]bool
+	quiet      atomic.Bool        // Settings.Quiet
+	typing     typingHost         // Auto-Type (autotype.go)
+	imp        *importState       // the open import dialog (imports.go)
+	importBusy bool               // an import worker runs (one at a time)
+	idpCancel  context.CancelFunc // ends the IdP login that waits for the browser (idp.go)
+	keyCancel  context.CancelFunc // ends the running security-key ceremony of the session (securitykey.go)
 	// setupRefused: the last resume of a stored setup with keys was refused by the server (keysetup.go); only then
 	// may CancelSetup delete it.
 	setupRefused bool
@@ -197,6 +204,9 @@ func New(cfg Config) *App {
 	if cfg.OnBrokenChain == nil {
 		cfg.OnBrokenChain = func(bool) {}
 	}
+	if cfg.OnAgentRequest == nil {
+		cfg.OnAgentRequest = func(bool) {}
+	}
 	if cfg.OnSSH == nil {
 		cfg.OnSSH = func(bool) {}
 	}
@@ -204,7 +214,7 @@ func New(cfg Config) *App {
 		cfg.Storage = logs.StorageSoftware
 	}
 	a := &App{cfg: cfg, dir: cfg.Dir, clip: &clipper{cb: cfg.Clipboard, clock: cfg.Clock, after: cfg.ClipboardTimeout},
-		secrets: browserext.NewLimiter(secretWindows...), decidedAgents: map[logs.ID]bool{}, gate: newLockGate()}
+		secrets: browserext.NewLimiter(secretWindows...), decidedAgents: map[logs.ID]bool{}, toldAgents: map[string]bool{}, gate: newLockGate()}
 	a.idle = &idleTimer{clock: cfg.Clock, lock: a.Lock}
 	a.agent = newAgentHost(a)
 	return a
@@ -249,6 +259,7 @@ func (a *App) lockLocked() {
 	if a.s == nil {
 		return
 	}
+	a.tellAgents(nil) // what was open is not watched any more
 	a.agentLockLocked()
 	a.browserLockLocked()
 	a.stopAutoTypeLocked(autotype.ReasonLocked)

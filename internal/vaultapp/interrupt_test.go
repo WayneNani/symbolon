@@ -721,7 +721,7 @@ func TestLockDuringKeyRegistration(t *testing.T) {
 		must(t, x.b.Lock())
 		must(t, x.b.UnlockWithSecurityKey(""))
 		st.arm("AppendLog", 1, before)
-		reached, err := x.lockDuring(st, func() error { return x.b.RegisterKeyAuthority("", "Schlüssel") })
+		reached, err := x.lockDuring(st, func() error { return x.register("Schlüssel") })
 		if !reached || err == nil {
 			t.Fatalf("before %v: reached %v, %v", before, reached, err)
 		}
@@ -729,7 +729,7 @@ func TestLockDuringKeyRegistration(t *testing.T) {
 			t.Fatalf("before %v: %d revoked", before, got)
 		}
 		must(t, x.b.UnlockWithSecurityKey(""))
-		must(t, x.b.RegisterKeyAuthority("", "Schlüssel"))
+		must(t, x.register("Schlüssel"))
 		pk := passkeys(x)
 		if len(pk) != 1 {
 			t.Fatalf("before %v: %d passkeys", before, len(pk))

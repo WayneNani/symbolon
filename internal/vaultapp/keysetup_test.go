@@ -910,7 +910,7 @@ func TestRestoreOptions(t *testing.T) {
 		t.Fatalf("storage without the authority %q", o.Storage)
 	}
 	// An authority that registered no storage (a passkey, AU-1): the configured one as well.
-	must(t, x.b.RegisterKeyAuthority("", "k"))
+	must(t, x.register("k"))
 	rec.Authority = *s.rec.SecurityKeys[1].Authority
 	if o := x.app.restoreOptions(s.ps, &rec, s.d.Log()); o.Storage != x.app.cfg.Storage {
 		t.Fatalf("storage of a passkey %q", o.Storage)

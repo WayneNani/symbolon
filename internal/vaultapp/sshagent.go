@@ -366,8 +366,11 @@ type unlocker struct{ a *App }
 
 func (u unlocker) Unlock(ctx context.Context) bool {
 	u.a.cfg.OnSSH(true)
-	defer u.a.cfg.OnSSH(false) // balanced, like the confirmation dialog: the UI's attention ends with the prompt
-	return u.a.Unlock(ctx) == nil
+	err := u.a.Unlock(ctx)
+	if err == nil || codeOf(err) == CodeCancelled {
+		u.a.cfg.OnSSH(false) // the attention ends with the prompt
+	} // else the user has to unlock in the app, with a PIN or a security key: the attention stays until the lock changes
+	return err == nil
 }
 
 // agentStatus is getSshAgent.

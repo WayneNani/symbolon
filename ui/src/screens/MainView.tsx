@@ -185,36 +185,25 @@ export function MainView() {
         className={cn(
           'grid min-h-0',
           view.kind === 'items' && 'grid-cols-[330px_1fr]',
-          (alarm || keyOffer) && 'grid-rows-[auto_1fr]',
+          alarm && 'grid-rows-[auto_1fr]',
         )}
       >
-        {(alarm || keyOffer) && (
-          <div className={cn('flex flex-col', view.kind === 'items' && 'col-span-2')}>
-            {alarm && (
-              <div role="alert" className="flex items-center gap-2.5 bg-bad-soft px-[22px] py-2 text-[13px] text-bad">
-                <Icon name="alert" />
-                <p className="m-0 min-w-0 flex-1 font-semibold">{t('alerts.banner')}</p>
-                {view.kind !== 'alerts' && (
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      setView({ kind: 'alerts' });
-                    }}
-                  >
-                    {t('alerts.banner.open')}
-                  </Button>
-                )}
-              </div>
-            )}
-            {keyOffer && (
-              <KeyAuthorityOffer
-                onOpen={() => {
-                  setView({ kind: 'settings' });
+        {alarm && (
+          <div
+            role="alert"
+            className={cn('flex items-center gap-2.5 bg-bad-soft px-[22px] py-2 text-[13px] text-bad', view.kind === 'items' && 'col-span-2')}
+          >
+            <Icon name="alert" />
+            <p className="m-0 min-w-0 flex-1 font-semibold">{t('alerts.banner')}</p>
+            {view.kind !== 'alerts' && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setView({ kind: 'alerts' });
                 }}
-                onLater={() => {
-                  setOfferLater(true);
-                }}
-              />
+              >
+                {t('alerts.banner.open')}
+              </Button>
             )}
           </div>
         )}
@@ -320,6 +309,13 @@ export function MainView() {
             setNewVault(false);
             setView({ kind: 'items', scope: { kind: 'vault', vaultId } });
             refresh();
+          }}
+        />
+      )}
+      {keyOffer && (
+        <KeyAuthorityOffer
+          onLater={() => {
+            setOfferLater(true);
           }}
         />
       )}

@@ -66,6 +66,23 @@ func TestSettings(t *testing.T) {
 	if x.clip.get() != "" {
 		t.Fatal("the clipboard was not cleared after 10 s")
 	}
+	// Quiet is known while locked too; only an unlock or a change sets it.
+	if x.app.Quiet() {
+		t.Fatal("quiet by default")
+	}
+	quiet := Settings{IdleLockMinutes: 2, ClipboardSeconds: 10, BreachCheck: true, Quiet: true}
+	must(t, x.b.SetSettings(quiet))
+	x.app.quiet.Store(false)
+	must(t, x.b.Lock())
+	must(t, x.b.Unlock())
+	if st, err := x.b.GetSettings(); err != nil || st != quiet || !x.app.Quiet() {
+		t.Fatalf("quiet %+v, %v", st, err)
+	}
+	quiet.Quiet = false
+	must(t, x.b.SetSettings(quiet))
+	if x.app.Quiet() {
+		t.Fatal("still quiet")
+	}
 	w.clock.advance(2 * time.Minute)
 	if x.app.LockState() != Locked {
 		t.Fatal("not locked after 2 minutes")

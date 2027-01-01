@@ -11,7 +11,9 @@ export const deSettings = {
   'settings.breach.hint':
     'Prüft Passwörter im Sicherheitsbericht gegen bekannte Leaks. Es verlässt nur der Anfang eines Hashes das Gerät (5 Zeichen), nie ein Passwort.',
   'settings.breach.unavailable': 'Diese Version bringt keine Leak-Prüfung mit.',
-  'settings.notifications': 'Die Desktop-App bekommt keine Benachrichtigungen; sie synchronisiert beim Entsperren und bei Benutzung.',
+  'settings.notifications': 'Meldungen auf diesem Computer zeigen',
+  'settings.notifications.hint':
+    'Wenn ein KI-Agent, ein Programm oder ein Browser auf dich wartet und du gerade in einem anderen Fenster bist. Anfragen von KI-Agenten sieht die App nur, solange sie entsperrt ist; sonst meldet sie nur dein Handy.',
   'settings.devices': 'Geräte',
   'settings.devices.hint': 'Ein entferntes Gerät verliert sofort den Zugang; dabei bekommt das Konto neue Schlüssel.',
   'settings.devices.current': 'dieses Gerät',
@@ -38,12 +40,15 @@ export const deSettings = {
   'settings.saved': 'Gespeichert',
   'settings.securityKey': 'Sicherheitsschlüssel',
   'settings.securityKey.hint':
-    'Entsperrt dieses Gerät statt der Systemanmeldung, mit Berührung und PIN eines Schlüssels. Mehrere Schlüssel sind möglich, jeder entsperrt allein; die Systemanmeldung bleibt, bis du sie abschaltest. Der Server erfährt davon nichts.',
+    'Entsperrt dieses Gerät statt der Systemanmeldung, mit Berührung und PIN eines Schlüssels. Mehrere Schlüssel sind möglich, jeder entsperrt allein; die Systemanmeldung bleibt, bis du sie abschaltest.',
   'settings.securityKey.keys': 'Eingetragene Schlüssel',
   'settings.securityKey.key': 'Schlüssel {number}',
   'settings.securityKey.model': '{model} · Herkunft bestätigt',
   'settings.securityKey.unconfirmed': 'Herkunft nicht bestätigt',
   'settings.securityKey.enroll': 'Angeschlossenen Schlüssel einrichten',
+  'settings.securityKey.enroll.deviceOnly': 'Nur für dieses Gerät, nicht für das Konto',
+  'settings.securityKey.enroll.hint':
+    'Der Schlüssel entsperrt dieses Gerät (vier Berührungen) und wird ein Schlüssel zu deinem Konto (zwei weitere): Wer ihn und seine PIN hat, kann von überall ein neues Gerät hinzufügen. Dieses bleibt unbestätigt, und alle deine Geräte erfahren davon.',
   'settings.securityKey.enrollMore': 'Weiteren Schlüssel hinzufügen',
   'settings.securityKey.full': 'Es sind bereits {max} Schlüssel eingetragen, mehr geht nicht.',
   'settings.securityKey.single':
@@ -62,16 +67,13 @@ export const deSettings = {
     'Deine Schlüssel schützen bisher nur dieses Gerät. Als Kontoschlüssel registriert, melden sie dich auch auf einem neuen Gerät an.',
   'settings.securityKey.register': 'Als Kontoschlüssel registrieren',
   'settings.securityKey.registerLabel': '{name} als Kontoschlüssel registrieren',
-  'settings.securityKey.register.hint':
-    'Schließe nur „{name}“ an. Zwei Berührungen; danach kann sich der Schlüssel mit seiner PIN auch auf einem neuen Gerät anmelden. Ein solches Gerät bleibt unbestätigt, und alle deine Geräte erfahren davon.',
-  'settings.securityKey.register.name': 'Name im Konto',
   'settings.securityKey.register.default': 'Sicherheitsschlüssel',
-  'settings.securityKey.register.start': 'Registrieren',
   'settings.securityKey.register.done': 'Der Schlüssel ist jetzt ein Kontoschlüssel',
   'settings.securityKey.decline': 'Nur für dieses Gerät',
-  'settings.securityKey.declineLabel': '{name} nur für dieses Gerät verwenden',
-  'settings.securityKey.declined': '„{name}“ schützt nur dieses Gerät',
+  'settings.securityKey.declined': 'Nur für dieses Gerät: {name}',
   'settings.securityKey.added': 'Sicherheitsschlüssel eingerichtet',
+  'settings.securityKey.addedOnly': 'Der Schlüssel entsperrt dieses Gerät, ist aber noch kein Kontoschlüssel. {reason}',
+  'settings.securityKey.added.later': 'Das geht erst auf einem bestätigten Gerät mit Verbindung zum Server.',
   'settings.securityKey.removed': 'Schlüssel entfernt',
   'settings.securityKey.keysOnly': 'Nur noch mit Sicherheitsschlüssel entsperren',
   'settings.securityKey.keysOnly.title': 'Nur noch mit Sicherheitsschlüssel entsperren?',
@@ -98,8 +100,15 @@ export const deSettings = {
   'securityKey.register.secret': 'Geheimnis für die Anmeldung erzeugen',
   'securityKey.continue': 'Weiter',
   'securityKey.touch': 'Berühre den Sicherheitsschlüssel …',
-  'securityKey.offer':
-    'Mach deinen Sicherheitsschlüssel zum Kontoschlüssel: Dann meldest du dich mit ihm auch auf einem neuen Gerät an.',
-  'securityKey.offer.open': 'Einrichten',
+  'securityKey.authority.title': 'Schlüssel im Konto eintragen',
+  'securityKey.authority.key': '{names} entsperrt schon dieses Gerät. Jetzt wird er auch ein Schlüssel zu deinem Konto.',
+  'securityKey.authority.keys':
+    '{names} entsperren schon dieses Gerät. Jetzt werden sie auch Schlüssel zu deinem Konto. Schließe zuerst einen davon an.',
+  'securityKey.authority.and': ' und ',
+  'securityKey.authority.meaning':
+    'Wer einen Kontoschlüssel und seine PIN hat, kann von überall ein neues Gerät hinzufügen. Dieses bleibt unbestätigt, und alle deine Geräte erfahren davon.',
+  'securityKey.authority.unconfirmed':
+    'Die Herkunft von {names} ist nicht bestätigt (Software-Authentifikator oder unbekanntes Modell). Trage ihn nur ein, wenn du ihm vertraust.',
+  'securityKey.authority.start': 'Eintragen',
   'securityKey.offer.later': 'Später',
 } as const;

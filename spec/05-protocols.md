@@ -61,9 +61,9 @@ before anything reaches the server.
 7. Unless the user chose "protect only this device": each key of steps 3 and 4 is registered as a passkey authority
    (SK-4 with 07 KS-13a, both salts; two touches; the KS-14c result of the anchor carries over because the probe of
    KS-14f finds both credentials on the same connection) and its authority entry is added to the record. Each anchor
-   entry is removed after the first unlock with the authority entry of the same key (07 KS-14f). The app offers the
-   registration after the setup and on every unlock until it succeeds or the user keeps the key a lock of this
-   device only (`RegisterKeyAuthority`, `DeclineKeyAuthority` in `internal/vaultapp/keyauthority.go`). If the server
+   entry is removed after the first unlock with the authority entry of the same key (07 KS-14f). The app asks for the
+   registration in a dialog right after the setup and after every unlock until it succeeds or the user keeps the key a
+   lock of this device only (`RegisterKeyAuthority`, `DeclineKeyAuthority` in `internal/vaultapp/keyauthority.go`). If the server
    stored the credential but the authority entry cannot be appended (the device locked, the upload failed, the server
    reported another credential id), the app revokes the authority id at the server again (SK-4 step 5).
 

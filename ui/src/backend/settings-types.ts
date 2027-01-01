@@ -8,6 +8,8 @@ export interface Settings {
   breachCheck: boolean;
   /** False when the app has no client for the breach check; the switch is then read-only. Ignored by setSettings. */
   breachAvailable: boolean;
+  /** No notifications of the desktop (spec/17 §10). */
+  quiet: boolean;
 }
 
 /** What removing a device does (05 §6): the account rotates and every vault and org log is re-anchored. */

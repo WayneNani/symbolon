@@ -11,8 +11,7 @@ import (
 
 // Device-local settings of the app (OI-75): idle lock, clipboard clearing and the breach check. They are sealed
 // under K_state like the favourites (07 KS-8, CS-2), so that a program with write access to the data directory cannot
-// stretch the idle lock unnoticed; they take effect at the next unlock and when changed. Notifications are not part
-// of the desktop app (spec/17 §10).
+// stretch the idle lock unnoticed; they take effect at the next unlock and when changed.
 const (
 	fileSettings     = "settings"
 	minIdleMinutes   = 1
@@ -32,6 +31,8 @@ type Settings struct {
 	BreachCheck      bool `json:"breachCheck"`
 	// BreachAvailable is false when the app has no client for the breach check (read-only).
 	BreachAvailable bool `json:"breachAvailable"`
+	// Quiet switches the desktop's notifications off (spec/17 §10).
+	Quiet bool `json:"quiet"`
 }
 
 type settingsWire struct {
@@ -39,6 +40,7 @@ type settingsWire struct {
 	Idle      uint64 `cbor:"idle_minutes"`
 	Clipboard uint64 `cbor:"clipboard_seconds"`
 	Breach    bool   `cbor:"breach_check"`
+	Quiet     bool   `cbor:"quiet,omitempty"`
 }
 
 // defaults are the settings of a device that never changed them.
@@ -81,7 +83,7 @@ func (s *session) loadSettings() error {
 	}
 	st := Settings{IdleLockMinutes: int(min(w.Idle, maxIdleMinutes+1)),
 		ClipboardSeconds: int(min(w.Clipboard, maxClipSeconds+1)),
-		BreachCheck:      w.Breach, BreachAvailable: s.settings.BreachAvailable}
+		BreachCheck:      w.Breach, BreachAvailable: s.settings.BreachAvailable, Quiet: w.Quiet}
 	if checkSettings(st) != nil {
 		return sync.ErrState
 	}
@@ -94,7 +96,12 @@ func (a *App) applySettings(st Settings) {
 	a.cfg.IdleTimeout = time.Duration(st.IdleLockMinutes) * time.Minute
 	a.cfg.ClipboardTimeout = time.Duration(st.ClipboardSeconds) * time.Second
 	a.clip.setAfter(a.cfg.ClipboardTimeout)
+	a.quiet.Store(st.Quiet)
 }
+
+// Quiet reports whether the user switched the notifications off; while locked, as it was at the last unlock. It takes no lock:
+// the host asks in the callbacks of Config.
+func (a *App) Quiet() bool { return a.quiet.Load() }
 
 // setSettings checks, stores and applies new settings; the idle timer restarts with the new time.
 func (s *session) setSettings(st Settings) error {
@@ -103,7 +110,7 @@ func (s *session) setSettings(st Settings) error {
 	}
 	st.BreachAvailable = s.settings.BreachAvailable
 	w := settingsWire{V: settingsVersion, Idle: uint64(st.IdleLockMinutes), //nolint:gosec // G115: checked
-		Clipboard: uint64(st.ClipboardSeconds), Breach: st.BreachCheck} //nolint:gosec // G115: checked
+		Clipboard: uint64(st.ClipboardSeconds), Breach: st.BreachCheck, Quiet: st.Quiet} //nolint:gosec // G115: checked
 	if err := s.saveFile(fileSettings, w); err != nil {
 		return err
 	}

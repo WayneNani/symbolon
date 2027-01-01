@@ -101,8 +101,9 @@ func TestKeyNames(t *testing.T) {
 	relock()
 	name("Schlüsselbund")
 
-	must(t, x.b.RegisterKeyAuthority("", "Kontoschlüssel"))
-	id = name("Kontoschlüssel")
+	// In the account the key is called as on this device.
+	must(t, x.register("ohne Namen"))
+	id = name("Schlüsselbund")
 	must(t, x.b.RenameSecurityKey(id, "Zuhause"))
 	relock() // the anchor goes, and the name it had
 	name("Zuhause")
@@ -113,7 +114,7 @@ func TestKeyNames(t *testing.T) {
 	must(t, err)
 	pk := passkeys(x)[0].ID.String()
 	i := slices.IndexFunc(report.Devices, func(d DeviceView) bool { return d.ID == pk })
-	if i < 0 || report.Devices[i].Name != "Zuhause" || report.Devices[i].Registered != "Kontoschlüssel" {
+	if i < 0 || report.Devices[i].Name != "Zuhause" || report.Devices[i].Registered != "Schlüsselbund" {
 		t.Fatalf("devices %+v", report.Devices)
 	}
 	unknown := logs.NewID()

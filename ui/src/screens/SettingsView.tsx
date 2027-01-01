@@ -25,7 +25,7 @@ export function SettingsSection() {
   return <SettingsView settings={settings} />;
 }
 
-/** Device-local settings (OI-75): idle lock, clipboard clearing, breach check. Every change is stored at once. */
+/** Device-local settings (OI-75): idle lock, clipboard clearing, breach check, notifications. Every change is stored at once. */
 export function SettingsView({ settings }: { settings: SettingsBackend }) {
   const { t } = useI18n();
   const load = useCallback(() => settings.getSettings(), [settings]);
@@ -50,7 +50,6 @@ export function SettingsView({ settings }: { settings: SettingsBackend }) {
       <SecurityKeySection />
       <AutoTypeSettingsSection />
       <AccountDeletionSection />
-      <p className="m-0 text-sm text-muted">{t('settings.notifications')}</p>
     </section>
   );
 }
@@ -112,6 +111,23 @@ function Form({ settings, current, onSaved }: { settings: SettingsBackend; curre
           {t('settings.breach')}
           <span id="breach-hint" className="block text-xs text-muted">
             {current.breachAvailable ? t('settings.breach.hint') : t('settings.breach.unavailable')}
+          </span>
+        </span>
+      </label>
+      <label className="flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="mt-1"
+          checked={!current.quiet}
+          aria-describedby="notifications-hint"
+          onChange={() => {
+            save({ ...current, quiet: !current.quiet });
+          }}
+        />
+        <span>
+          {t('settings.notifications')}
+          <span id="notifications-hint" className="block text-xs text-muted">
+            {t('settings.notifications.hint')}
           </span>
         </span>
       </label>

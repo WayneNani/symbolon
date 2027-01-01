@@ -34,6 +34,12 @@ describe('SettingsView', () => {
     await waitFor(async () => {
       expect((await settings.getSettings()).breachCheck).toBe(true);
     });
+    const notes = view().getByRole<HTMLInputElement>('checkbox', { name: /Meldungen auf diesem Computer zeigen/ });
+    expect(notes.checked).toBe(true);
+    await user.click(notes);
+    await waitFor(async () => {
+      expect((await settings.getSettings()).quiet).toBe(true);
+    });
     expect(screen.getAllByText('Gespeichert').length).toBeGreaterThan(0);
   });
 
@@ -48,7 +54,7 @@ describe('SettingsView', () => {
     await user.selectOptions(view().getByRole('combobox', { name: 'Sperren nach Leerlauf' }), '1');
     expect(await screen.findByText('Der Dienst ist gerade nicht erreichbar.')).toBeTruthy();
     expect((await settings.getSettings()).idleLockMinutes).toBe(5);
-    await expect(settings.setSettings({ idleLockMinutes: 99, clipboardSeconds: 30, breachCheck: false, breachAvailable: true })).rejects.toThrow();
+    await expect(settings.setSettings({ idleLockMinutes: 99, clipboardSeconds: 30, breachCheck: false, breachAvailable: true, quiet: false })).rejects.toThrow();
   });
 
   it('shows a failed load with a retry, and nothing without settings', async () => {

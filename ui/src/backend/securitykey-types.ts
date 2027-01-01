@@ -112,11 +112,12 @@ export interface SecurityKeyBackend {
   /**
    * Registers the one connected key, which must already unlock this device, as a passkey authority of the account
    * (unlocked only; 05 §1.1 step 7, 07 KS-13a): two touches, the PIN as for enrollSecurityKey. name is the passkey's
-   * name in the account (not empty). Rejects "security-key-unknown" for a key that does not unlock this device,
+   * name in the account (not empty). Rejects "security-key-unknown" for a key that is not one of
+   * keys (their ids), "security-key-unconfirmed" for one of unconfirmed origin unless the user accepted that (anyway, SK-4a),
    * "security-key" without or with more than one connected key, "invalid" for an empty name or without a key that can
    * be registered, "unavailable" offline, and as enrollSecurityKey otherwise.
    */
-  registerKeyAuthority(pin: string, name: string): Promise<void>;
+  registerKeyAuthority(pin: string, name: string, keys: readonly string[], anyway: boolean): Promise<void>;
   /**
    * Keeps the key id a lock of this device only (unlocked only; 05 §1.1 step 1): the app stops offering its
    * registration. Rejects "not-found" for an unknown id.

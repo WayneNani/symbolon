@@ -345,7 +345,7 @@ class ScreensTest {
         scrollTo(hasText(AccountTexts.MAIL_CHANNEL))
         screen("100-share-mail")
         compose.onNodeWithText("Link erstellen").performClick()
-        waitForNode(AppViewModel.messageOf(ErrorCode.NO_MAIL))
+        waitFor(AppViewModel.messageOf(ErrorCode.NO_MAIL))
         screen("101-share-no-mail")
         b.shareError = null
         compose.onNodeWithText("Link erstellen").performClick()

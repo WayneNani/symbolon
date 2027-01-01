@@ -160,18 +160,15 @@ func (a accountServer) GetGossip(ctx context.Context, m *symbolonv1.GetGossipReq
 
 type vaultServer struct{ *server }
 
-// vaultAccess returns the caller's identity after checking that the vault is visible to it; a missing or invisible
-// vault is PermissionDenied (the caller cannot tell which).
+// vaultAccess returns the caller's identity if checkAccess found the vault visible to it; a missing or invisible vault is
+// PermissionDenied (the caller cannot tell which).
 func (v vaultServer) vaultAccess(ctx context.Context, vault store.ID) (store.Identity, error) {
 	id, err := identity(ctx)
 	if err != nil {
 		return id, err
 	}
-	if _, err := v.st.VaultRole(ctx, id, vault); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return id, store.ErrForbidden
-		}
-		return id, err
+	if ctx.Value(vaultKey{}) != vault {
+		return id, store.ErrForbidden
 	}
 	return id, nil
 }

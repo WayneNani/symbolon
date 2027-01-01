@@ -11,7 +11,7 @@ import (
 
 // IdP policy (spec/24 IP-11…IP-15): the mirror of an org's idp policy value, the links of org
 // vaults, the logins per (account, device authority, org) and the subject bindings. The gate itself is in the role
-// functions of the database; IdPGate gives the API its explicit error.
+// functions of the database; Access gives the API its explicit error.
 
 // ErrIdPRefused: a login the database refuses: another subject is bound to the account in the org (IP-12), or the
 // login has already run out.
@@ -176,32 +176,24 @@ func (s *Store) IdPMirror(ctx context.Context, id Identity, org ID) (OrgIdP, err
 	return *v.IdP, nil
 }
 
-// IdPGate reports the org whose gate refuses the session for a request naming org and/or vault (zero IDs for
-// none), and whether one does (IP-14): the account is an admitted member of a mirrored org (directly, or through
-// the org a vault it is a member of is linked to) and holds no unexpired login.
-func (s *Store) IdPGate(ctx context.Context, id Identity, org, vault ID) (ID, bool, error) {
-	var gated ID
-	var refused bool
+// Access is what the database says about a session and the org and vault its request names.
+type Access struct {
+	Gated ID   // the org whose IdP gate refuses the session, zero: none
+	Vault bool // the caller has a role in the vault
+}
+
+// Access checks a request that names org and/or vault (zero IDs for none). The gate (IP-14) refuses an admitted member
+// of a mirrored org (directly, or through the org a vault it is a member of is linked to) without an unexpired login.
+func (s *Store) Access(ctx context.Context, id Identity, org, vault ID) (Access, error) {
+	var gated pgtype.UUID
+	var a Access
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
-		var linked pgtype.UUID
-		if err := tx.QueryRow(ctx, "select app.vault_idp_org($1)", uid(vault)).Scan(&linked); err != nil {
-			return err
-		}
-		for _, o := range []pgtype.UUID{{Bytes: org, Valid: org != (ID{})}, linked} {
-			if !o.Valid {
-				continue
-			}
-			if err := tx.QueryRow(ctx, "select app.idp_gated($1)", o).Scan(&refused); err != nil {
-				return err
-			}
-			if refused {
-				gated = o.Bytes
-				return nil
-			}
-		}
-		return nil
+		return tx.QueryRow(ctx, `select case when app.idp_gated($1) then $1 when app.idp_gated(l.org) then l.org end,
+		                                app.vault_role($2) is not null
+		                           from app.vault_idp_org($2) l (org)`, optUID(org), optUID(vault)).Scan(&gated, &a.Vault)
 	})
-	return gated, refused, err
+	a.Gated = gated.Bytes
+	return a, err
 }
 
 // ClearOrgIdP drops the mirror of an org with its logins and subject bindings as the operator (IP-15: the escape

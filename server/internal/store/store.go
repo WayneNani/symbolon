@@ -1,5 +1,6 @@
 // Package store is the only way to the database (depguard). Every query runs in a transaction whose RLS identity
-// (account and session privileges) is set first, transaction-local, so a pooled connection never carries it on.
+// (account and session privileges) is set first, transaction-local, so a pooled connection never carries it on. Single
+// calls of definer functions that ask for no identity (session lookup, nonces, purges) run without.
 //
 // The store treats every log entry, head, blob, envelope and pairing message as opaque bytes. The database
 // enforces sizes, one write per position, sequence continuity (triggers) and access (RLS); the store maps its
@@ -147,53 +148,90 @@ func checkTLSConfig(c *tls.Config) error {
 
 type snapshotKey struct{}
 
+// snapshot is the open transaction of Snapshot and the identity it runs under.
+type snapshot struct {
+	tx  pgx.Tx
+	who settings
+}
+
+var errOtherIdentity = errors.New("store: a snapshot has one identity")
+
 // Snapshot runs fn in one transaction: every call of the store with the context it passes sees the same state of the
-// database and is committed with the others, or not at all. The calls come one after the other.
-func (s *Store) Snapshot(ctx context.Context, fn func(context.Context) error) error {
-	return mapErr(pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
-		return fn(context.WithValue(ctx, snapshotKey{}, tx))
-	}))
+// database and is committed with the others, or not at all. The calls come one after the other, all with the identity id.
+func (s *Store) Snapshot(ctx context.Context, id Identity, fn func(context.Context) error) error {
+	who := settingsOf(&id)
+	tx, err := s.begin(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, who)
+	if err != nil {
+		return err
+	}
+	return finish(ctx, tx, func(tx pgx.Tx) error { return fn(context.WithValue(ctx, snapshotKey{}, snapshot{tx, who})) })
 }
 
 // tx runs fn in one transaction. A nil identity is an anonymous request: app.current_account_id() is null and only
 // the definer functions for sign-in, recovery and pairing are usable.
 func (s *Store) tx(ctx context.Context, id *Identity, fn func(pgx.Tx) error) error {
-	begin := s.pool.Begin
-	if outer, ok := ctx.Value(snapshotKey{}).(pgx.Tx); ok {
-		begin = outer.Begin // a savepoint: an error undoes only this part
+	var tx pgx.Tx
+	var err error
+	who := settingsOf(id)
+	if outer, ok := ctx.Value(snapshotKey{}).(snapshot); !ok {
+		tx, err = s.begin(ctx, pgx.TxOptions{}, who)
+	} else if outer.who != who {
+		err = errOtherIdentity
+	} else {
+		tx, err = outer.tx.Begin(ctx) // a savepoint: an error undoes only this part
 	}
-	tx, err := begin(ctx)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if err := setIdentity(ctx, tx, id); err != nil {
-		return err
+	return finish(ctx, tx, fn)
+}
+
+// begin opens a transaction under the identity who, in one round trip.
+func (s *Store) begin(ctx context.Context, opts pgx.TxOptions, who settings) (pgx.Tx, error) {
+	b := &pgx.Batch{}
+	b.BeginTx(opts)
+	b.Queue(setIdentity, who.args()...)
+	res := s.pool.SendBatch(ctx, b)
+	tx := res.Tx()
+	if err := res.Close(); err != nil {
+		_ = tx.Rollback(ctx)
+		return nil, err
 	}
+	return tx, nil
+}
+
+// finish runs fn in tx and commits it, or undoes it after an error.
+func finish(ctx context.Context, tx pgx.Tx, fn func(pgx.Tx) error) error {
+	defer func() { _ = tx.Rollback(ctx) }()
 	if err := fn(tx); err != nil {
 		return mapErr(err)
 	}
 	return mapErr(tx.Commit(ctx))
 }
 
-func setIdentity(ctx context.Context, tx pgx.Tx, id *Identity) error {
-	account, machine, authority, privs := "", "", "", ""
-	if id != nil {
-		account = uuidText(id.Account)
-		privs = strings.Join(id.Privileges, ",")
-		if id.Authority != (ID{}) {
-			authority = uuidText(id.Authority)
-		}
-		if id.Machine != (ID{}) {
-			account, machine = "", uuidText(id.Machine)
-		}
+// setIdentity takes settings.args; true = transaction-local.
+const setIdentity = `select set_config('app.account_id', $1, true), set_config('app.machine_id', $2, true),
+                            set_config('app.privileges', $3, true), set_config('app.authority_id', $4, true)`
+
+// settings is an identity as the database reads it.
+type settings struct{ account, machine, privileges, authority string }
+
+func settingsOf(id *Identity) (who settings) {
+	if id == nil {
+		return who
 	}
-	// true = transaction-local.
-	_, err := tx.Exec(ctx, `select set_config('app.account_id', $1, true), set_config('app.machine_id', $2, true),
-	                               set_config('app.privileges', $3, true), set_config('app.authority_id', $4, true)`,
-		account, machine, privs, authority)
-	return err
+	who.account = uuidText(id.Account)
+	who.privileges = strings.Join(id.Privileges, ",")
+	if id.Authority != (ID{}) {
+		who.authority = uuidText(id.Authority)
+	}
+	if id.Machine != (ID{}) {
+		who.account, who.machine = "", uuidText(id.Machine)
+	}
+	return who
 }
+
+func (w settings) args() []any { return []any{w.account, w.machine, w.privileges, w.authority} }
 
 // affected maps an update that changed no row (missing, already done or hidden by row-level security) to
 // ErrNotFound.

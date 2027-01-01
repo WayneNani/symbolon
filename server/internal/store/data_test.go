@@ -95,11 +95,9 @@ func TestVaultData(t *testing.T) {
 	is(t, "create without vault.write", w.st.CreateVault(w.ctx, alice.with(store.VaultRead), vault), store.ErrForbidden)
 	is(t, "create", w.st.CreateVault(w.ctx, alice.full, vault), nil)
 	is(t, "create again", w.st.CreateVault(w.ctx, bob.full, vault), store.ErrConflict)
-	if role, err := w.st.VaultRole(w.ctx, alice.full, vault); err != nil || role != "admin" {
-		t.Errorf("VaultRole: %q %v", role, err)
-	}
-	_, err := w.st.VaultRole(w.ctx, bob.full, vault)
-	is(t, "bob's role", err, store.ErrNotFound)
+	w.wantVault("alice", alice.full, vault, true)
+	w.wantVault("bob", bob.full, vault, false)
+	w.wantVault("no vault", alice.full, rid(), false)
 
 	// Vault log.
 	vh := w.chain(alice, store.KindVault, vault, nil, 0, 2)
@@ -135,7 +133,7 @@ func TestVaultData(t *testing.T) {
 			t.Errorf("GetHeads %s: %d, %v, %v", tc.name, len(h), more, err)
 		}
 	}
-	_, _, err = w.st.GetHeads(w.ctx, alice.full, vault, 0, -2)
+	_, _, err := w.st.GetHeads(w.ctx, alice.full, vault, 0, -2)
 	fails(t, "heads with a negative limit", err)
 
 	// Item blobs.

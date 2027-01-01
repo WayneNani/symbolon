@@ -30,7 +30,11 @@ func (s syncServer) Read(ctx context.Context, m *symbolonv1.ReadRequest) (*symbo
 		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("too many requests"))
 	}
 	res := &symbolonv1.ReadResponse{}
-	err := s.st.Snapshot(ctx, func(ctx context.Context) error {
+	id, err := identity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	err = s.st.Snapshot(ctx, id, func(ctx context.Context) error {
 		size := 0
 		for _, q := range m.GetQueries() {
 			if size >= maxAnswers {

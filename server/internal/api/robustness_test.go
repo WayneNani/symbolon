@@ -388,7 +388,7 @@ func TestStorageFailures(t *testing.T) {
 			return alice.acct.GetGossip(ctx, &symbolonv1.GetGossipRequest{})
 		})},
 		// Vault data.
-		{"vault access", "vaults", "app_rw", rpc(func() (any, error) {
+		{"vault access", "vault_members", "app_owner", rpc(func() (any, error) {
 			return alice.vault.GetHeads(ctx, &symbolonv1.GetHeadsRequest{VaultId: vault[:]})
 		})},
 		{"vault log", "log_entries", "app_rw", rpc(func() (any, error) {

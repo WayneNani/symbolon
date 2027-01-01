@@ -106,14 +106,6 @@ func (s *Store) CreateVault(ctx context.Context, id Identity, vault ID) error {
 	})
 }
 
-// VaultRole returns the caller's role in a vault; ErrNotFound when the vault is missing or not visible.
-func (s *Store) VaultRole(ctx context.Context, id Identity, vault ID) (role string, err error) {
-	err = s.tx(ctx, &id, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "select app.vault_role($1) from app.vaults where id = $1", uid(vault)).Scan(&role)
-	})
-	return role, err
-}
-
 // Head is a stored vault head. PrevHash is nil for seq 0. LogSeq is the position in the vault log that the head names, as
 // the client states it (not set on reads).
 type Head struct {

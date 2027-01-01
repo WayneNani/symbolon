@@ -76,9 +76,7 @@ func TestSharing(t *testing.T) {
 	is(t, "non-admin adds a member", w.st.SetVaultMember(w.ctx, bob.full, vault, bob.id, "admin", 0), store.ErrForbidden)
 	is(t, "add bob", w.st.SetVaultMember(w.ctx, alice.full, vault, bob.id, "read", 0), nil)
 	is(t, "remove the last admin", w.st.SetVaultMember(w.ctx, alice.full, vault, alice.id, "", 0), store.ErrInvalid)
-	if role, err := w.st.VaultRole(w.ctx, bob.full, vault); err != nil || role != "read" {
-		t.Errorf("bob's vault role: %q %v", role, err)
-	}
+	w.wantVault("bob", bob.full, vault, true)
 
 	members, more, err := w.st.ListVaultMembers(w.ctx, alice.full, vault, store.ID{}, 1)
 	if err != nil || len(members) != 1 || !more {

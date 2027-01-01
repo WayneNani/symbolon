@@ -616,7 +616,7 @@ symbolon item rm mail --purge --yes   # sofort endgültig (früheres Verhalten v
 ```
 
 Der Papierkorb-Zustand steht im verschlüsselten Eintrag; der Server kennt ihn nicht und kann einen Eintrag weder
-heimlich wiederherstellen noch verstecken. Die Frist von 30 Tagen setzen die Clients der Schreiber durch; was ein
+heimlich wiederherstellen noch verstecken. Die Frist von 30 Tagen setzen die Clients der Schreiber durch, die Apps bei jedem Abgleich; was ein
 bösartiger Server aufbewahrt, kann niemand löschen. In geteilten Tresoren brauchen Löschen, Wiederherstellen und
 endgültiges Löschen Schreibrecht.
 

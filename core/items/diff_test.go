@@ -118,17 +118,24 @@ func TestTrash(t *testing.T) { // TR-1, TR-3
 	if live.InTrash() || live.TrashExpired(1<<40) {
 		t.Fatal("live item in trash")
 	}
-	p := &Plain{Type: TypeNote, Trashed: 1000}
+	const at = 1_767_225_600 // 2026-01-01
+	p := &Plain{Type: TypeNote, Trashed: at}
 	if !p.InTrash() {
 		t.Fatal("not in trash")
 	}
 	for _, tc := range []struct {
 		now  uint64
 		want bool
-	}{{999, false}, {1000, false}, {1000 + TrashRetention - 1, false}, {1000 + TrashRetention, true}, {1 << 40, true}} {
+	}{{at - 1, false}, {at, false}, {at + TrashRetention - 1, false}, {at + TrashRetention, true}, {1 << 40, true}} {
 		if got := p.TrashExpired(tc.now); got != tc.want {
 			t.Errorf("now %d: %v", tc.now, got)
 		}
+	}
+	if (&Plain{Type: TypeNote, Trashed: at - 1}).TrashExpired(1 << 40) {
+		t.Error("a clock that was never set purges")
+	}
+	if (&Plain{Type: "future", Trashed: at}).TrashExpired(1 << 40) {
+		t.Error("an unknown type is purged")
 	}
 	// The trash marker is part of every type except the tombstone (IT-11).
 	for typ := range typeSpecs {
@@ -153,7 +160,7 @@ func TestTrash(t *testing.T) { // TR-1, TR-3
 		t.Fatal(err)
 	}
 	got, err := ParsePlain(b)
-	if err != nil || got.Trashed != 1000 {
+	if err != nil || got.Trashed != at {
 		t.Fatalf("parse: %v", err)
 	}
 	if _, err := ParsePlain(encode(t, map[string]any{"type": TypeNote, "trashed": uint64(0)})); err == nil {

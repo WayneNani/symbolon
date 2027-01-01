@@ -202,6 +202,11 @@ func (s *Session) write(ctx context.Context, vault logs.ID, attempt func() error
 		}
 		err = try(true)
 	}
+	return lasting(err)
+}
+
+// lasting returns the error of a write that is not repeated: with what it means if its reason would pass.
+func lasting(err error) error {
 	if kind := passing(err); kind != nil {
 		return fmt.Errorf("%w (%w)", kind, err)
 	}

@@ -314,6 +314,7 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 	}
 	s.rebuild(vaults)
 	s.unsynced = unsynced
+	s.purgeExpired(ctx, failed)
 	return failed, s.save()
 }
 

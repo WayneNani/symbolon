@@ -602,10 +602,18 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
   in the trash view; their content stays readable for restore.
 - TR-2 (restore): a revision `rev + 1` without `trashed`, otherwise unchanged.
 - TR-3 (retention): an item may be purged by its writers at any time and **should** be purged by any writer's
-  client once `now ≥ trashed + 30 days` (the CLI does so in `trash purge` without arguments; the desktop app on sync).
-  Retention is a client rule: the server sees no trash state and a malicious server can keep anything forever
-  anyway (00 "Adversary" 1). A `trashed` in the future counts from the present (no early purge), so a writer with a
-  wrong clock cannot make others purge early beyond what it could do itself.
+  client once `now ≥ trashed + 30 days`: by the apps after every successful sync, by the CLI in `trash purge` without arguments.
+  - Only in vaults that this sync brought up to date and the device may write (TR-6): not on an unconfirmed or forked device, not on
+    the local copy (07 CS-18), not in a vault that stopped (HD-11) or waits for a comparison (07 XC-2).
+  - The tombstones of a vault go into one head per sync, at most 100; if nothing is due, the server is asked nothing. A lost race for
+    the head is not repeated: the next sync does it. An agent record ends its machine first (23 AG-5) and stays if that fails. Items
+    that changed since and types the client does not know (IT-9) stay.
+  - Clocks: a `trashed` in the future counts from the present, and a `trashed` before 2026-01-01, from a clock that was never set,
+    makes nothing due; such an item is purged by hand. What remains: a writer whose clock was behind, or a purging device whose
+    clock is ahead, shortens the 30 days by that much. An honest server prevents both, since it refuses requests whose time is
+    more than a minute off (05 SV-6); with a server that does not, a wrong clock can cost the time to restore.
+  - Retention is a client rule: the server sees no trash state and a malicious server can keep anything forever
+    anyway (00 "Adversary" 1). A writer that lies about `trashed` can only do what it could do itself: purge.
 - TR-4 (purge): the purging client writes a tombstone revision (IT-7) through a head, then calls
   `PurgeItem(vault, item, rev)` with the tombstone's revision number.
 - TR-5 (server purge): `PurgeItem` requires `write` or `admin` in the vault and that `rev ≥ 1` is the item's newest

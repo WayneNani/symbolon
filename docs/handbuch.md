@@ -236,7 +236,8 @@ symbolon item restore mail --rev 3            # alte Version als neue Revision
 ```
 
 Die Desktop-App hat dieselben Funktionen (Anhänge, Papierkorb, Verlauf mit Vergleich und Wiederherstellen), die
-Android-App auch.
+Android-App auch. Was 30 Tage im Papierkorb liegt, löschen die Apps beim Abgleich endgültig; die CLI tut es mit
+`symbolon trash purge`.
 
 - Der Server sieht weder Namen noch Typ noch genaue Größe eines Anhangs, nur aufgefüllte Stückgrößen.
 - Jeder Anhang und jede alte Revision wird beim Herunterladen geprüft. Ein vertauschter, gekürzter oder fremder Anhang

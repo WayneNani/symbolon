@@ -329,7 +329,8 @@ Sperrbildschirm bleibt jede Meldung stehen.
 - **Verlauf**: Versionen mit Art der Änderung und Autor; „Vergleichen“ zeigt die Änderungen zur aktuellen Version,
   geheime nur als „geändert (geheim)“ mit „Anzeigen“ (zwei Aufrufe, je ein Wert; TOTP und Passkey nie);
   „Wiederherstellen“ nach Rückfrage.
-- **Papierkorb**: Wiederherstellen, endgültig löschen nach Rückfrage; Einträge in nur lesbaren Tresoren ohne Knöpfe.
+- **Papierkorb**: Wiederherstellen, endgültig löschen nach Rückfrage; Einträge in nur lesbaren Tresoren ohne Knöpfe. Was 30 Tage dort
+  liegt, löscht der Abgleich endgültig (spec/04 TR-3), in Tresoren, in die man schreiben darf.
 - **Sicherheit**: der Bericht von spec/10 ohne Leak-Prüfung (die Android-App hat keinen Client dafür); ein Befund
   öffnet den Eintrag. Darunter steht, wo die Anmeldewege liegen und welche Logins an einem Ort hängen. Einen Security Key liest nur die
   Desktop-App aus.

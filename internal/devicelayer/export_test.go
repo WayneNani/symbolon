@@ -42,7 +42,7 @@ func (w *world) export(vaults ...Vault) *Export {
 func (w *world) edits(v, id logs.ID, title string, n int) {
 	w.t.Helper()
 	for i := range n {
-		must(w.t, w.session().WriteItem(w.ctx, v, id, true, func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
+		must(w.t, w.session().WriteItem(w.ctx, v, id, func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
 			return &items.Plain{Type: items.TypeNote, Title: title, Notes: strings.Repeat("x", i)}, nil
 		}))
 	}
@@ -60,7 +60,7 @@ func TestExportHistory(t *testing.T) {
 	w.edits(w.secrets, short, "short", 2)
 	w.edits(w.secrets, dropped, "dropped", 3)
 	w.edits(w.secrets, purged, "purged", 1)
-	must(t, w.session().WriteItem(w.ctx, w.secrets, purged, true, func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
+	must(t, w.session().WriteItem(w.ctx, w.secrets, purged, func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
 		return &items.Plain{Type: items.TypeTombstone}, nil
 	}))
 	must(t, w.srv.Session(w.d.Log().Account()).PurgeItem(w.ctx, w.secrets, dropped, 2))
@@ -147,14 +147,14 @@ func TestExportAttachments(t *testing.T) {
 	w := newWorld(t)
 	id := logs.NewID()
 	conn := w.srv.Session(w.d.Log().Account())
-	must(t, w.session().WriteItem(w.ctx, w.personal(), id, true, func(k *items.RevisionKey, _ *items.Revision) (*items.Plain, error) {
+	must(t, w.session().WriteItem(w.ctx, w.personal(), id, func(k *items.RevisionKey, _ *items.Revision) (*items.Plain, error) {
 		ref, err := sync.UploadAttachment(w.ctx, conn, w.personal(), k, "a.txt", "text/plain", 5, strings.NewReader("hello"))
 		if err != nil {
 			return nil, err
 		}
 		return &items.Plain{Type: items.TypeFile, Title: "file", Attachments: []items.AttachmentRef{*ref}}, nil
 	}))
-	must(t, w.session().WriteItem(w.ctx, w.personal(), id, true, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+	must(t, w.session().WriteItem(w.ctx, w.personal(), id, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		p, err := cur.Plain()
 		if err != nil {
 			return nil, err

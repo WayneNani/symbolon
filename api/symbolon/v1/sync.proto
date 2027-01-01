@@ -7,13 +7,19 @@ import "symbolon/authz/v1/authz.proto";
 
 option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1";
 
-// SyncService answers the reads of one sync in one request (spec/04 SY-11).
+// SyncService takes the requests of one sync or change together (spec/04 SY-11, SY-12).
 service SyncService {
   // Read answers several reads, in order and from one state of the database. Each query passes the checks of its own
   // method (privilege, input rules, IdP gate, access) as if it had been sent alone, and counts as one request against
   // the limit per client address. What the server refuses or leaves out has no response: the client asks for it alone
   // and gets the reason there.
   rpc Read(ReadRequest) returns (ReadResponse) {
+    option (symbolon.authz.v1.privilege) = "authenticated";
+  }
+  // Write does several writes, in order and all of them or none, and then answers queries as Read does. Each write passes
+  // the checks of its own method as if it had been sent alone, and counts like a query. The first one that is refused ends
+  // the request with the error of its method.
+  rpc Write(WriteRequest) returns (WriteResponse) {
     option (symbolon.authz.v1.privilege) = "authenticated";
   }
 }
@@ -30,12 +36,14 @@ message Query {
       "/symbolon.v1.SharingService/GetOrgLog",
       "/symbolon.v1.SharingService/GetPeerAccountLog",
       "/symbolon.v1.SharingService/GetVaultEnvelopes",
+      "/symbolon.v1.SharingService/ListVaultMembers",
       "/symbolon.v1.SharingService/ListVaults",
       "/symbolon.v1.VaultService/GetHeads",
+      "/symbolon.v1.VaultService/GetItemBlobs",
       "/symbolon.v1.VaultService/GetVaultLog"
     ]
   }];
-  bytes request = 2 [(buf.validate.field).bytes.max_len = 256];
+  bytes request = 2 [(buf.validate.field).bytes.max_len = 4096];
 }
 
 message ReadRequest {
@@ -53,4 +61,40 @@ message Answer {
 message ReadResponse {
   // One per query, in order; fewer when the response would grow too large.
   repeated Answer answers = 1;
+}
+
+// Command is one write: the path of its method and the encoded request message.
+message Command {
+  string method = 1 [(buf.validate.field).string = {
+    in: [
+      "/symbolon.v1.AccountService/AppendAccountLogEntry",
+      "/symbolon.v1.AccountService/PutEnvelope",
+      "/symbolon.v1.AuthService/RegisterAuthority",
+      "/symbolon.v1.MachineService/PutMachineEnvelope",
+      "/symbolon.v1.SharingService/AppendOrgLogEntry",
+      "/symbolon.v1.SharingService/PutVaultEnvelope",
+      "/symbolon.v1.SharingService/SetOrgMember",
+      "/symbolon.v1.SharingService/SetVaultMember",
+      "/symbolon.v1.VaultService/AppendVaultLogEntry",
+      "/symbolon.v1.VaultService/CreateVault",
+      "/symbolon.v1.VaultService/PutHead",
+      "/symbolon.v1.VaultService/PutItemBlobs"
+    ]
+  }];
+  bytes request = 2 [(buf.validate.field).bytes.max_len = 2097152];
+}
+
+message WriteRequest {
+  repeated Command commands = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 64
+  }];
+  repeated Query queries = 2 [(buf.validate.field).repeated.max_items = 64];
+}
+
+message WriteResponse {
+  // The encoded response of every command, in order.
+  repeated bytes responses = 1;
+  // As in ReadResponse.
+  repeated Answer answers = 2;
 }

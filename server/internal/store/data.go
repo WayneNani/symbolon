@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -33,9 +34,27 @@ const pageBytes = 8 << 20
 
 // AppendLog appends to the caller's account log (kind "account", log = own account) or to a vault log (kind
 // "vault", caller must be vault admin). An entry that names a head other than the end of the stored chain is ErrConflict
-// (spec/04 SY-10).
+// (spec/04 SY-10). An entry that is stored already is a repeated request and succeeds.
 func (s *Store) AppendLog(ctx context.Context, id Identity, kind string, log ID, e LogAppend) error {
-	return s.tx(ctx, &id, func(tx pgx.Tx) error { return appendLog(ctx, tx, kind, log, e) })
+	err := s.tx(ctx, &id, func(tx pgx.Tx) error { return appendLog(ctx, tx, kind, log, e) })
+	return s.repeated(ctx, id, err, `select 1 from app.log_entries
+	                                   where log_kind = $1 and log_id = $2 and seq = $3 and entry_hash = $4 and entry = $5`,
+		kind, uid(log), e.Seq, e.EntryHash, e.Entry)
+}
+
+// repeated returns nil instead of a conflict if the query finds what the caller wanted to store.
+func (s *Store) repeated(ctx context.Context, id Identity, err error, query string, args ...any) error {
+	if !errors.Is(err, ErrConflict) {
+		return err
+	}
+	found := s.tx(ctx, &id, func(tx pgx.Tx) error {
+		var one int
+		return tx.QueryRow(ctx, query, args...).Scan(&one)
+	})
+	if errors.Is(found, ErrNotFound) {
+		return err
+	}
+	return found
 }
 
 func appendLog(ctx context.Context, tx pgx.Tx, kind string, log ID, e LogAppend) error {

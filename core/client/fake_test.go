@@ -120,7 +120,7 @@ func newFake(t *testing.T) *fake {
 			return symbolonv1connect.NewTransparencyServiceHandler(fakeTransparency{f}, opts)
 		},
 		func() (string, http.Handler) { return symbolonv1connect.NewIdPServiceHandler(fakeIdP{f}, opts) },
-		func() (string, http.Handler) { return symbolonv1connect.NewSyncServiceHandler(fakeSync{mux}, opts) },
+		func() (string, http.Handler) { return symbolonv1connect.NewSyncServiceHandler(fakeSync{f, mux}, opts) },
 	} {
 		path, h := mount()
 		mux.Handle(path, h)
@@ -474,11 +474,12 @@ func (f *fake) RegisterAuthority(ctx context.Context, req *symbolonv1.RegisterAu
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	k := [2]logs.ID{s.account, id(req.GetAuthorityId())}
-	if _, found := f.authorities[k]; found {
+	kid := bundle.Kid()
+	if old, found := f.authorities[k]; !found {
+		f.authorities[k] = authority{kind: req.GetKind(), bundle: bundle}
+	} else if old.kind != req.GetKind() || old.bundle.Kid() != kid { // the same again is no conflict
 		return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("already exists"))
 	}
-	f.authorities[k] = authority{kind: req.GetKind(), bundle: bundle}
-	kid := bundle.Kid()
 	return &symbolonv1.RegisterAuthorityResponse{Kid: kid[:]}, nil
 }
 

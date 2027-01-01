@@ -259,11 +259,14 @@ func (s *Store) RevokeSession(ctx context.Context, id Identity, tokenHash []byte
 	})
 }
 
-// RegisterAuthority records an authority of the caller's account.
+// RegisterAuthority records an authority of the caller's account. One that is recorded already is a repeated request and
+// succeeds.
 func (s *Store) RegisterAuthority(ctx context.Context, id Identity, authority ID, kind string, kid, bundle []byte) error {
-	return s.tx(ctx, &id, func(tx pgx.Tx) error {
+	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
 		return insertAuthority(ctx, tx, id.Account, authority, kind, kid, bundle)
 	})
+	return s.repeated(ctx, id, err, "select 1 from app.authorities where id = $1 and kind = $2 and bundle = $3",
+		uid(authority), kind, bundle)
 }
 
 func insertAuthority(ctx context.Context, tx pgx.Tx, account, authority ID, kind string, kid, bundle []byte) error {

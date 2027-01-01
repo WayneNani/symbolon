@@ -167,7 +167,7 @@ func (s *session) personal() logs.ID {
 func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 	online := s.local == nil
 	if online {
-		end, err := s.eng.Ahead(ctx, s.conn)
+		end, err := s.eng.Ahead(ctx)
 		if err != nil {
 			return nil, err
 		}

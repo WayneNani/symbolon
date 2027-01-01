@@ -35,6 +35,8 @@ const (
 const (
 	// SyncServiceReadProcedure is the fully-qualified name of the SyncService's Read RPC.
 	SyncServiceReadProcedure = "/symbolon.v1.SyncService/Read"
+	// SyncServiceWriteProcedure is the fully-qualified name of the SyncService's Write RPC.
+	SyncServiceWriteProcedure = "/symbolon.v1.SyncService/Write"
 )
 
 // SyncServiceClient is a client for the symbolon.v1.SyncService service.
@@ -44,6 +46,10 @@ type SyncServiceClient interface {
 	// the limit per client address. What the server refuses or leaves out has no response: the client asks for it alone
 	// and gets the reason there.
 	Read(context.Context, *v1.ReadRequest) (*v1.ReadResponse, error)
+	// Write does several writes, in order and all of them or none, and then answers queries as Read does. Each write passes
+	// the checks of its own method as if it had been sent alone, and counts like a query. The first one that is refused ends
+	// the request with the error of its method.
+	Write(context.Context, *v1.WriteRequest) (*v1.WriteResponse, error)
 }
 
 // NewSyncServiceClient constructs a client for the symbolon.v1.SyncService service. By default, it
@@ -63,17 +69,33 @@ func NewSyncServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(syncServiceMethods.ByName("Read")),
 			connect.WithClientOptions(opts...),
 		),
+		write: connect.NewClient[v1.WriteRequest, v1.WriteResponse](
+			httpClient,
+			baseURL+SyncServiceWriteProcedure,
+			connect.WithSchema(syncServiceMethods.ByName("Write")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // syncServiceClient implements SyncServiceClient.
 type syncServiceClient struct {
-	read *connect.Client[v1.ReadRequest, v1.ReadResponse]
+	read  *connect.Client[v1.ReadRequest, v1.ReadResponse]
+	write *connect.Client[v1.WriteRequest, v1.WriteResponse]
 }
 
 // Read calls symbolon.v1.SyncService.Read.
 func (c *syncServiceClient) Read(ctx context.Context, req *v1.ReadRequest) (*v1.ReadResponse, error) {
 	response, err := c.read.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// Write calls symbolon.v1.SyncService.Write.
+func (c *syncServiceClient) Write(ctx context.Context, req *v1.WriteRequest) (*v1.WriteResponse, error) {
+	response, err := c.write.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -87,6 +109,10 @@ type SyncServiceHandler interface {
 	// the limit per client address. What the server refuses or leaves out has no response: the client asks for it alone
 	// and gets the reason there.
 	Read(context.Context, *v1.ReadRequest) (*v1.ReadResponse, error)
+	// Write does several writes, in order and all of them or none, and then answers queries as Read does. Each write passes
+	// the checks of its own method as if it had been sent alone, and counts like a query. The first one that is refused ends
+	// the request with the error of its method.
+	Write(context.Context, *v1.WriteRequest) (*v1.WriteResponse, error)
 }
 
 // NewSyncServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -102,10 +128,18 @@ func NewSyncServiceHandler(svc SyncServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(syncServiceMethods.ByName("Read")),
 		connect.WithHandlerOptions(opts...),
 	)
+	syncServiceWriteHandler := connect.NewUnaryHandlerSimple(
+		SyncServiceWriteProcedure,
+		svc.Write,
+		connect.WithSchema(syncServiceMethods.ByName("Write")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/symbolon.v1.SyncService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case SyncServiceReadProcedure:
 			syncServiceReadHandler.ServeHTTP(w, r)
+		case SyncServiceWriteProcedure:
+			syncServiceWriteHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -117,4 +151,8 @@ type UnimplementedSyncServiceHandler struct{}
 
 func (UnimplementedSyncServiceHandler) Read(context.Context, *v1.ReadRequest) (*v1.ReadResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.SyncService.Read is not implemented"))
+}
+
+func (UnimplementedSyncServiceHandler) Write(context.Context, *v1.WriteRequest) (*v1.WriteResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.SyncService.Write is not implemented"))
 }

@@ -69,8 +69,8 @@ func TestRule_NT_PingOnlySyncs(t *testing.T) {
 		}
 		return true
 	})
-	if len(calls) != 1 || calls[0] != "Sync" {
-		t.Errorf("vaultapp.App.PushReceived calls %v, want only Sync", calls)
+	if len(calls) != 1 || calls[0] != "resync" { // Sync, of which the UI hears
+		t.Errorf("vaultapp.App.PushReceived calls %v, want only resync", calls)
 	}
 
 	// Dynamic: a ping is device.sync(). Fifty forged pings without a change call only reads and the gossip upload,

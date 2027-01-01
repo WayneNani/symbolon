@@ -73,6 +73,7 @@ var boundedLists = map[protoreflect.FullName]string{
 	"symbolon.v1.TransparencyService.GetConsistencyProof": "at most 64 hashes (the tree height)",
 	"symbolon.v1.TransparencyService.GetTreeLeaves":       "at most 1024 leaves per request (end - start)",
 	"symbolon.v1.SyncService.Read":                        "one answer per query, at most 64",
+	"symbolon.v1.SyncService.Write":                       "one response per command and one answer per query, at most 64 of each",
 	"symbolon.v1.IdPService.GetOrgIdP":                    "one entry per linked vault of the caller and per member of one org",
 }
 

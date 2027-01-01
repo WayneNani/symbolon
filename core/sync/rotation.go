@@ -163,7 +163,7 @@ func (e *Engine) completePersonalRotation(ctx context.Context, d *account.Device
 		}
 		done = true
 		c := e.change(scratch, nil, nil) // the device built and signed the entries
-		c.entries, c.wrap = out.Vault, &out.Blobs[0]
+		c.entries, c.before = out.Vault, e.wrapStep(out.Blobs[0])
 		return e.upload(ctx, w, c)
 	})
 	if err != nil {

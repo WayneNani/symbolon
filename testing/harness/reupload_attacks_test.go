@@ -31,8 +31,8 @@ func reuploadOf(t *testing.T, x *device) (sync.Reuploaded, *sync.ClientState) {
 // TestRule_RU_Reupload (28 W-B, RU-1…RU-5; 03 FR-2, FR-4; goals G1, G7): the laptop added a credential after the
 // server's backup. Whatever the server does around a re-upload, the client's checks decide and its state never
 // moves backwards:
-//   - the server pretends to have lost the entry (it serves a prefix, but holds the entry): the re-upload is refused
-//     at that position (sync.ErrConflict), and the sync stays a rollback with the state unchanged;
+//   - the server pretends to have lost the entry (it serves a prefix, but holds the entry): the re-upload
+//     is a repeated request and changes nothing (04 SY-12), and the sync stays a rollback with the state unchanged;
 //   - the server serves another branch at the lost position: sync.ErrFork, nothing is uploaded;
 //   - the restored server takes the upload but keeps serving the old prefix: still sync.ErrRollback, state unchanged;
 //   - it serves the uploaded entry with a byte of its core altered: refused (malformed or fork), state unchanged;
@@ -57,7 +57,7 @@ func TestRule_RU_Reupload(t *testing.T) {
 	_, err = x.e.SyncAccount(n.ctx)
 	wantAny(t, "pretended loss", err, sync.ErrRollback)
 	r, before := reuploadOf(t, x)
-	wantAny(t, "pretended loss", r.Err, sync.ErrConflict)
+	noErr(t, r.Err)
 	_, err = x.e.SyncAccount(n.ctx)
 	wantAny(t, "pretended loss", err, sync.ErrRollback)
 	unchanged(t, "pretended loss", before, x.e.State())

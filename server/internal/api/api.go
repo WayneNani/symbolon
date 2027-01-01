@@ -123,7 +123,7 @@ func NewHandler(cfg Config) http.Handler {
 	if s.items.Account == 0 {
 		s.items.Account = store.DefaultItemAccountQuota
 	}
-	interceptors := []connect.Interceptor{}
+	interceptors := []connect.Interceptor{keepRefusal()}
 	if cfg.Public != nil {
 		interceptors = append(interceptors, ratelimit.Interceptor(cfg.Public, func(spec connect.Spec) bool {
 			return auth.MethodPrivilege(spec) == auth.Public

@@ -794,7 +794,8 @@ held the member's TKs. Grants and rotations always use the member's current iden
   away the envelopes of the own entries it holds, but only to a recipient that is a principal both in the usable state
   before the waiting entry and after the last entry: that recipient may need the envelope before it can write the
   anchor. Its other follow-ups except those of the vault mirror (below) wait with it.
-  Repeating a follow-up is harmless (recipients find envelopes by the hash in the entry; mirror changes are
+  The client sends the entries and their follow-ups in one request if it can (04 SY-12): the server then does both or
+  neither. Repeating a follow-up is harmless (recipients find envelopes by the hash in the entry; mirror changes are
   idempotent). A grant whose envelope upload failed therefore no longer needs a revoke and a new grant, and a
   rotation whose envelopes failed no longer needs a second rotation. The vault-mirror membership of a new grantee
   is set before its entry (it lets the grantee read the vault and its envelope). Every change of
@@ -1535,9 +1536,9 @@ acknowledges them they are **pending**. A failed upload must never wedge the dev
 - RB-7 (security): the server can turn a fork of entries it never acknowledged into a lost race, but it gains
   nothing: the client keeps only entries signed by authorities of its validated log, and a server that showed the
   discarded entries to other devices is detected by them (FR-2, 07 §7).
-- RB-9 (item writes, 04 SY-3, SY-6, OI-77): item revisions are not pending state. A writer uploads its blobs, then
-  its head; a lost race for the head position (`ErrConflict` from `PutHead`) leaves the blobs at the server as
-  revisions no head references. The client syncs, seals the revision again on top of the new head (new `prev`, new
+- RB-9 (item writes, 04 SY-3, SY-6, OI-77): item revisions are not pending state. A writer sends its blobs and
+  its head in one request, and a lost race for the head position stores neither (04 SY-12); one after the other, it leaves
+  the blobs at the server as revisions no head references. The client syncs, seals the revision again on top of the new head (new `prev`, new
   IK, so a new `blob_hash`) and writes it; the server stores it next to the loser (content addressing). A writer
   never deletes or reuses the loser, and no other writer can be blocked by it. `ErrConflict` from `PutBlobs` means
   the same bytes are already stored (a repeated upload).

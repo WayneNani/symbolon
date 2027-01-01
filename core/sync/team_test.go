@@ -57,7 +57,7 @@ func (r *relayEdit) ListOrgProposals(ctx context.Context, org logs.ID) ([]sync.R
 
 func (x *dev) withRelay(edit func([]sync.RelayedProposal) []sync.RelayedProposal) {
 	cfg := x.config()
-	cfg.Transport = &relayEdit{Transport: x.tr, edit: edit}
+	cfg.Transport, cfg.Ahead = &relayEdit{Transport: x.tr, edit: edit}, nil
 	e, err := sync.Open(cfg)
 	ok(x.w.t, err)
 	x.e = e

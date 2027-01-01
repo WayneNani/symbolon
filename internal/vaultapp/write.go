@@ -25,8 +25,7 @@ func (s *session) write(ctx context.Context, vault, item logs.ID, build devicela
 	if !v.writable {
 		return s.readOnly()
 	}
-	// Synced first, keys included: another device may have written to the vault or rotated it since the last sync.
-	err := s.layer().WriteItem(ctx, vault, item, true, build)
+	err := s.layer().WriteItem(ctx, vault, item, build)
 	if errors.Is(err, devicelayer.ErrWriteLost) {
 		v.writable = false // until the next sync says more
 		return err

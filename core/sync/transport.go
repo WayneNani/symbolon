@@ -115,10 +115,14 @@ func Again(ctx context.Context) context.Context { return context.WithValue(ctx, 
 // ReadsAgain reports whether ctx is marked by Again.
 func ReadsAgain(ctx context.Context) bool { return ctx.Value(againKey{}) != nil }
 
-// AheadTransport is implemented by transports that can ask for the reads of a sync in one request (SY-11).
+// AheadTransport is a transport that can send the reads of a sync (SY-11) or the steps of a change (SY-12) in one request.
 type AheadTransport interface {
-	// Ahead calls plan, whose reads find nothing and are not sent, asks for all of them at once and holds the answers
-	// for the same reads until end is called. An error means that the server cannot be reached.
+	Transport
+	// Ahead calls plan, whose requests find nothing and are not sent, sends all of them at once and holds the answers
+	// for the same requests until end is called. The server does the writes in order, all or none, and then answers the
+	// reads. ErrConflict means that it did none because one lost a race. Any other error is a server that cannot be
+	// reached: the writes may have been done. If the server refused one for another reason, there is no error, and the
+	// requests that follow find out why.
 	Ahead(ctx context.Context, plan func(context.Context)) (end func(), err error)
 }
 
@@ -131,7 +135,8 @@ type Transport interface {
 	// GetLog returns the encoded entries of a log from seq from on: the own account log, another account's log
 	// (co-members and authors only), an org log (members) or a vault log (members).
 	GetLog(ctx context.Context, log logs.LogID, from uint64) ([][]byte, error)
-	// AppendLog appends an entry to the own account log, an org log (org admins) or a vault log (vault admins).
+	// AppendLog appends an entry to the own account log, an org log (org admins) or a vault log (vault admins). An entry that
+	// the log holds already is a repeated request and no error.
 	AppendLog(ctx context.Context, log logs.LogID, e Append) error
 
 	// CreateVault registers a vault id with the caller as owner.

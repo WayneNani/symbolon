@@ -88,7 +88,7 @@ func (s *spy) SetVaultMember(ctx context.Context, v, account logs.ID, role strin
 func (x *dev) withSpy() *spy {
 	s := &spy{Transport: x.tr}
 	cfg := x.config()
-	cfg.Transport = s
+	cfg.Transport, cfg.Ahead = s, nil
 	e, err := sync.Open(cfg)
 	ok(x.w.t, err)
 	x.e = e

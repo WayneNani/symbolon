@@ -404,6 +404,9 @@ func (c *Session) AppendLog(_ context.Context, id logs.LogID, e sync.Append) err
 		}
 	}
 	list := c.s.logs[id]
+	if e.Seq < uint64(len(list)) && list[e.Seq].hash == e.Hash && bytes.Equal(list[e.Seq].bytes, e.Bytes) {
+		return nil // a repeated request
+	}
 	if err := next(list, e.Seq, e.Prev); err != nil {
 		return err
 	}

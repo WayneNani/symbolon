@@ -138,17 +138,10 @@ func (e *Engine) CreateVault(ctx context.Context, d *account.Device, kind logs.V
 		if c.err != nil {
 			return c.err
 		}
-		wrap := must(d.KeyringWrap(c.log, 0, tk)) // writerOf checked the device; the TK matches the genesis
 		// The keyring wrap first: a wrap whose genesis never arrives is orphaned and harmless (TK-1), a genesis
-		// without the wrap would lose the TK.
-		if err := e.putWrap(ctx, wrap); err != nil {
-			return err
-		}
-		if err := e.cfg.Transport.CreateVault(ctx, vault); err != nil {
-			return err
-		}
-		// A log of its own: nobody else appends to it, and there is nothing to follow up.
-		return e.send(ctx, c.log, c.entries, nil, func() error {
+		// without the wrap would lose the TK. A log of its own: nobody else appends to it, and there is nothing to follow up.
+		wrap := must(d.KeyringWrap(c.log, 0, tk)) // writerOf checked the device; the TK matches the genesis
+		return e.send(ctx, c.log, e.wrapStep(wrap), c.entries, nil, func() error {
 			e.keys.put(vault, 0, tk)
 			return e.synced(ctx, vault, c.entries, e.syncVaultLog(ctx, w, vault, e.vault(vault)))
 		})
@@ -317,14 +310,14 @@ func (e *Engine) grantLoaded(ctx context.Context, w *ClientState, d *account.Dev
 		mirrors = append(mirrors, mirrorOf(v.log, s.Account))
 	}
 	c.follow = append(c.follow, mirrors...)
-	if err := e.stage(c.follow); err != nil {
-		return err
-	}
 	at := v.log.Head().Seq
-	for _, s := range shares {
-		if err := e.cfg.Transport.SetVaultMember(ctx, vault, s.Account, string(s.Role), at); err != nil {
-			return err
+	c.before = func(ctx context.Context) error {
+		for _, s := range shares {
+			if err := e.cfg.Transport.SetVaultMember(ctx, vault, s.Account, string(s.Role), at); err != nil {
+				return err
+			}
 		}
+		return nil
 	}
 	return e.upload(ctx, w, c)
 }

@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -238,7 +237,7 @@ func (s *Session) RegisterAuthority(ctx context.Context, id sync.ID, kind logs.A
 	}
 	_, err := unary(ctx, s, s.svc.auth.RegisterAuthority, &symbolonv1.RegisterAuthorityRequest{
 		AuthorityId: id[:], Kind: k, Bundle: bundle.Bytes()})
-	return ignore(err, sync.ErrConflict)
+	return err
 }
 
 // RevokeAuthority marks an authority removed at the server, removes its passkey credentials and ends every
@@ -387,14 +386,6 @@ func (s *Session) renewed(ctx context.Context) bool {
 		return false
 	}
 	return s.renew(ctx) == nil
-}
-
-// ignore returns nil for an error that matches target.
-func ignore(err, target error) error {
-	if errors.Is(err, target) {
-		return nil
-	}
-	return err
 }
 
 // signer is the HTTP transport of a session: it adds the session token and a request proof to every request of a

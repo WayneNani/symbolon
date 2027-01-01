@@ -134,7 +134,7 @@ func TestReuploadRevokesRemoved(t *testing.T) {
 }
 
 // TestReuploadWholeLog (RU-2): a server that serves nothing of a log whose copy starts at its genesis gets the whole
-// copy offered from seq 0 (here the honest backend refuses the genesis it holds).
+// copy offered from seq 0 (here the honest backend holds it already: a repeated entry is no conflict).
 func TestReuploadWholeLog(t *testing.T) {
 	w := newWorld(t)
 	x := w.create("laptop")
@@ -142,10 +142,9 @@ func TestReuploadWholeLog(t *testing.T) {
 	x.reopen()
 	res, err := x.e.Reupload(w.ctx)
 	ok(t, err)
-	if r := res[0]; r.From != 0 || r.Uploaded != 0 || len(x.e.Revocations()) != 0 {
+	if r := res[0]; r.Err != nil || r.From != 0 || r.Uploaded != int(x.d.Log().Len()) || len(x.e.Revocations()) != 0 {
 		t.Fatalf("account log: %+v, staged %v", r, x.e.Revocations())
 	}
-	want(t, res[0].Err, sync.ErrConflict)
 }
 
 // emptyLogs serves every log as empty.

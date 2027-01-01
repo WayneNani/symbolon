@@ -63,7 +63,7 @@ func TestWriteRaces(t *testing.T) {
 	w := newWorld(t)
 	s, p := w.sleepy()
 	races := 3
-	err := s.write(w.ctx, w.shared, false, func() error {
+	err := s.write(w.ctx, w.shared, func() error {
 		if races > 0 {
 			races--
 			w.bobWrites()
@@ -84,7 +84,7 @@ func TestWriteGivesUp(t *testing.T) {
 	w := newWorld(t)
 	s, p := w.sleepy()
 	n := 0
-	err := s.write(w.ctx, w.shared, false, func() error { n++; w.bobWrites(); return w.tryPut(w.shared) })
+	err := s.write(w.ctx, w.shared, func() error { n++; w.bobWrites(); return w.tryPut(w.shared) })
 	if !errors.Is(err, ErrNotSaved) || !errors.Is(err, sync.ErrConflict) {
 		t.Fatalf("got %v", err)
 	}
@@ -102,7 +102,7 @@ func TestWriteLoweredAtServer(t *testing.T) {
 		s, p := w.sleepy()
 		p.steps = []func() error{func() error { return nil }, func() error { lower(w, "write"); return nil }}
 		lower(w, "read")
-		must(t, s.write(w.ctx, w.shared, true, func() error { return w.tryPut(w.shared) }))
+		must(t, s.write(w.ctx, w.shared, func() error { return w.tryPut(w.shared) }))
 		if len(p.waits) != 2 || w.titles(w.shared) != 2 {
 			t.Fatalf("waits %v, %d items", p.waits, w.titles(w.shared))
 		}
@@ -114,12 +114,12 @@ func TestWriteLoweredAtServer(t *testing.T) {
 		s, p := w.sleepy(demote)
 		w.srv.SetRole(v, w.d.Log().Account(), "read")
 		n := 0
-		err := s.write(w.ctx, v, false, func() error { n++; return w.tryPut(v) })
+		err := s.write(w.ctx, v, func() error { n++; return w.tryPut(v) })
 		if !errors.Is(err, ErrWriteLost) || n != 1 || len(p.waits) != 1 {
 			t.Fatalf("got %v after %d attempts, waits %v", err, n, p.waits)
 		}
 		// Known from the start: nothing is tried.
-		if err := s.write(w.ctx, v, false, func() error { n++; return nil }); !errors.Is(err, ErrWriteLost) || n != 1 {
+		if err := s.write(w.ctx, v, func() error { n++; return nil }); !errors.Is(err, ErrWriteLost) || n != 1 {
 			t.Fatalf("got %v after %d attempts", err, n)
 		}
 	})
@@ -129,8 +129,8 @@ func TestWriteLoweredAtServer(t *testing.T) {
 			s, p := w.sleepy()
 			w.tr.fail["GetLog:vault"] = refusal
 			n := 0
-			err := s.write(w.ctx, w.shared, true, func() error { n++; return nil })
-			if !errors.Is(err, ErrWriteLost) || !errors.Is(err, refusal) || n != 0 || len(p.waits) != len(writePauses) {
+			err := s.write(w.ctx, w.shared, func() error { n++; return sync.ErrForbidden })
+			if !errors.Is(err, ErrWriteLost) || !errors.Is(err, refusal) || n != 1 || len(p.waits) != len(writePauses) {
 				t.Fatalf("got %v after %d attempts, waits %v", err, n, p.waits)
 			}
 		}
@@ -150,12 +150,12 @@ func TestWriteKeyPending(t *testing.T) {
 	must(t, w.bobEng.RotateVault(w.ctx, w.bobD, w.shared))
 	hold = true
 	s, p := w.sleepy()
-	err := s.write(w.ctx, w.shared, true, func() error { return w.tryPut(w.shared) })
+	err := s.write(w.ctx, w.shared, func() error { return w.tryPut(w.shared) })
 	if !errors.Is(err, ErrKeyPending) || !errors.Is(err, sync.ErrNoKey) || len(p.waits) != len(writePauses) {
 		t.Fatalf("got %v, waits %v", err, p.waits)
 	}
 	s, _ = w.sleepy(func() error { hold = false; return nil })
-	must(t, s.write(w.ctx, w.shared, true, func() error { return w.tryPut(w.shared) }))
+	must(t, s.write(w.ctx, w.shared, func() error { return w.tryPut(w.shared) }))
 }
 
 // TestWriteCancelled: the wait ends with ctx, and nothing is tried after it.
@@ -163,7 +163,7 @@ func TestWriteCancelled(t *testing.T) {
 	w := newWorld(t)
 	s, _ := w.sleepy(func() error { return context.Canceled })
 	n := 0
-	err := s.write(w.ctx, w.shared, false, func() error { n++; return sync.ErrConflict })
+	err := s.write(w.ctx, w.shared, func() error { n++; return sync.ErrConflict })
 	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrNotSaved) || n != 1 {
 		t.Fatalf("got %v after %d attempts", err, n)
 	}
@@ -176,7 +176,7 @@ func TestWriteSavedUnread(t *testing.T) {
 	for _, cause := range []error{sync.ErrForbidden, sync.ErrConflict, errInjected} {
 		s, p := w.sleepy()
 		n := 0
-		err := s.write(w.ctx, w.shared, false, func() error { n++; return &sync.SentError{Err: cause} })
+		err := s.write(w.ctx, w.shared, func() error { n++; return &sync.SentError{Err: cause} })
 		if !errors.Is(err, ErrSavedUnread) || !errors.Is(err, cause) || n != 1 || p.waits != nil {
 			t.Fatalf("got %v after %d attempts, waits %v", err, n, p.waits)
 		}
@@ -184,7 +184,7 @@ func TestWriteSavedUnread(t *testing.T) {
 	// A repetition that is saved after a lost race says so as well.
 	s, _ := w.sleepy()
 	n := 0
-	err := s.write(w.ctx, w.shared, false, func() error {
+	err := s.write(w.ctx, w.shared, func() error {
 		if n++; n == 1 {
 			return sync.ErrConflict
 		}
@@ -220,14 +220,14 @@ func TestWriteNotRepeated(t *testing.T) {
 	} {
 		s, p := w.sleepy()
 		n := 0
-		err := s.write(w.ctx, w.shared, false, func() error { n++; return want })
+		err := s.write(w.ctx, w.shared, func() error { n++; return want })
 		if err != want || n != 1 || p.waits != nil {
 			t.Fatalf("got %v after %d attempts, waits %v", err, n, p.waits)
 		}
 	}
 	// The same from a sync between the attempts.
 	s, _ := w.sleepy(func() error { w.tr.fail["GetLog:vault"] = errInjected; return nil })
-	if err := s.write(w.ctx, w.shared, false, func() error { return sync.ErrConflict }); !errors.Is(err, errInjected) ||
+	if err := s.write(w.ctx, w.shared, func() error { return sync.ErrConflict }); !errors.Is(err, errInjected) ||
 		errors.Is(err, ErrNotSaved) {
 		t.Fatalf("got %v", err)
 	}
@@ -237,7 +237,7 @@ func TestWriteNotRepeated(t *testing.T) {
 func TestWritePersonal(t *testing.T) {
 	w := newWorld(t)
 	s, p := w.sleepy()
-	must(t, s.write(w.ctx, w.personal(), true, func() error { return w.tryPut(w.personal()) }))
+	must(t, s.write(w.ctx, w.personal(), func() error { return w.tryPut(w.personal()) }))
 	if p.waits != nil {
 		t.Fatalf("waits %v", p.waits)
 	}
@@ -248,8 +248,8 @@ func TestWriteItem(t *testing.T) {
 	w := newWorld(t)
 	s := w.session()
 	pv, item := w.personal(), logs.NewID()
-	must(t, s.WriteItem(w.ctx, pv, item, true, note("one")))
-	must(t, s.WriteItem(w.ctx, pv, item, false, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+	must(t, s.WriteItem(w.ctx, pv, item, note("one")))
+	must(t, s.WriteItem(w.ctx, pv, item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		p, err := cur.Plain()
 		if err != nil || p.Title != "one" || k.Rev() != 1 {
 			t.Errorf("revision %d on %+v, %v", k.Rev(), p, err)
@@ -258,13 +258,13 @@ func TestWriteItem(t *testing.T) {
 	}))
 	n := w.titles(pv)
 	failing := func(*items.RevisionKey, *items.Revision) (*items.Plain, error) { return nil, errInjected }
-	if err := s.WriteItem(w.ctx, pv, item, false, failing); err != errInjected {
+	if err := s.WriteItem(w.ctx, pv, item, failing); err != errInjected {
 		t.Errorf("build: %v", err)
 	}
 	invalid := func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
 		return &items.Plain{Type: items.TypeNote, PwChanged: 1}, nil
 	}
-	if err := s.WriteItem(w.ctx, pv, logs.NewID(), false, invalid); !errors.Is(err, items.ErrInvalid) {
+	if err := s.WriteItem(w.ctx, pv, logs.NewID(), invalid); !errors.Is(err, items.ErrInvalid) {
 		t.Errorf("seal: %v", err)
 	}
 	if err := s.put(w.ctx, pv, []change{{item, note("a")}, {item, note("b")}}); !errors.Is(err, items.ErrInvalid) {

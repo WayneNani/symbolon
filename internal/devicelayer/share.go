@@ -74,7 +74,7 @@ func (s *Session) AddRecord(ctx context.Context, vault logs.ID, tag, name string
 	if err := s.Writable(); err != nil {
 		return err
 	}
-	return s.WriteItem(ctx, vault, logs.NewID(), false, func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
+	return s.WriteItem(ctx, vault, logs.NewID(), func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
 		return NewRecord(tag, name, fields), nil
 	})
 }

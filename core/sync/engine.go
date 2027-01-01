@@ -37,6 +37,7 @@ func (r *LogReplica) Sync(served []*logs.Entry) error { return r.l.Sync(served) 
 // Config configures an Engine.
 type Config struct {
 	Transport Transport
+	Ahead     AheadTransport // the same server, for the requests that go together (Ahead, together); nil: each alone
 	Store     Store
 	StateKey  crypto.Secret  // K_state (07 §3)
 	Account   AccountReplica // the own account log
@@ -94,6 +95,7 @@ type Engine struct {
 	auth       *Authority
 	keys       *Keyring
 	call       *call
+	plans      bool             // the requests are only noted, and the answers empty (together)
 	dropped    []LogDrop        // own entries of abandoned account branches dropped by syncs (FR-9)
 	noticed    []Notice         // of entries taken in by operations that return no notices (Notices)
 	uncompared []ID             // see Uncompared

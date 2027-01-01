@@ -177,6 +177,13 @@ func TestRaceLoserEndToEnd(t *testing.T) {
 	if _, err := other.e.WriteHead(ctx, other.vault, step, []*items.Sealed{loser}); !errors.Is(err, sync.ErrConflict) {
 		t.Fatalf("lost race: %v", err)
 	}
+	lost := sync.BlobRef{Item: item, Rev: 1, Hash: logs.Hash(loser.Triple().Blob)}
+	got, err := alice.s.GetBlobs(ctx, alice.vault, []sync.BlobRef{lost})
+	ok(t, err)
+	if len(got) != 0 {
+		t.Fatal("the blob was stored without its head (SY-12)")
+	}
+	ok(t, other.s.PutBlobs(ctx, other.vault, sync.BlobData{Item: item, Rev: 1, Bytes: loser.Bytes})) // it went alone
 
 	// Both writers keep writing the item.
 	_, err = other.e.SyncVault(ctx, other.vault)
@@ -191,7 +198,7 @@ func TestRaceLoserEndToEnd(t *testing.T) {
 	}
 
 	// The loser is stored and served by its hash; a fresh device and the history see only accepted revisions.
-	got, err := alice.s.GetBlobs(ctx, alice.vault, []sync.BlobRef{{Item: item, Rev: 1, Hash: logs.Hash(loser.Triple().Blob)}})
+	got, err = alice.s.GetBlobs(ctx, alice.vault, []sync.BlobRef{lost})
 	ok(t, err)
 	if len(got) != 1 || !bytes.Equal(got[0].Bytes, loser.Bytes) {
 		t.Fatalf("loser not served by hash: %d blobs", len(got))

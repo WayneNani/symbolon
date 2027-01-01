@@ -3,7 +3,6 @@ package client
 import (
 	"bytes"
 	"context"
-	"errors"
 	"slices"
 	"sync/atomic"
 
@@ -147,8 +146,8 @@ func (s *Session) collectLog(from uint64, page func(uint64) ([]*symbolonv1.LogEn
 	}
 }
 
-// AppendLog implements sync.Transport: the own account log, an org log or a vault log. An append that loses the race to an
-// identical entry (a repeated request, or the genesis that CreateAccount stored) succeeds. Every add-authority
+// AppendLog implements sync.Transport: the own account log, an org log or a vault log. Repeating an
+// append succeeds, also of the genesis that CreateAccount stored. Every add-authority
 // entry appended to the account log is registered with the server, so that the new authority can sign in (spec/05
 // §1 step 6; PR-5 before the pairing response; §4 step 7). Only a vault-log entry names a head (spec/03 §5.1); it goes
 // to the server next to the entry (spec/04 SY-10).
@@ -176,9 +175,6 @@ func (s *Session) AppendLog(ctx context.Context, log logs.LogID, e sync.Append) 
 	default:
 		return ErrUnimplemented
 	}
-	if errors.Is(err, sync.ErrConflict) {
-		err = s.sameEntry(ctx, log, e, err)
-	}
 	if err != nil {
 		return err
 	}
@@ -198,21 +194,6 @@ func headBinding(h logs.HeadBinding) *symbolonv1.HeadBinding {
 		return &symbolonv1.HeadBinding{}
 	}
 	return &symbolonv1.HeadBinding{Seq: &ref.Seq, Hash: ref.Hash[:]}
-}
-
-// sameEntry returns nil if the stored entry at e.Seq is e itself, and conflict otherwise.
-func (s *Session) sameEntry(ctx context.Context, log logs.LogID, e sync.Append, conflict error) error {
-	stored, err := s.GetLog(ctx, log, e.Seq)
-	if err != nil {
-		return conflict
-	}
-	if len(stored) == 0 {
-		return conflict
-	}
-	if !bytes.Equal(stored[0], e.Bytes) {
-		return conflict
-	}
-	return nil
 }
 
 // register registers the authority an add-authority entry adds.

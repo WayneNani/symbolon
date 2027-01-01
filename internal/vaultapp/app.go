@@ -476,7 +476,8 @@ func (a *App) sessionOver(rec *record, k, sk crypto.Secret, d *account.Device, c
 	saved := d.Saved()
 	g := &devicelayer.RelayGuard{Transport: t}
 	var s *session // the engine asks it only in operations of the session
-	eng, err := sync.Open(sync.Config{Transport: g, Store: store, StateKey: sk, Account: d,
+	ahead, _ := conn.(sync.AheadTransport)
+	eng, err := sync.Open(sync.Config{Transport: g, Ahead: ahead, Store: store, StateKey: sk, Account: d,
 		Holder: d.Authority(), Server: rec.Server, Joined: string(saved.Joined), Status: string(saved.Status),
 		Now: a.now, RPID: rp, Transparency: tt, Stored: stored,
 		ConfirmBroken: func(b *sync.BrokenHeadsError) bool { return s.confirmBroken(b) }})

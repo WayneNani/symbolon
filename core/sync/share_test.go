@@ -145,7 +145,7 @@ func (r *rewriter) GetVaultEnvelopes(ctx context.Context, v logs.ID, after uint6
 func (x *dev) withRewriter(r *rewriter) {
 	r.Transport = x.tr
 	cfg := x.config()
-	cfg.Transport = r
+	cfg.Transport, cfg.Ahead = r, nil
 	e, err := sync.Open(cfg)
 	ok(x.w.t, err)
 	x.e = e

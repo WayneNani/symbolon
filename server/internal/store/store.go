@@ -148,7 +148,7 @@ func checkTLSConfig(c *tls.Config) error {
 
 type snapshotKey struct{}
 
-// snapshot is the open transaction of Snapshot and the identity it runs under.
+// snapshot is the open transaction of Snapshot or Together and the identity it runs under.
 type snapshot struct {
 	tx  pgx.Tx
 	who settings
@@ -159,8 +159,18 @@ var errOtherIdentity = errors.New("store: a snapshot has one identity")
 // Snapshot runs fn in one transaction: every call of the store with the context it passes sees the same state of the
 // database and is committed with the others, or not at all. The calls come one after the other, all with the identity id.
 func (s *Store) Snapshot(ctx context.Context, id Identity, fn func(context.Context) error) error {
+	return s.together(ctx, id, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, fn)
+}
+
+// Together is Snapshot for writes: each call sees what others committed before it, as it would alone, so it waits for
+// them instead of failing.
+func (s *Store) Together(ctx context.Context, id Identity, fn func(context.Context) error) error {
+	return s.together(ctx, id, pgx.TxOptions{}, fn)
+}
+
+func (s *Store) together(ctx context.Context, id Identity, opts pgx.TxOptions, fn func(context.Context) error) error {
 	who := settingsOf(&id)
-	tx, err := s.begin(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, who)
+	tx, err := s.begin(ctx, opts, who)
 	if err != nil {
 		return err
 	}
@@ -257,7 +267,7 @@ func mapErr(err error) error {
 		switch pgErr.Code {
 		case "42501": // insufficient_privilege, incl. RLS WITH CHECK violations
 			return ErrForbidden
-		case "23505": // unique_violation: one write per position, id taken
+		case "23505", "40P01", "55P03": // unique_violation: one write per position, id taken; deadlock, lock_timeout: another writer goes first
 			return ErrConflict
 		case "23502", "23503", "23514", "22001", "22P02": // not null, foreign key, check, too long, bad text
 			return fmt.Errorf("%w: %s", ErrInvalid, pgErr.ConstraintName)

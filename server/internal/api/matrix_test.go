@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/api/gen/symbolon/v1/symbolonv1connect"
@@ -101,6 +102,11 @@ func TestAccessMatrix(t *testing.T) {
 		}},
 		"GetRelyingParty": {"symbolon.v1.AuthService.GetRelyingParty", func(ctx context.Context, p *client) error {
 			_, err := p.auth.GetRelyingParty(ctx, &symbolonv1.GetRelyingPartyRequest{})
+			return err
+		}},
+		"Write of several changes (each as its own RPC)": {"symbolon.v1.SyncService.Write", func(ctx context.Context, p *client) error {
+			b := must(proto.Marshal(&symbolonv1.PutEnvelopeRequest{EnvelopeId: randBytes(16), Recipient: []byte("r"), Payload: []byte("p")}))
+			_, err := p.sync.Write(ctx, &symbolonv1.WriteRequest{Commands: []*symbolonv1.Command{{Method: symbolonv1connect.AccountServicePutEnvelopeProcedure, Request: b}}})
 			return err
 		}},
 		"Read of several answers (each as its own RPC)": {"symbolon.v1.SyncService.Read", func(ctx context.Context, p *client) error {
@@ -477,6 +483,24 @@ func TestAccessMatrix(t *testing.T) {
 			compareReads(t, p, answered, refused)
 			for _, r := range rows {
 				expect(t, r.action, calls[r.action].do(ctx, p), parseCell(t, r.cells[i]))
+			}
+		})
+		// The same calls give the same results in a Write (SY-12).
+		t.Run(persona+" in a Write", func(t *testing.T) {
+			p.reads, p.together = nil, map[string]bool{}
+			defer func() { p.together = nil }()
+			for _, m := range writeMethods() {
+				p.together[m] = false
+			}
+			for _, r := range rows {
+				if _, command := p.together["/"+strings.Replace(calls[r.action].method, "Service.", "Service/", 1)]; command {
+					expect(t, r.action, calls[r.action].do(ctx, p), parseCell(t, r.cells[i]))
+				}
+			}
+			for m, sent := range p.together {
+				if !sent && p.token != "" {
+					t.Errorf("no row sends %s", m)
+				}
 			}
 		})
 	}

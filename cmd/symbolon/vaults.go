@@ -194,7 +194,7 @@ func (x *device) writeItemWith(ctx context.Context, vault, item logs.ID, build d
 	if err := x.writable(); err != nil {
 		return err
 	}
-	return x.layer().WriteItem(ctx, vault, item, false, build)
+	return x.layer().WriteItem(ctx, vault, item, build)
 }
 
 // cmdVault manages vaults: create [--shared] [--org O] NAME, list, audit NAME (privacy_cmds.go).

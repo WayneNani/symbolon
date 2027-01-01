@@ -429,17 +429,30 @@ func (e *Engine) WriteHead(ctx context.Context, vault ID, step *items.Step, seal
 	t := e.cfg.Transport
 	blobs := make([]BlobData, 0, len(sealed))
 	changes := make([]items.Triple, 0, len(sealed))
+	refs := make([]BlobRef, 0, len(sealed))
 	for _, s := range sealed {
 		blobs = append(blobs, BlobData{Item: ID(s.Header.Item), Rev: s.Header.Rev, Bytes: s.Bytes})
 		changes = append(changes, s.Triple())
-	}
-	if err := t.PutBlobs(ctx, vault, blobs...); err != nil {
-		return nil, err
+		refs = append(refs, blobRef(s.Triple()))
 	}
 	rec := HeadRecord{Head: step.Head, Changes: changes}
 	h := HeadAppend{Seq: sh.Head.Seq, LogSeq: sh.Head.VaultLog.Seq, Prev: (*Hash)(sh.Head.Prev), Hash: Hash(sh.HeadHash),
 		Record: rec.Encode()}
 	if err := e.noteWritten(HeadRef{Vault: vault, Seq: h.Seq, Hash: h.Hash}); err != nil {
+		return nil, err
+	}
+	end, err := e.together(ctx, func(ctx context.Context) {
+		_ = e.cfg.Transport.PutBlobs(ctx, vault, blobs...)
+		_ = e.cfg.Transport.PutHead(ctx, vault, h)
+		e.readLog(ctx, vaultLog(vault))
+		e.readHeads(ctx, vault)
+		_, _ = e.cfg.Transport.GetBlobs(ctx, vault, refs)
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer end()
+	if err := t.PutBlobs(ctx, vault, blobs...); err != nil {
 		return nil, err
 	}
 	if err := t.PutHead(ctx, vault, h); err != nil {
@@ -489,14 +502,7 @@ func (e *Engine) AppendVault(ctx context.Context, vault ID, entries []*logs.Entr
 	if err := e.run(ctx, func(w *ClientState) error { return e.checkVault(ctx, w, vault, entries) }); err != nil {
 		return err
 	}
-	for _, en := range entries {
-		if en.Seq == 0 {
-			if err := e.cfg.Transport.CreateVault(ctx, vault); err != nil {
-				return err
-			}
-		}
-	}
-	return e.send(ctx, nil, entries, nil, func() error {
+	return e.send(ctx, nil, nil, entries, nil, func() error {
 		return e.synced(ctx, vault, entries, e.SyncVaultLog(ctx, vault))
 	})
 }
@@ -562,8 +568,14 @@ func appendOf(en *logs.Entry) Append {
 	return Append{Seq: en.Seq, Prev: en.Prev, Hash: en.Hash(), Bytes: en.Encode(), Head: logs.BoundHead(en)}
 }
 
+// appendAll uploads entries in order; the genesis of a vault registers the vault first.
 func (e *Engine) appendAll(ctx context.Context, entries []*logs.Entry) error {
 	for _, en := range entries {
+		if en.Seq == 0 && en.Log.Kind == logs.KindVault {
+			if err := e.cfg.Transport.CreateVault(ctx, en.Log.ID); err != nil {
+				return err
+			}
+		}
 		if err := e.cfg.Transport.AppendLog(ctx, en.Log, appendOf(en)); err != nil {
 			return err
 		}
@@ -581,7 +593,18 @@ func WrapRecipient(kind string) []byte { return []byte("wrap/" + kind) }
 // with the position of the entry they name, and the personal-vault entries (then the personal vault log is synced).
 // ErrNotStored means that the account log does not hold the change; a part that the server did not keep although the log
 // holds the change is ErrMissing (SY-9).
+// All but the personal-vault entries goes in one request if the transport can (SY-12).
 func (e *Engine) Publish(ctx context.Context, out *account.Output) error {
+	end, err := e.together(ctx, func(ctx context.Context) {
+		_ = e.putWraps(ctx, out.Blobs)
+		_ = e.appendAll(ctx, out.Account)
+		_ = e.putEnvelopes(ctx, out.Envelopes)
+		e.readLog(ctx, accountLog(e.ownAccount()))
+	})
+	if err != nil {
+		return err
+	}
+	defer end()
 	if err := e.putWraps(ctx, out.Blobs); err != nil {
 		if len(out.Account) == 0 {
 			return incomplete(err) // the entries were stored before (journal, fork resolution)
@@ -602,18 +625,25 @@ func (e *Engine) Publish(ctx context.Context, out *account.Output) error {
 
 // publishRest stores what follows the account-log entries of an operation (Publish).
 func (e *Engine) publishRest(ctx context.Context, out *account.Output) error {
-	l := e.cfg.Account.Log()
-	for _, env := range out.Envelopes {
-		seq, _ := l.Find(env.Entry) // the entries were synced before
-		if err := e.putOwn(ctx, Envelope{ID: logs.NewID(), Recipient: env.Recipient[:], LogSeq: &seq,
-			Payload: env.Bytes}); err != nil {
-			return err
-		}
+	if err := e.putEnvelopes(ctx, out.Envelopes); err != nil {
+		return err
 	}
 	if len(out.Vault) == 0 {
 		return nil
 	}
 	return e.AppendVault(ctx, out.Vault[0].Log.ID, out.Vault)
+}
+
+func (e *Engine) putEnvelopes(ctx context.Context, envelopes []account.Envelope) error {
+	l := e.cfg.Account.Log()
+	for _, env := range envelopes {
+		seq, _ := l.Find(env.Entry) // the device committed the entry before
+		if err := e.putOwn(ctx, Envelope{ID: logs.NewID(), Recipient: env.Recipient[:], LogSeq: &seq,
+			Payload: env.Bytes}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (e *Engine) putWraps(ctx context.Context, blobs []account.Blob) error {

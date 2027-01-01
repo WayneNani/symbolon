@@ -85,7 +85,7 @@ func (s *Session) putRecords(ctx context.Context, records map[logs.ID]*items.Pla
 		if err := s.Writable(); err != nil {
 			return err
 		}
-		if err := s.WriteItem(ctx, s.Personal(), item, true, func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
+		if err := s.WriteItem(ctx, s.Personal(), item, func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
 			return p, nil
 		}); err != nil {
 			return err

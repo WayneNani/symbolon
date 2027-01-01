@@ -158,7 +158,10 @@ func TestRule_SY10_Entry(t *testing.T) {
 	// conflict, and only a vault log names heads.
 	c := w.newChains(alice, 1, 1)
 	is(t, "gap", c.entry(alice, 2, new(int64(-1))), store.ErrSequence)
-	is(t, "taken", c.entry(alice, 0, new(int64(0))), store.ErrConflict)
+	is(t, "a repeated request", c.entry(alice, 0, new(int64(0))), nil)
+	other := entryAt(0, nil)
+	other.Entry = []byte("another one")
+	is(t, "taken", w.st.AppendLog(w.ctx, alice.full, "vault", c.vault, other), store.ErrConflict)
 	e := store.LogAppend{Seq: 1, PrevHash: genesisHash(w, alice), EntryHash: rnd(32), Entry: []byte("x"), Bound: &store.HeadBound{Seq: -1}}
 	is(t, "an account log names no head", w.st.AppendLog(w.ctx, alice.full, store.KindAccount, alice.id, e), store.ErrInvalid)
 	bob := w.signUp("bob")
@@ -261,7 +264,14 @@ func TestRule_SY10_Concurrent(t *testing.T) {
 			func(c chains) error { return c.head(bob, 2, 1) }, nil},
 		{"the same log position",
 			func(c chains, tx pgx.Tx) { c.entryIn(tx, 2, at(0)) },
-			func(c chains) error { return c.entry(bob, 2, at(0)) }, store.ErrConflict},
+			func(c chains) error {
+				other := entryAt(2, nil)
+				other.Entry = []byte("another one")
+				return w.st.AppendLog(w.ctx, bob.full, "vault", c.vault, other)
+			}, store.ErrConflict},
+		{"the same entry",
+			func(c chains, tx pgx.Tx) { c.entryIn(tx, 2, at(0)) },
+			func(c chains) error { return c.entry(bob, 2, at(0)) }, nil},
 		{"the next entry",
 			func(c chains, tx pgx.Tx) { c.entryIn(tx, 2, at(0)) },
 			func(c chains) error { return c.entry(bob, 3, at(0)) }, nil},

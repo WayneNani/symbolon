@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
@@ -76,6 +77,28 @@ func TestDeleteAccount(t *testing.T) {
 	_, err = w.st.ResolveAccount(w.ctx, "alice")
 	is(t, "resolve alice", err, store.ErrNotFound)
 	w.signUp("alice") // the handle is free
+}
+
+// TestDeleteAccountSlow: an erasure that outlasts the runtime role's statement timeout and the waiting client still
+// finishes.
+func TestDeleteAccountSlow(t *testing.T) {
+	w := newWorld(t)
+	alice := w.signUp("alice")
+	w.shareVault(alice, nil, "")
+	w.exec(`create function app.slow() returns trigger language plpgsql set search_path = app, pg_temp
+	        as $$ begin perform pg_sleep(0.4); return null; end $$`)
+	w.exec("create trigger slow after delete on app.item_blobs for each statement execute function app.slow()")
+	st, err := store.Open(w.ctx, w.db.AppURL+"&statement_timeout=100", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx, cancel := context.WithTimeout(w.ctx, 200*time.Millisecond)
+	defer cancel()
+	is(t, "delete", st.DeleteAccount(ctx, alice.full, alice.authority), nil)
+	if n := w.count("select count(*) from app.accounts where id = $1 and deleted_at is not null", alice.id); n != 1 {
+		t.Error("the account is still there")
+	}
 }
 
 // TestExportAndAudit: the export of the caller's metadata, the vault admins' view of the access records and their

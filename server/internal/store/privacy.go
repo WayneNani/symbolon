@@ -50,9 +50,14 @@ func (s *Store) DeletionAllowedFrom(ctx context.Context, id Identity, authority 
 
 // DeleteAccount erases the caller's account (AD-3, AD-5). The caller has verified the authority's signature over
 // the deletion request; the database decides whether that authority may delete (AD-1): ErrTooYoung, ErrForbidden.
-// ErrBlocked while blockers exist.
+// ErrBlocked while blockers exist. A large account takes longer than the statement timeout of the runtime role and than
+// a client waits (9 s for 60 000 revisions): the erasure has 5 minutes and goes on without the client.
 func (s *Store) DeleteAccount(ctx context.Context, id Identity, authority ID) error {
+	ctx = context.WithoutCancel(ctx)
 	return s.tx(ctx, &id, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "set local statement_timeout = '5min'"); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, "select app.delete_own_account($1)", uid(authority))
 		return err
 	})

@@ -172,3 +172,19 @@ func TestPurge(t *testing.T) {
 		t.Fatalf("purged while the machine goes on: %v", err)
 	}
 }
+
+// TestTrash (04 TR-1): items go through one head; what is in the trash or gone by then needs nothing, and nothing at all no head.
+func TestTrash(t *testing.T) {
+	w := newWorld(t)
+	x := w.desk(sync.NewMemStore(), false)
+	pv := w.personal()
+	ids := x.notes(pv, "a", "b")
+	before := len(w.srv.Heads(pv))
+	must(t, x.Trash(w.ctx, pv, ids[:1], w.now))
+	must(t, x.Trash(w.ctx, pv, append(ids, logs.NewID()), w.now))
+	must(t, x.Trash(w.ctx, pv, ids, w.now))
+	x.wantLive(pv, "Mail")
+	if got := len(w.srv.Heads(pv)) - before; got != 2 {
+		t.Errorf("%d heads", got)
+	}
+}

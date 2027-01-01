@@ -59,7 +59,7 @@ var parity = map[string][2]string{
 	"item get":                {"GetItem", "Item"},
 	"item list":               {"ListItems", "ListItems"},
 	"item edit":               {"UpdateItem", "UpdateItem"},
-	"item rm":                 {"MoveToTrash", "MoveToTrash"},
+	"item rm":                 {"TrashItems", "TrashItems"},
 	"item attach":             {"AddAttachment", "AddAttachment"},
 	"item detach":             {"RemoveAttachment", "RemoveAttachment"},
 	"item attachments":        {"GetItem", "Item"},

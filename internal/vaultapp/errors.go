@@ -152,6 +152,8 @@ var codeMap = []struct {
 }{
 	{errNoDevice, CodeNotFound},
 	{devicelayer.ErrSavedUnread, CodeSavedUnread}, // before the errors that they explain
+	{devicelayer.ErrReplan, CodeChanged},          // also with the error that stopped the source
+	{devicelayer.ErrSourceStopped, CodeVaultStopped},
 	{devicelayer.ErrWriteLost, CodeWriteLost},
 	{devicelayer.ErrKeyPending, CodeKeyPending},
 	{devicelayer.ErrOriginUnconfirmed, CodeKeyUnconfirmed},

@@ -389,7 +389,7 @@ func TestChangeAgentSecret(t *testing.T) {
 		t.Fatal("a refused change was written")
 	}
 
-	must(t, x.b.MoveToTrash(before[0].ItemID)) // does not hold up a change of the other one
+	must(t, x.trash(before[0].ItemID)) // does not hold up a change of the other one
 	gone := &AgentSecretDraft{Handle: "gone", ItemID: before[0].ItemID, Hosts: []string{"example.org"}, WindowSeconds: 900}
 	if m.ChangeAgentSecret(a.ID, a.Revision, "", gone) == nil || now().Revision != a.Revision {
 		t.Fatal("a new access to an item in the trash")

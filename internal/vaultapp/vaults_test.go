@@ -110,7 +110,7 @@ func TestVaultsOfAllKinds(t *testing.T) {
 	wantCode(t, err, CodeWriteLost)
 	teamItems, err := x.b.ListItems(ListQuery{Scope: ListScope{Kind: "vault", VaultID: team.ID}})
 	must(t, err)
-	wantCode(t, x.b.MoveToTrash(teamItems[0].ID), CodeWriteLost)
+	wantCode(t, x.trash(teamItems[0].ID), CodeWriteLost)
 	// bob sees alice's item.
 	_, err = f.bob.eng.SyncVault(f.ctx, f.shared)
 	must(t, err)

@@ -121,8 +121,8 @@ func TestRestoreAgent(t *testing.T) {
 		}
 	}
 	refused(x.b.RestoreVersion(itemID(own), 0))
-	must(t, x.b.MoveToTrash(itemID(own)))
-	must(t, x.b.MoveToTrash(itemID(foreign)))
+	must(t, x.trash(itemID(own)))
+	must(t, x.trash(itemID(foreign)))
 	heads := f.heads(f.secrets) + f.heads(f.shared)
 	for _, k := range []key{own, trashed, foreign} {
 		refused(x.b.RestoreItem(itemID(k)))

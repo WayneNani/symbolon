@@ -7,6 +7,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
 )
 
 // Deleting for good (04 TR-3…TR-5), for the CLI and the apps.
@@ -21,6 +22,25 @@ type Purger interface {
 // ErrNotDropped: an item is deleted, but the server still holds its older revisions, and nothing asks for them again (OI-62).
 var ErrNotDropped = errors.New("the item is deleted, but the server did not drop its older revisions")
 
+// Trash moves items of a vault to the trash through one head (TR-1), at most PurgeBatch. What is in the trash or gone by then
+// stays as it is. The caller ended the machines of agent records before (EndAgent).
+func (s *Session) Trash(ctx context.Context, vault logs.ID, list []logs.ID, now uint64) error {
+	return s.write(ctx, vault, func() error {
+		changes := make([]change, 0, len(list))
+		for _, id := range list {
+			rev, err := s.Eng.Open(vault, id)
+			if errors.Is(err, sync.ErrNotFound) || !live(plainOf(rev)) {
+				continue
+			}
+			changes = append(changes, change{id, trashed(now)})
+		}
+		if len(changes) == 0 {
+			return nil
+		}
+		return s.put(ctx, vault, changes)
+	})
+}
+
 // Purge deletes an item for good (TR-4), a live agent record with its machine (EndAgent). One that another device changed since
 // the caller saw it, perhaps restored, stays (ErrItemChanged).
 func (s *Session) Purge(ctx context.Context, conn Purger, vault logs.ID, it items.Triple) error {
@@ -33,7 +53,7 @@ func (s *Session) Purge(ctx context.Context, conn Purger, vault logs.ID, it item
 	return s.bury(ctx, conn, vault, []items.Triple{it}, func(attempt func() error) error { return s.write(ctx, vault, attempt) })
 }
 
-// PurgeBatch is how many items PurgeExpired takes at most.
+// PurgeBatch is how many items Trash and PurgeExpired take at most.
 const PurgeBatch = headItems
 
 // PurgeExpired purges items of a vault that are due (TR-3, items.Plain.TrashExpired), all through one head, and returns how many.

@@ -314,7 +314,7 @@ func TestSaveAttachmentChanged(t *testing.T) {
 	for _, c := range []struct{ call, change func() error }{
 		{func() error { _, err := x.b.SaveAttachment(d.ID, att.ID); return err },
 			func() error { return x.b.RemoveAttachment(d.ID, att.ID) }},
-		{func() error { _, err := x.b.AddAttachment(d.ID); return err }, func() error { return x.b.MoveToTrash(d.ID) }},
+		{func() error { _, err := x.b.AddAttachment(d.ID); return err }, func() error { return x.trash(d.ID) }},
 	} {
 		dlg := newWaitDialogs()
 		x.app.cfg.Dialogs = dlg

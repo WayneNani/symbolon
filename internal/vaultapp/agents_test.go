@@ -273,7 +273,7 @@ func TestAgentList(t *testing.T) {
 	}
 
 	// The server's list fails: nothing changes, and the user can try again (PX-21).
-	for _, end := range []func(string) error{x.b.MoveToTrash, x.b.RevokeAgent} {
+	for _, end := range []func(string) error{x.trash, x.b.RevokeAgent} {
 		w.net.failAt = w.net.calls + 1
 		if err := end(a.ID); err == nil {
 			t.Fatal("trashed while the machine goes on")
@@ -324,7 +324,7 @@ func TestAgentList(t *testing.T) {
 	if err := x.b.RevokeAgent(token); !errors.Is(err, CodeInvalid) {
 		t.Fatalf("no agent: %v", err)
 	}
-	must(t, x.b.MoveToTrash(token))
+	must(t, x.trash(token))
 	if got, err = x.b.GetAgents(); err != nil || got[0].Secrets[0].Secret != "" {
 		t.Fatalf("the secret is in the trash: %+v %v", got, err)
 	}
@@ -337,7 +337,7 @@ func TestAgentList(t *testing.T) {
 
 	// The normal way of deleting an item ends the machine as well.
 	account := w.srv.Session(w.phone.d.Log().Account())
-	must(t, x.b.MoveToTrash(old.ID))
+	must(t, x.trash(old.ID))
 	if _, ok := account.Machines()[logs.ID{7}]; ok {
 		t.Fatal("the machine of a trashed record goes on")
 	}

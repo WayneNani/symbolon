@@ -144,7 +144,11 @@ func sample(ty reflect.Type, full bool) reflect.Value {
 		}
 	case reflect.Slice:
 		if full {
-			v.Set(reflect.Append(v, sample(ty.Elem(), true), sample(ty.Elem(), false)))
+			empty := sample(ty.Elem(), false)
+			if empty.Kind() == reflect.Slice { // a list in a list is never null
+				empty = reflect.MakeSlice(ty.Elem(), 0, 0)
+			}
+			v.Set(reflect.Append(v, sample(ty.Elem(), true), empty))
 		}
 	case reflect.Pointer:
 		if full {

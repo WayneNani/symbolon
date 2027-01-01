@@ -139,7 +139,9 @@ func TestReleasePaths(t *testing.T) {
 		"history.go", "imports.go", "items.go", "restore.go", "session.go", "settings.go",
 		"signin.go",   /* the logins of a place and those of a passkey's website */
 		"sshagent.go", /* settings of a key */
-		"stopped.go", "write.go",
+		"stopped.go",
+		"transfer.go", /* devicelayer.MayTransfer keeps items of a stopped vault with the account */
+		"write.go",
 	}
 	reads := regexp.MustCompile(`\bs\.entries\b|\bs\.(item|anyItem|sorted)\(`)
 	files, err := filepath.Glob("*.go")

@@ -138,6 +138,19 @@ func TestBreakGlassByApp(t *testing.T) {
 	wantCode(t, x.b.SetUpBreakGlass(vault, id, "read", 60, 899), CodeInvalid) // BG-1: 15 minutes at least
 	wantCode(t, x.b.SetUpBreakGlass(vault, logs.NewID().String(), "read", 60, 900), CodeInvalid)
 	must(t, x.b.SetUpBreakGlass(vault, id, "read", 60, 900))
+	// Who moves an item there reads who can let themselves in (04 MV-8).
+	item, err := x.b.CreateItem(x.personalID(), ItemDraft{Type: "note", Title: "Zugang"})
+	must(t, err)
+	emergency := func(want ...string) {
+		t.Helper()
+		p, err := x.b.PlanTransfer([]string{item}, true)
+		must(t, err)
+		i := slices.IndexFunc(p.Targets, func(to TransferTarget) bool { return to.VaultID == vault })
+		if got := p.Targets[i].Emergency; got == nil || !slices.Equal(got, want) {
+			t.Fatalf("in an emergency %q, want %q", got, want)
+		}
+	}
+	emergency("Bob")
 
 	bob.request(t, v, access.ModeBreakGlass, "Ausfall")
 	x.synced(t)
@@ -149,7 +162,8 @@ func TestBreakGlassByApp(t *testing.T) {
 	if m := x.access(vault).Members; len(m) != 1 || m[0].Role != "read" || m[0].Until == nil {
 		t.Fatalf("members %+v", m)
 	}
-	_, err := x.b.CreateItem(vault, ItemDraft{Type: "note", Title: "Zugang"})
+	emergency() // he reads it now
+	_, err = x.b.CreateItem(vault, ItemDraft{Type: "note", Title: "Zugang"})
 	must(t, err)
 	// Too late for the request, in time for the access: what it could read stays known.
 	if read, err := x.b.EndBreakGlass(vault, id); err != nil || len(read) != 1 {

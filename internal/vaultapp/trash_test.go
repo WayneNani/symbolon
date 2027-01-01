@@ -241,7 +241,7 @@ func TestTrashAgentByHand(t *testing.T) {
 			f.bob.put(foreign.vault, foreign.item, agentPlain(id, trashed))
 			x.syncs()
 			if !c.inTrash {
-				must(t, x.b.MoveToTrash(itemID(foreign)))
+				must(t, x.trash(itemID(foreign)))
 			}
 			must(t, x.b.PurgeItem(itemID(foreign)))
 			if !lives() {
@@ -252,7 +252,7 @@ func TestTrashAgentByHand(t *testing.T) {
 			}
 			f.net.noLogs = nil
 			x.syncs()
-			must(t, x.b.MoveToTrash(itemID(own)))
+			must(t, x.trash(itemID(own)))
 			if lives() {
 				t.Fatal("the machine of the account's own record goes on")
 			}

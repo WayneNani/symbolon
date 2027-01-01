@@ -67,6 +67,13 @@ func (s *session) setFavorites(ctx context.Context, ids []string, on bool) error
 		}
 		keys = append(keys, e.key)
 	}
+	if on {
+		return s.changeFavorites(ctx, keys, nil)
+	}
+	return s.changeFavorites(ctx, nil, keys)
+}
+
+func (s *session) changeFavorites(ctx context.Context, add, remove []key) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
@@ -76,7 +83,7 @@ func (s *session) setFavorites(ctx context.Context, ids []string, on bool) error
 	if err := s.layer().WriteRecord(ctx, func() (logs.ID, *items.Plain, error) {
 		own = 0
 		record := s.favoritesRecord()
-		favs, err := s.markFavorites(favoritesIn(record), keys, on)
+		favs, err := s.markFavorites(favoritesIn(record), add, remove)
 		if favs == nil {
 			return logs.ID{}, nil, err
 		}
@@ -99,14 +106,13 @@ func (s *session) setFavorites(ctx context.Context, ids []string, on bool) error
 // markFavorites applies a change to favs, or returns nil if it changes nothing. With a change go the items that were deleted
 // for good; ids of vaults that the account does not have any more go only when a limit is reached, since a server can hide a
 // vault for a while.
-func (s *session) markFavorites(favs map[key]bool, keys []key, on bool) (map[key]bool, error) {
+func (s *session) markFavorites(favs map[key]bool, add, remove []key) (map[key]bool, error) {
 	next := maps.Clone(favs)
-	for _, k := range keys {
-		if on {
-			next[k] = true
-		} else {
-			delete(next, k)
-		}
+	for _, k := range add {
+		next[k] = true
+	}
+	for _, k := range remove {
+		delete(next, k)
 	}
 	if maps.Equal(next, favs) {
 		return nil, nil

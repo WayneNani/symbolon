@@ -105,7 +105,7 @@ func TestFaultSweeps(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if err := x.b.MoveToTrash(d.ID); err != nil {
+		if err := x.trash(d.ID); err != nil {
 			return err
 		}
 		return x.b.PurgeItem(d.ID)

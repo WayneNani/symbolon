@@ -210,7 +210,7 @@ func TestFavoritesForgotten(t *testing.T) {
 	s := x.app.s
 	must(t, x.star(true, "A", "B"))
 	purged := mustKey(t, x.idOf("A"))
-	must(t, x.b.MoveToTrash(x.idOf("A")))
+	must(t, x.trash(x.idOf("A")))
 	x.wantFavorites("B")
 	if !s.favorites[purged] {
 		t.Fatal("the trash drops a favourite")

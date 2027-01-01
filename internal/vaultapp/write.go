@@ -1,6 +1,7 @@
 package vaultapp
 
 import (
+	"cmp"
 	"context"
 	"encoding/base32"
 	"errors"
@@ -318,29 +319,101 @@ func draftTOTP(secret *string, old *items.Plain) (*items.TOTP, error) {
 	return t, nil
 }
 
-// setTrashed moves a live item to the trash (TR-1) or restores a trashed one (TR-2).
-func (s *session) setTrashed(ctx context.Context, id string, trash bool) error {
+// chosen returns the entries of the live items that the user selected; what went away since is left out.
+func (s *session) chosen(itemIDs []string) ([]*entry, error) {
+	var out []*entry
+	for _, id := range itemIDs {
+		k, _ := parseItemID(id) // the zero key names no item
+		if e, ok := s.entries[k]; ok && !inTrash(e) {
+			out = append(out, e)
+		}
+	}
+	if len(out) == 0 {
+		return nil, CodeNotFound
+	}
+	return out, nil
+}
+
+// trash moves live items to the trash (TR-1), each vault through heads of its own. The machine of an agent record ends before
+// (23 AG-5). It names what had to stay, or returns why if nothing could go.
+func (s *session) trash(ctx context.Context, itemIDs []string) (TrashResult, error) {
+	list, err := s.chosen(itemIDs)
+	if err != nil {
+		return TrashResult{}, err
+	}
+	out := TrashResult{Kept: []KeptItem{}}
+	var failed, unread error
+	keep := func(err error, es ...*entry) {
+		failed = err
+		for _, e := range es {
+			out.Kept = append(out.Kept, KeptItem{ID: itemID(e.key), Title: s.titleOf(e.key), Code: string(codeOf(err))})
+		}
+	}
+	for _, es := range byVault(list) {
+		for batch := range slices.Chunk(es, devicelayer.PurgeBatch) {
+			var going []*entry
+			err := s.writeTo(batch[0].vault, func(l *devicelayer.Session) error {
+				var ids []logs.ID
+				for _, e := range batch {
+					if !e.plain.Supported() {
+						keep(CodeNotFound, e) // it is never written (IT-9)
+					} else if err := l.EndAgent(ctx, s.conn, e.vault, e.item); err != nil {
+						keep(err, e)
+					} else {
+						going, ids = append(going, e), append(ids, e.item)
+					}
+				}
+				if len(ids) == 0 {
+					return nil
+				}
+				return l.Trash(ctx, batch[0].vault, ids, s.app.now())
+			})
+			switch {
+			case stored(err) == nil:
+				unread = cmp.Or(unread, err)
+			case going == nil:
+				keep(err, batch...) // the vault takes no changes
+			default:
+				keep(err, going...)
+			}
+		}
+	}
+	if len(out.Kept) == len(list) {
+		return out, failed
+	}
+	if len(out.Kept) > 0 {
+		return out, nil
+	}
+	return out, unread
+}
+
+// byVault splits entries by their vault, in the order of the first of each.
+func byVault(list []*entry) [][]*entry {
+	var out [][]*entry
+	for _, e := range list {
+		i := slices.IndexFunc(out, func(es []*entry) bool { return es[0].vault == e.vault })
+		if i < 0 {
+			out = append(out, []*entry{e})
+			continue
+		}
+		out[i] = append(out[i], e)
+	}
+	return out
+}
+
+// restoreTrashed restores a trashed item (TR-2).
+func (s *session) restoreTrashed(ctx context.Context, id string) error {
 	e, err := s.anyItem(id)
 	if err != nil {
 		return err
 	}
-	if e.plain.InTrash() == trash {
+	if !inTrash(e) {
 		return CodeNotFound
 	}
-	if trash {
-		if err := s.layer().EndAgent(ctx, s.conn, e.vault, e.item); err != nil {
-			return err
-		}
-	}
-	now := max(s.app.now(), 1)
 	return s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		q, err := nextOf(k, cur, noAttachment)
 		if err != nil {
 			return nil, err
-		}
-		if trash {
-			q.Trashed = now
-			return q, nil
 		}
 		return q, devicelayer.Restore(q)
 	})

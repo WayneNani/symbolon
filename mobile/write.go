@@ -1,6 +1,10 @@
 package mobile
 
-import "github.com/WayneNani/symbolon/internal/vaultapp"
+import (
+	"strings"
+
+	"github.com/WayneNani/symbolon/internal/vaultapp"
+)
 
 // Writing items, the trash and the history (OI-89): the calls of the desktop app's editor, trash and history over the
 // same logic (internal/vaultapp write.go, history.go, restore.go). Concealed values go into the core through a draft;
@@ -41,8 +45,28 @@ func (x *App) SaveToPersonal(itemID, draft string) (string, error) {
 	return x.b.SaveToPersonal(itemID, d)
 }
 
-// MoveToTrash moves a live item to the trash.
-func (x *App) MoveToTrash(itemID string) error { return x.b.MoveToTrash(itemID) }
+// The items of the calls below are ids separated by spaces.
+
+// PlanTrash says what TrashItems would do, for the question before it.
+func (x *App) PlanTrash(itemIDs string) (string, error) {
+	return asJSON(x.b.PlanTrash(strings.Fields(itemIDs)))
+}
+
+// TrashItems moves live items to the trash and names those that had to stay. It fails only if nothing could go.
+func (x *App) TrashItems(itemIDs string) (string, error) {
+	return asJSON(x.b.TrashItems(strings.Fields(itemIDs)))
+}
+
+// PlanTransfer says where items can be moved or copied, and for each vault who reads them there, who loses them and what
+// stays (04 MV-8).
+func (x *App) PlanTransfer(itemIDs string, move bool) (string, error) {
+	return asJSON(x.b.PlanTransfer(strings.Fields(itemIDs), move))
+}
+
+// TransferItems runs one step of a plan; shown is what the user agreed to (shown of the target), separated by spaces.
+func (x *App) TransferItems(itemIDs, vaultID string, move bool, shown string) (string, error) {
+	return asJSON(x.b.TransferItems(strings.Fields(itemIDs), vaultID, move, strings.Fields(shown)))
+}
 
 // RestoreItem restores a trashed item.
 func (x *App) RestoreItem(itemID string) error { return x.b.RestoreItem(itemID) }

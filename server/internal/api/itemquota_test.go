@@ -12,6 +12,20 @@ import (
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
 
+// wantFull checks the refusal of a full quota: ResourceExhausted with the detail that names whose quota it is.
+func wantFull(t *testing.T, what string, err error, account bool) {
+	t.Helper()
+	expect(t, what, err, connect.CodeResourceExhausted)
+	var ce *connect.Error
+	if !errors.As(err, &ce) || len(ce.Details()) != 1 {
+		t.Fatalf("%s: details of %v", what, err)
+	}
+	d, ok := must(ce.Details()[0].Value()).(*symbolonv1.StorageQuotaExceeded)
+	if !ok || d.GetAccount() != account {
+		t.Errorf("%s: detail %v", what, d)
+	}
+}
+
 // TestRule_IQ1_FullQuota: a revision beyond the quota is ResourceExhausted with the detail that tells the vault's quota
 // from the account's and both from a rate limit; reading and purging go on.
 func TestRule_IQ1_FullQuota(t *testing.T) {
@@ -28,23 +42,11 @@ func TestRule_IQ1_FullQuota(t *testing.T) {
 			Blob: randBytes(n)}}})
 		return err
 	}
-	full := func(what string, err error, account bool) {
-		t.Helper()
-		expect(t, what, err, connect.CodeResourceExhausted)
-		var ce *connect.Error
-		if !errors.As(err, &ce) || len(ce.Details()) != 1 {
-			t.Fatalf("%s: details of %v", what, err)
-		}
-		d, ok := must(ce.Details()[0].Value()).(*symbolonv1.StorageQuotaExceeded)
-		if !ok || d.GetAccount() != account {
-			t.Errorf("%s: detail %v", what, d)
-		}
-	}
 	if err := put(first, item, 0, 14<<10); err != nil {
 		t.Fatal(err)
 	}
-	full("vault", put(first, item, 1, 4<<10), false)
-	full("account", put(second, item, 0, 8<<10), true)
+	wantFull(t, "vault", put(first, item, 1, 4<<10), false)
+	wantFull(t, "account", put(second, item, 0, 8<<10), true)
 	if err := put(first, item, 1, 256); err != nil {
 		t.Fatalf("tombstone: %v", err)
 	}

@@ -575,8 +575,8 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
   the server cannot check it.
 - AT-8 (quota): every stored chunk counts against a **vault quota** (all attachments of the vault) and an
   **account quota** (all chunks the account uploaded, in every vault), uncommitted chunks included. A chunk that
-  would exceed either is refused (`ResourceExhausted`, `sync.ErrRateLimited`). The defaults are 2 GiB per vault and
-  8 GiB per account (server configuration `SYMBOLON_ATTACHMENT_VAULT_QUOTA`, `SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA`, in
+  would exceed either is refused like a revision in IQ-1 (`StorageQuotaExceeded`, `client.ErrStorageFull`). The defaults
+  are 2 GiB per vault and 8 GiB per account (server configuration `SYMBOLON_ATTACHMENT_VAULT_QUOTA`, `SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA`, in
   bytes). Clients additionally refuse attachments above their own limit before encrypting (CLI: 256 MiB by default).
 - AT-9 (storage choice): chunks are stored in Postgres (`bytea`) rather than a blob directory: the
   same RLS + FORCE, role checks and audit trigger as item blobs, no file paths built from request data (no traversal,

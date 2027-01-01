@@ -32,8 +32,8 @@ func TestAttachments(t *testing.T) {
 	is(t, "again", put(alice, att, 0, fullChunk, bigQuota), store.ErrConflict)
 	is(t, "gap", put(alice, att, 2, smallChunk, bigQuota), store.ErrSequence)
 	is(t, "size", put(alice, att, 1, 5000, bigQuota), store.ErrInvalid)
-	is(t, "vault quota", put(alice, att, 1, smallChunk, store.Quota{Vault: fullChunk, Account: 1 << 40}), store.ErrRateLimited)
-	is(t, "account quota", put(alice, att, 1, smallChunk, store.Quota{Vault: 1 << 40, Account: fullChunk}), store.ErrRateLimited)
+	is(t, "vault quota", put(alice, att, 1, smallChunk, store.Quota{Vault: fullChunk, Account: 1 << 40}), store.ErrVaultFull)
+	is(t, "account quota", put(alice, att, 1, smallChunk, store.Quota{Vault: 1 << 40, Account: fullChunk}), store.ErrAccountFull)
 	is(t, "exactly the quota", put(alice, att, 1, smallChunk, store.Quota{Vault: fullChunk + smallChunk,
 		Account: fullChunk + smallChunk}), nil)
 	_, err := w.st.GetAttachmentChunk(w.ctx, alice.full, vault, att, 0)

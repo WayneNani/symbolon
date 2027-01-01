@@ -339,31 +339,44 @@ rebuild:
 # The binaries carry the commit of HEAD when the tracked files are unchanged (start-up log, symbolon-admin status);
 # with local changes they say "commit unknown" rather than name a commit they were not built from.
 PODMAN ?= podman
+
+# $(call IMAGE_BUILD,<name>,<arguments>) builds <name>:dev and removes what it replaces: the previous image and the
+# build stages that are older than six hours (the newer ones are the build cache). Only the stages carry the label, so
+# neither the image changes nor does anything of other projects go.
+IMAGE_STAGE := space.symbolon.stage=dev
+IMAGE_ID     = $(PODMAN) image ls -q --no-trunc $(1):dev
+define IMAGE_BUILD
+old="$$($(IMAGE_ID))"; \
+	nice -n 10 $(PODMAN) build --layer-label $(IMAGE_STAGE) $(2) -t $(1):dev . || exit; \
+	if [ -n "$$old" ] && $(PODMAN) image ls -q --no-trunc -f dangling=true | grep -qxF "$$old"; then $(PODMAN) image rm "$$old" >/dev/null; fi; \
+	$(PODMAN) image prune -f --filter label=$(IMAGE_STAGE) --filter until=6h >/dev/null
+endef
+
 image:
-	commit="$$(git diff --quiet HEAD 2>/dev/null && git rev-parse HEAD)"; \
-	nice -n 10 $(PODMAN) build --build-arg "SYMBOLON_COMMIT=$$commit" -f server/deploy/Containerfile -t symbolon-server:dev .
+	@commit="$$(git diff --quiet HEAD 2>/dev/null && git rev-parse HEAD)"; \
+	$(call IMAGE_BUILD,symbolon-server,--build-arg "SYMBOLON_COMMIT=$$commit" -f server/deploy/Containerfile)
 
 # Optional icon service image (spec/19, docs/betrieb.md "Website-Icons").
 .PHONY: image-icons
 image-icons:
-	nice -n 10 $(PODMAN) build -f server/deploy/Containerfile.icons -t symbolon-icons:dev .
+	@$(call IMAGE_BUILD,symbolon-icons,-f server/deploy/Containerfile.icons)
 
 # Kubernetes provider image (spec/21, docs/kubernetes.md): symbolon-eso alone, build context limited by its ignore file.
 .PHONY: image-eso
 image-eso:
-	nice -n 10 $(PODMAN) build --ignorefile packaging/kubernetes/symbolon-eso.dockerignore \
-	  -f packaging/kubernetes/Containerfile -t symbolon-eso:dev .
+	@$(call IMAGE_BUILD,symbolon-eso,--ignorefile packaging/kubernetes/symbolon-eso.dockerignore \
+	  -f packaging/kubernetes/Containerfile)
 
 # Broker image (spec/22, docs/broker.md): symbolon-broker alone, build context limited by its ignore file.
 .PHONY: image-broker
 image-broker:
-	nice -n 10 $(PODMAN) build --ignorefile packaging/broker/symbolon-broker.dockerignore \
-	  -f packaging/broker/Containerfile -t symbolon-broker:dev .
+	@$(call IMAGE_BUILD,symbolon-broker,--ignorefile packaging/broker/symbolon-broker.dockerignore \
+	  -f packaging/broker/Containerfile)
 
 # Optional mailer image of the email confirmation (spec/18 §10, docs/betrieb.md): symbolon-mailer alone.
 .PHONY: image-mailer
 image-mailer:
-	nice -n 10 $(PODMAN) build -f server/deploy/Containerfile.mailer -t symbolon-mailer:dev .
+	@$(call IMAGE_BUILD,symbolon-mailer,-f server/deploy/Containerfile.mailer)
 
 # Dangerous locking and breaking changes in migrations (squawk, version and checksum pinned in
 # .github/workflows/server-checks.yml). Only the Up part: a Down section drops on purpose. goose wraps each file in a

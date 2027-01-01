@@ -5,7 +5,7 @@ import (
 	"context"
 	"slices"
 
-	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -15,7 +15,8 @@ import (
 // not hold is ErrOffline as well, which the engine treats like an unreachable server for that object; an envelope
 // key the copy lacks has no envelopes.
 type Replay struct {
-	f *offlineFile
+	f     *offlineFile
+	blobs map[items.Hash]sync.BlobData
 }
 
 func (r *Replay) log(id logs.LogID) (*offlineLog, bool) {
@@ -76,18 +77,13 @@ func (r *Replay) GetHeads(_ context.Context, vault logs.ID, from uint64) (sync.H
 // omitted, as a server omits a missing one; the engine checks item and revision of every blob, HD-7). They are not cloned:
 // nobody changes the bytes of a blob.
 func (r *Replay) GetBlobs(_ context.Context, vault logs.ID, refs []sync.BlobRef) ([]sync.BlobData, error) {
-	h, ok := r.head(vault)
-	if !ok {
+	if _, ok := r.head(vault); !ok {
 		return nil, ErrOffline
-	}
-	byHash := map[sync.Hash]offlineBlob{}
-	for _, b := range h.Blobs {
-		byHash[sync.Hash(crypto.Hash(b.Bytes))] = b
 	}
 	out := []sync.BlobData{}
 	for _, ref := range refs {
-		if b, ok := byHash[ref.Hash]; ok {
-			out = append(out, sync.BlobData{Item: b.Item, Rev: b.Rev, Bytes: b.Bytes})
+		if b, ok := r.blobs[items.Hash(ref.Hash)]; ok {
+			out = append(out, b)
 		}
 	}
 	return out, nil

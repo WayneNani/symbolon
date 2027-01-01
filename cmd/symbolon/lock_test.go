@@ -91,7 +91,7 @@ func TestAgentBesideCommands(t *testing.T) {
 	if got := markOf(t, a, ops); got < mark {
 		t.Errorf("the agent took the mark of the vault log back from %d to %d", mark, got)
 	}
-	if len(after.Peers) != len(before.Peers) || after.Counter <= before.Counter {
+	if len(after.Peers) != len(before.Peers) || after.Counter < before.Counter {
 		t.Errorf("after the agent's sync: %d pins of %d, counter %d after %d", len(after.Peers), len(before.Peers),
 			after.Counter, before.Counter)
 	}

@@ -37,16 +37,16 @@ func TestRule_MA4_MachineOfRemovedMember(t *testing.T) {
 
 	check := func(what string, m *client, want connect.Code, grants int) {
 		t.Helper()
-		_, err := m.machine.GetGrantedVaultLog(ctx, &symbolonv1.GetGrantedVaultLogRequest{VaultId: vault[:]})
+		_, err := m.vault.GetVaultLog(ctx, &symbolonv1.GetVaultLogRequest{VaultId: vault[:]})
 		expect(t, what+": log", err, want)
-		_, err = m.machine.GetGrantedHeads(ctx, &symbolonv1.GetGrantedHeadsRequest{VaultId: vault[:]})
+		_, err = m.vault.GetHeads(ctx, &symbolonv1.GetHeadsRequest{VaultId: vault[:]})
 		expect(t, what+": heads", err, want)
-		_, err = m.machine.GetGrantedItemBlobs(ctx, &symbolonv1.GetGrantedItemBlobsRequest{VaultId: vault[:],
+		_, err = m.vault.GetItemBlobs(ctx, &symbolonv1.GetItemBlobsRequest{VaultId: vault[:],
 			Refs: []*symbolonv1.ItemRef{{ItemId: vault[:], BlobHash: blobHash("b")}}})
 		expect(t, what+": blobs", err, want)
 		_, err = m.machine.GetMachineEnvelopes(ctx, &symbolonv1.GetMachineEnvelopesRequest{VaultId: vault[:]})
 		expect(t, what+": envelopes", err, want)
-		_, err = m.machine.GetGrantedVaultLog(ctx, &symbolonv1.GetGrantedVaultLogRequest{VaultId: kept[:]})
+		_, err = m.vault.GetVaultLog(ctx, &symbolonv1.GetVaultLogRequest{VaultId: kept[:]})
 		expect(t, what+": another vault", err, 0)
 		if g := must(m.machine.ListMachineGrants(ctx, &symbolonv1.ListMachineGrantsRequest{})); len(g.GetVaultIds()) != grants {
 			t.Errorf("%s: %d grants, want %d", what, len(g.GetVaultIds()), grants)

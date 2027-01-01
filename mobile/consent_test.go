@@ -50,27 +50,27 @@ func TestWaitingVaults(t *testing.T) {
 	must(t, err)
 	seen := func() (candidates, listed int) {
 		t.Helper()
-		cs, err := p.app.AutofillCandidates("https://bank.example", "")
+		cs, err := read[[]vaultapp.AutofillCandidate](p.app.AutofillCandidates("https://bank.example", ""))
 		must(t, err)
-		l, err := p.app.ListItems("all", "", "bank", "")
+		l, err := read[[]vaultapp.ItemSummary](p.app.ListItems("all", "", "bank", ""))
 		must(t, err)
-		return cs.Len(), l.Len()
+		return len(cs), len(l)
 	}
 	if c, l := seen(); c != 0 || l != 0 {
 		t.Fatalf("%d candidates, %d listed", c, l)
 	}
-	ov, err := p.app.Overview()
+	ov, err := read[vaultapp.Overview](p.app.Overview())
 	must(t, err)
-	if ov.Waiting != 1 || ov.MoreWaiting || ov.Vaults.Len() != 1 {
+	if ov.Waiting != 1 || ov.MoreWaiting || len(ov.Vaults) != 1 {
 		t.Fatalf("%+v", ov)
 	}
-	ws, err := p.app.WaitingVaults("")
+	ws, err := read[vaultapp.WaitingVaults](p.app.WaitingVaults(""))
 	must(t, err)
-	if ws.Len() != 1 || ws.Next != "" || ws.Get(1) != nil {
+	if len(ws.Vaults) != 1 || ws.Next != nil {
 		t.Fatalf("%+v", ws)
 	}
-	if g := ws.Get(0); g.ID != v.String() || g.Kind != "account" || g.OwnerID != o.d.Log().Account().String() ||
-		g.SafetyNumber == "" || g.Role != "write" || g.OwnerName != "" || g.Problem != "" {
+	if g := ws.Vaults[0]; g.ID != v.String() || g.Kind != "account" || g.OwnerID != o.d.Log().Account().String() ||
+		g.SafetyNumber == "" || g.Role != "write" || g.OwnerName != "" || g.Problem != nil {
 		t.Fatalf("%+v", g)
 	}
 	wantCode(t, p.app.AcceptVaultOwner(v.String(), ""), vaultapp.CodeInvalid)
@@ -97,7 +97,7 @@ func TestNewState(t *testing.T) {
 	must(t, p.app.Unlock())
 	device := func() string {
 		t.Helper()
-		st, err := p.app.SyncStatus()
+		st, err := read[vaultapp.SyncStatus](p.app.SyncStatus())
 		must(t, err)
 		return st.Device
 	}

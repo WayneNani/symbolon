@@ -8,7 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import space.symbolon.android.core.PolicyChange
-import space.symbolon.android.core.Proposal
+import space.symbolon.android.core.ProposalChange
 import space.symbolon.android.ui.FakeBackend.Companion.family
 import space.symbolon.android.ui.FakeBackend.Companion.keyProposal
 import space.symbolon.android.ui.FakeBackend.Companion.policyProposal
@@ -19,7 +19,7 @@ class FamilyTextsTest {
     fun theOrgAndItsMembers() {
         assertEquals("Du bist Besitzer · 3 Mitglieder", FamilyTexts.summary(family))
         assertEquals("Du bist Mitglied · 1 Mitglied",
-            FamilyTexts.summary(family.copy(role = "member", members = family.members.take(1))))
+            FamilyTexts.summary(family.copy(org = family.org.copy(role = "member"), members = family.members.take(1))))
         assertEquals(listOf("alice · du", "mara · nicht geprüft", "kim · geprüft"), family.members.map(FamilyTexts::member))
         assertEquals("Mitglied · 1 Gerät", FamilyTexts.memberDetails(family.members[1]))
         assertEquals("alice, kim", FamilyTexts.names(listOf("me", "c3", "gone"), family))
@@ -28,29 +28,30 @@ class FamilyTextsTest {
 
     @Test
     fun everyKindOfProposal() {
-        val p = Proposal("p", "open", "set-role", member = "mara", accountId = "ab12", oldRole = "member", role = "admin")
-        fun lines(p: Proposal) = listOf(FamilyTexts.change(p)) + FamilyTexts.details(p) + listOfNotNull(FamilyTexts.warning(p))
+        val p = ProposalChange("set-role", member = "mara", accountId = "ab12", oldRole = "member", role = "admin")
+        fun lines(c: ProposalChange) = listOf(FamilyTexts.change(c)) + FamilyTexts.details(c) + listOfNotNull(FamilyTexts.warning(c))
         assertEquals(listOf("mara wird Admin (bisher Mitglied)", "Konto-ID: ab12"), lines(p))
         assertEquals(listOf("mara (Mitglied) aus der Organisation entfernen", "Konto-ID: ab12"), lines(p.copy(kind = "remove-member")))
-        assertEquals(listOf("Schwellwert von 2 auf 1 setzen"), lines(Proposal("p", "open", "set-threshold", oldThreshold = 2, threshold = 1)))
+        assertEquals(listOf("Schwellwert von 2 auf 1 setzen"), lines(ProposalChange("set-threshold", oldThreshold = 2u, threshold = 1u)))
         assertEquals(listOf("Abspaltung des Org-Logs auflösen: Zweig mit Eintrag 12 verwerfen", "Hash des verworfenen Eintrags: c0"),
-            lines(Proposal("p", "open", "resolve-fork", seq = 12, hash = "c0")))
+            lines(ProposalChange("resolve-fork", seq = 12u, hash = "c0")))
         assertEquals(listOf("Richtlinie ändern: 2 Einstellungen", "Export erlaubt: ja → nein", "new_rule (dieser Version unbekannt): keine → 7"),
-            lines(policyProposal))
-        for (other in listOf(Proposal("p", "open", ""), Proposal("p", "open", "other", type = "x"), Proposal("p", "open", "new-kind"))) {
-            assertFalse(other.approvable)
+            lines(policyProposal.change))
+        for (other in listOf(ProposalChange(), ProposalChange("other", type = "x"), ProposalChange("new-kind"))) {
+            assertFalse(policyProposal.copy(change = other).approvable)
             assertTrue(FamilyTexts.warning(other)!!.contains("vollständig"))
         }
-        assertTrue("new-kind" in FamilyTexts.change(Proposal("p", "open", "new-kind")))
+        assertTrue("new-kind" in FamilyTexts.change(ProposalChange("new-kind")))
     }
 
     /** The key of a new member: anything but the pinned one is a warning. */
     @Test
     fun theKeyOfANewMember() {
-        assertTrue(FamilyTexts.details(keyProposal).containsAll(listOf("Konto-ID: ffee0011", "Erster Schlüssel: 5f5f")))
-        assertNull(FamilyTexts.warning(keyProposal.copy(keyState = "pinned")))
-        assertEquals("Dieses Gerät kennt das Konto nicht.", FamilyTexts.warning(keyProposal.copy(keyState = "unpinned")))
-        for (state in listOf("differs", "")) assertTrue("NICHT" in FamilyTexts.warning(keyProposal.copy(keyState = state))!!)
+        val key = keyProposal.change
+        assertTrue(FamilyTexts.details(key).containsAll(listOf("Konto-ID: ffee0011", "Erster Schlüssel: 5f5f")))
+        assertNull(FamilyTexts.warning(key.copy(keyState = "pinned")))
+        assertEquals("Dieses Gerät kennt das Konto nicht.", FamilyTexts.warning(key.copy(keyState = "unpinned")))
+        for (state in listOf("differs", "")) assertTrue("NICHT" in FamilyTexts.warning(key.copy(keyState = state))!!)
     }
 
     /** The question before a signature has all of it, not only the row behind the dialog. */
@@ -58,8 +59,8 @@ class FamilyTextsTest {
     fun theQuestionShowsTheWholeChange() {
         for (p in family.proposals) {
             val body = FamilyTexts.question(OrgConfirm.Approve("o1", p)).second
-            for (line in listOf(FamilyTexts.change(p), FamilyTexts.approvals(p)) + FamilyTexts.details(p) +
-                listOfNotNull(FamilyTexts.warning(p), "1 Zustimmung ließ".takeIf { p.forged == 1 })) assertTrue(line, line in body)
+            for (line in listOf(FamilyTexts.change(p.change), FamilyTexts.approvals(p)) + FamilyTexts.details(p.change) +
+                listOfNotNull(FamilyTexts.warning(p.change), "1 Zustimmung ließ".takeIf { p.forged == 1 })) assertTrue(line, line in body)
         }
     }
 

@@ -93,7 +93,7 @@ type dev struct {
 func (w *world) device(d *account.Device, s *client.Session, joined, status string) *dev {
 	w.t.Helper()
 	pv, _ := d.Log().PersonalVault()
-	e, err := sync.Open(sync.Config{Transport: s, Store: sync.NewMemStore(), StateKey: bytes.Repeat([]byte{0x17}, 32),
+	e, err := sync.Open(sync.Config{Transport: s, Ahead: s, Store: sync.NewMemStore(), StateKey: bytes.Repeat([]byte{0x17}, 32),
 		Account: d, Holder: d.Authority(), Server: w.url, Joined: joined, Status: status,
 		Now: func() uint64 { return uint64(time.Now().Unix()) }})
 	ok(w.t, err)

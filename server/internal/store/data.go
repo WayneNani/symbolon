@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -33,9 +34,27 @@ const pageBytes = 8 << 20
 
 // AppendLog appends to the caller's account log (kind "account", log = own account) or to a vault log (kind
 // "vault", caller must be vault admin). An entry that names a head other than the end of the stored chain is ErrConflict
-// (spec/04 SY-10).
+// (spec/04 SY-10). An entry that is stored already is a repeated request and succeeds.
 func (s *Store) AppendLog(ctx context.Context, id Identity, kind string, log ID, e LogAppend) error {
-	return s.tx(ctx, &id, func(tx pgx.Tx) error { return appendLog(ctx, tx, kind, log, e) })
+	err := s.tx(ctx, &id, func(tx pgx.Tx) error { return appendLog(ctx, tx, kind, log, e) })
+	return s.repeated(ctx, id, err, `select 1 from app.log_entries
+	                                   where log_kind = $1 and log_id = $2 and seq = $3 and entry_hash = $4 and entry = $5`,
+		kind, uid(log), e.Seq, e.EntryHash, e.Entry)
+}
+
+// repeated returns nil instead of a conflict if the query finds what the caller wanted to store.
+func (s *Store) repeated(ctx context.Context, id Identity, err error, query string, args ...any) error {
+	if !errors.Is(err, ErrConflict) {
+		return err
+	}
+	found := s.tx(ctx, &id, func(tx pgx.Tx) error {
+		var one int
+		return tx.QueryRow(ctx, query, args...).Scan(&one)
+	})
+	if errors.Is(found, ErrNotFound) {
+		return err
+	}
+	return found
 }
 
 func appendLog(ctx context.Context, tx pgx.Tx, kind string, log ID, e LogAppend) error {
@@ -67,6 +86,11 @@ func getLog(ctx context.Context, tx pgx.Tx, kind string, log ID, from int64, lim
 	rows, _ := tx.Query(ctx, `select seq, prev_hash, entry_hash, entry from app.log_entries
 	                             where log_kind = $1 and log_id = $2 and seq >= $3 order by seq limit $4`,
 		kind, uid(log), from, limit+1)
+	return logPage(rows, limit)
+}
+
+// logPage returns a page of the rows, which were fetched with one extra, and whether more follow.
+func logPage(rows pgx.Rows, limit int) ([]LogEntry, bool, error) {
 	entries, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (LogEntry, error) {
 		var e LogEntry
 		err := r.Scan(&e.Seq, &e.PrevHash, &e.EntryHash, &e.Entry)
@@ -99,14 +123,6 @@ func (s *Store) CreateVault(ctx context.Context, id Identity, vault ID) error {
 		_, err := tx.Exec(ctx, "insert into app.vaults (id, owner_account) values ($1, app.current_account_id())", uid(vault))
 		return err
 	})
-}
-
-// VaultRole returns the caller's role in a vault; ErrNotFound when the vault is missing or not visible.
-func (s *Store) VaultRole(ctx context.Context, id Identity, vault ID) (role string, err error) {
-	err = s.tx(ctx, &id, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "select app.vault_role($1) from app.vaults where id = $1", uid(vault)).Scan(&role)
-	})
-	return role, err
 }
 
 // Head is a stored vault head. PrevHash is nil for seq 0. LogSeq is the position in the vault log that the head names, as

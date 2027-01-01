@@ -7,6 +7,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import space.symbolon.android.core.ContactCheck
+import space.symbolon.android.core.ContactFork
+import space.symbolon.android.core.LogPosition
 import space.symbolon.android.core.ExposedItem
 import space.symbolon.android.core.RemovalPreview
 import space.symbolon.android.core.VaultMember
@@ -122,10 +124,10 @@ class SharingTextsTest {
         assertEquals(1, SharingTexts.check(ContactCheck("current"), "mara").size)
         assertTrue(SharingTexts.check(ContactCheck("key-changed", "1"), "mara")[0].contains("anderen Schlüssel"))
         assertTrue(SharingTexts.check(ContactCheck("uncomparable", "1"), "mara")[0].contains("nicht vergleichen"))
-        val fork = ContactCheck("forked", forkSeq = 4)
+        val fork = ContactCheck("forked", fork = ContactFork(4))
         assertTrue(SharingTexts.check(fork, "mara")[0].contains("ab Eintrag 4"))
         assertTrue(SharingTexts.check(fork, "mara")[1].contains("keine gültige Auflösung"))
-        assertTrue(SharingTexts.check(fork.copy(resolution = "0123456789abcdef99", resolutionSeq = 6), "mara")[1]
+        assertTrue(SharingTexts.check(fork.copy(fork = ContactFork(4, LogPosition(6, "0123456789abcdef99"))), "mara")[1]
             .contains("(Eintrag 6, 0123456789abcdef)"))
     }
 }

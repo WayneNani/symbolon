@@ -145,10 +145,10 @@ object ForkTexts {
 
     /** What the server's version makes count although it may be wrong. */
     fun warnings(f: LogFork): List<String> = listOfNotNull(
-        when (f.forged) {
+        when (val n = f.forged.size) {
             0 -> null
             1 -> "Vorsicht: 1 Änderung am Zugriff trägt einen alten Schlüssel deines Kontos. $FORGER Sie gilt dann."
-            else -> "Vorsicht: ${f.forged} Änderungen am Zugriff tragen einen alten Schlüssel deines Kontos. $FORGER Sie gelten dann."
+            else -> "Vorsicht: $n Änderungen am Zugriff tragen einen alten Schlüssel deines Kontos. $FORGER Sie gelten dann."
         },
     ) + f.readmitted.groupingBy { it.account }.eachCount().map { (name, n) ->
         if (n == 1) "1 Änderung von $name an Einträgen gilt dann wieder." else "$n Änderungen von $name an Einträgen gelten dann wieder."

@@ -6,13 +6,16 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/api/gen/symbolon/v1/symbolonv1connect"
@@ -120,6 +123,7 @@ type client struct {
 
 	genesisHash []byte
 	reads       func(method string, request []byte, status int, response []byte) // sees every request of the client
+	together    map[string]bool                                                  // if not nil: methods sent in a Write, set to true once sent
 }
 
 // anonymous returns clients without a session.
@@ -205,13 +209,21 @@ func (s signer) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	proof := auth.SignRequest(s.c.session, r.URL.Path, token, body, s.c.e.now())
 	r2 := r.Clone(r.Context())
+	_, together := s.c.together[r.URL.Path]
+	if together {
+		s.c.together[r.URL.Path] = true
+		if body, err = proto.Marshal(&symbolonv1.WriteRequest{Commands: []*symbolonv1.Command{{Method: r.URL.Path, Request: body}}}); err != nil {
+			return nil, err
+		}
+		r2.URL.Path = symbolonv1connect.SyncServiceWriteProcedure
+	}
+	proof := auth.SignRequest(s.c.session, r2.URL.Path, token, body, s.c.e.now())
 	r2.Body = io.NopCloser(bytes.NewReader(body))
 	r2.ContentLength = int64(len(body))
 	r2.Header.Set(auth.HeaderAuthorization, "Symbolon "+s.c.token)
 	r2.Header.Set(auth.HeaderProof, proof)
-	if s.c.reads == nil {
+	if s.c.reads == nil && !together {
 		return http.DefaultTransport.RoundTrip(r2)
 	}
 	r2.Header.Set("Accept-Encoding", "identity")
@@ -221,8 +233,19 @@ func (s signer) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	got, err := io.ReadAll(res.Body)
 	_ = res.Body.Close()
+	if together && res.StatusCode == http.StatusOK {
+		w := &symbolonv1.WriteResponse{}
+		if err := proto.Unmarshal(got, w); err != nil || len(w.GetResponses()) != 1 {
+			return nil, fmt.Errorf("a Write of one command: %w, %d responses", err, len(w.GetResponses()))
+		}
+		got = w.GetResponses()[0]
+		res.ContentLength = int64(len(got))
+		res.Header.Set("Content-Length", strconv.Itoa(len(got)))
+	}
 	res.Body = io.NopCloser(bytes.NewReader(got))
-	s.c.reads(r.URL.Path, body, res.StatusCode, got)
+	if s.c.reads != nil {
+		s.c.reads(r.URL.Path, body, res.StatusCode, got)
+	}
 	return res, err
 }
 

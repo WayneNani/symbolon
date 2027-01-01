@@ -3,7 +3,7 @@ import { decodeBase64 } from '../components/SiteIcon';
 import { fc, scaled, bytes, text } from '../test/property';
 import { errorCode } from './types';
 import { de } from '../i18n/de';
-import { codeOf, DESKTOP_METHODS, LOCK_EVENT, WailsBackend, type Bound } from './wails';
+import { codeOf, DESKTOP_METHODS, LOCK_EVENT, connect, type Bound } from './wails';
 
 /** Whatever the runtime delivers, also objects that only look like an error. */
 const anything = fc.oneof(fc.anything(), text(20), text(20).map((s) => new Error(s)), fc.constantFrom('toString', '__proto__', 'Locked', 'locked ', ''));
@@ -22,7 +22,7 @@ describe('the bridge to the Go side (properties)', () => {
         // The same through a call: the rejection carries the code and nothing of the original text.
         failing.mockReset().mockRejectedValue(error);
         const bound: Bound = Object.fromEntries(DESKTOP_METHODS.map((name) => [name, failing]));
-        const backend = new WailsBackend(bound, () => () => undefined);
+        const backend = connect(bound, () => () => undefined);
         const caught: unknown = await backend.getOverview().catch((e: unknown) => e);
         expect(errorCode(caught)).toBe(code);
         expect((caught as Error).message).toBe(code);
@@ -39,7 +39,7 @@ describe('the bridge to the Go side (properties)', () => {
     expect(codes.length).toBeGreaterThan(25);
     expect(codes.map((c) => codeOf(new Error(c)))).toEqual(codes);
     const names: string[] = [];
-    const backend = new WailsBackend(Object.fromEntries(DESKTOP_METHODS.map((name) => [name, vi.fn()])), (name) => {
+    const backend = connect(Object.fromEntries(DESKTOP_METHODS.map((name) => [name, vi.fn()])), (name) => {
       names.push(name);
       return () => undefined;
     });
@@ -55,7 +55,7 @@ describe('the bridge to the Go side (properties)', () => {
       fc.property(fc.array(fc.oneof(anything, fc.constantFrom('locked', 'unlocked'))), (events) => {
         const bound: Bound = Object.fromEntries(DESKTOP_METHODS.map((name) => [name, () => Promise.resolve()]));
         let emit: (...data: unknown[]) => void = () => undefined;
-        const backend = new WailsBackend(bound, (name, callback) => {
+        const backend = connect(bound, (name, callback) => {
           if (name === LOCK_EVENT) {
             emit = callback;
           }

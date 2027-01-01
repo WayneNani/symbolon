@@ -34,7 +34,7 @@ var invariants = []struct{ name, sql string }{
 		   and (p.proname <> all (array[
 		          -- identity and access helpers: read tables past the policies that call them
 		          'current_account_id', 'vault_role', 'recovery_account', 'current_machine', 'machine_account',
-		          'machine_vault', 'org_role', 'may_read_account',
+		          'machine_vault', 'org_role', 'may_read_account', 'readable_vaults',
 		          -- triggers: audit rows, owner membership, continuity checks independent of read rights
 		          'audit', 'vault_add_owner', 'org_add_owner', 'check_log_chain', 'check_head_chain', 'check_item_rev',
 		          -- requests without an account identity: sign-in, account creation, recovery, pairing
@@ -65,8 +65,8 @@ var invariants = []struct{ name, sql string }{
 		          'check_credential_authority',
 		          -- triggers: the history of memberships (whose account logs a vault or org log can name)
 		          'remember_vault_member', 'remember_org_member',
-		          -- former co-members and vault history (spec/05 SH-2a, SH-2b): the log policy's view of the cut-offs
-		          'former_peer_upto',
+		          -- other accounts' logs (spec/05 SH-2, SH-2a, SH-2b): the cut-offs, how much is readable, the only read
+		          'former_peer_upto', 'peer_log_upto', 'fetch_peer_log',
 		          -- attachments and purge (spec/04 §4.1, TR-5): uploads and commits with ownership, order and quota
 		          -- checks, the audited chunk read, the bounded cleanup of open uploads, the item purge
 		          'put_attachment_chunk', 'commit_attachment', 'fetch_attachment_chunk', 'purge_attachments',

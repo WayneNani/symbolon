@@ -6,6 +6,7 @@ import space.symbolon.android.core.OrgMember
 import space.symbolon.android.core.OrgView
 import space.symbolon.android.core.PolicyChange
 import space.symbolon.android.core.Proposal
+import space.symbolon.android.core.ProposalChange
 
 /** The German texts of families and organisations, worded like the desktop app (ui/src/i18n/de-family.ts, admin.* of de.ts). */
 object FamilyTexts {
@@ -115,18 +116,18 @@ object FamilyTexts {
                 "entziehst.\n\nGanz ausscheiden, also auch aus den Tresoren der Organisation, geht in der Desktop-App.",
             "Entfernen")
         is OrgConfirm.Approve -> Triple("Diesem Vorschlag zustimmen?",
-            (listOf(change(c.proposal) + ".") + details(c.proposal) +
-                listOfNotNull(warning(c.proposal), c.proposal.forged.takeIf { it > 0 }?.let(::forged)) +
+            (listOf(change(c.proposal.change) + ".") + details(c.proposal.change) +
+                listOfNotNull(warning(c.proposal.change), c.proposal.forged.takeIf { it > 0 }?.let(::forged)) +
                 "Vergleiche die Änderung mit dem, was dir die vorschlagende Person gesagt hat." +
                 approvals(c.proposal)).joinToString("\n\n"),
             "Zustimmen")
         is OrgConfirm.Withdraw -> if (c.cancel) {
             Triple("Vorschlag im Org-Log abbrechen?",
-                "${change(c.proposal)}.\n\nEin neuer Eintrag im Org-Log macht alle Zustimmungen zu diesem Vorschlag wirkungslos.",
+                "${change(c.proposal.change)}.\n\nEin neuer Eintrag im Org-Log macht alle Zustimmungen zu diesem Vorschlag wirkungslos.",
                 CANCEL)
         } else {
             Triple("Vorschlag zurückziehen?",
-                "${change(c.proposal)}.\n\nDer Vorschlag wird beim Server gelöscht. Ein Server könnte Zustimmungen behalten; " +
+                "${change(c.proposal.change)}.\n\nDer Vorschlag wird beim Server gelöscht. Ein Server könnte Zustimmungen behalten; " +
                     "„$CANCEL“ macht sie wirkungslos.",
                 WITHDRAW)
         }
@@ -149,29 +150,29 @@ object FamilyTexts {
     }
 
     /** The change of a proposal in one line; [details] and [warning] have the rest (spec/03 QU-4). */
-    fun change(p: Proposal): String = when (p.kind) {
-        "set-role" -> "${p.member} wird ${role(p.role)} (bisher ${role(p.oldRole)})"
-        "remove-member" -> "${p.member} (${role(p.oldRole)}) aus der Organisation entfernen"
-        "add-member" -> "${p.member} als ${role(p.role)} aufnehmen"
-        "set-threshold" -> "Schwellwert von ${p.oldThreshold} auf ${p.threshold} setzen"
-        "set-policy" -> "Richtlinie ändern: ${p.settings.size} " + if (p.settings.size == 1) "Einstellung" else "Einstellungen"
-        "resolve-fork" -> "Abspaltung des Org-Logs auflösen: Zweig mit Eintrag ${p.seq} verwerfen"
+    fun change(c: ProposalChange): String = when (c.kind) {
+        "set-role" -> "${c.member} wird ${role(c.role)} (bisher ${role(c.oldRole)})"
+        "remove-member" -> "${c.member} (${role(c.oldRole)}) aus der Organisation entfernen"
+        "add-member" -> "${c.member} als ${role(c.role)} aufnehmen"
+        "set-threshold" -> "Schwellwert von ${c.oldThreshold} auf ${c.threshold} setzen"
+        "set-policy" -> "Richtlinie ändern: ${c.changes.size} " + if (c.changes.size == 1) "Einstellung" else "Einstellungen"
+        "resolve-fork" -> "Abspaltung des Org-Logs auflösen: Zweig mit Eintrag ${c.seq} verwerfen"
         "" -> "Nicht lesbarer Vorschlag"
-        else -> "Änderung vom Typ ${p.type.ifEmpty { p.kind }}, die diese Version nicht anzeigen kann"
+        else -> "Änderung vom Typ ${c.type.ifEmpty { c.kind }}, die diese Version nicht anzeigen kann"
     }
 
-    fun details(p: Proposal): List<String> = when (p.kind) {
-        "set-role", "remove-member" -> listOf("Konto-ID: ${p.accountId}")
-        "add-member" -> listOf("Konto-ID: ${p.accountId}", "Erster Schlüssel: ${p.key}") +
-            listOfNotNull("Das ist der Schlüssel, den dieses Gerät für das Konto kennt.".takeIf { p.keyState == "pinned" })
-        "set-policy" -> p.settings.map(::setting)
-        "resolve-fork" -> listOf("Hash des verworfenen Eintrags: ${p.hash}")
+    fun details(c: ProposalChange): List<String> = when (c.kind) {
+        "set-role", "remove-member" -> listOf("Konto-ID: ${c.accountId}")
+        "add-member" -> listOf("Konto-ID: ${c.accountId}", "Erster Schlüssel: ${c.key}") +
+            listOfNotNull("Das ist der Schlüssel, den dieses Gerät für das Konto kennt.".takeIf { c.keyState == "pinned" })
+        "set-policy" -> c.changes.map(::setting)
+        "resolve-fork" -> listOf("Hash des verworfenen Eintrags: ${c.hash}")
         else -> emptyList()
     }
 
     /** What speaks against a signature; null without anything. */
-    fun warning(p: Proposal): String? = when (p.kind) {
-        "add-member" -> when (p.keyState) {
+    fun warning(c: ProposalChange): String? = when (c.kind) {
+        "add-member" -> when (c.keyState) {
             "pinned" -> null
             "unpinned" -> "Dieses Gerät kennt das Konto nicht."
             else -> "Das ist NICHT der Schlüssel, den dieses Gerät für das Konto kennt."

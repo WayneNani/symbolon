@@ -179,7 +179,7 @@ be approved apart is registered under one handle for each.
   `CreateAgentRequest(request, envelope_req)`. The identity bundle is shared by all devices of the account (02 §1), so
   one envelope reaches every device; the server sees only the clear ctx (account, machine and request ids, which it
   knows anyway).
-- AG-8 (server, §3.1): stores the envelope for at most 10 minutes under the request id, bound to the calling
+- AG-8 (server, §3.1): serves the envelope for at most 10 minutes under the request id, bound to the calling
   machine; at most 4 open requests per machine and 32 per account; pings the account's subscribed devices (17 NT-1).
 
 **Hints.** A locked phone cannot open the request envelope: the account identity is behind the platform's user
@@ -215,7 +215,8 @@ request a second time, under a symmetric key that serves this purpose only:
 
 The table holds requests of active machines only (a revoked machine's rows are deleted with the revocation, a
 deleted account's with the account), is protected by RLS with `FORCE`, writes go through definer functions, and
-rows are purged 10 minutes after creation whether decided or not. The envelope sizes are bounded (request ≤ 16 KiB,
+rows expire 10 minutes after creation whether decided or not: no call returns or accepts them any more, and the next
+request or the hourly run of 05 AU-3 deletes them. The envelope sizes are bounded (request ≤ 16 KiB,
 decision ≤ 128 KiB). Nothing here is a security decision: AGG1–AGG3 hold against a server that ignores every rule
 of this section.
 

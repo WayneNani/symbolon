@@ -670,7 +670,7 @@ func TestRule_RV9_Crash(t *testing.T) {
 				c.writeIn(v, logs.NewID(), login("after the removal"))
 				a.mustRead(t, v, n+1)
 			}, b, c)
-			want := []string{"save", "SetVaultMember", "PutEnvelope", "save", "AppendLog", "AppendLog", "PutVaultEnvelope",
+			want := []string{"save", "SetVaultMember", "save", "PutEnvelope", "AppendLog", "AppendLog", "PutVaultEnvelope",
 				"SetVaultMember", "SetVaultMember", "SetVaultMember", "save"}
 			if !slices.Equal(steps, want) {
 				t.Fatalf("steps %q, want %q", steps, want)

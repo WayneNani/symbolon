@@ -509,7 +509,7 @@ func (e *Engine) resolveOrg(ctx context.Context, w *ClientState, o *logs.OrgLog,
 		return QuorumOutcome{}, classify(err)
 	}
 	// The mark moves to the entries without a sync, as in resolveVault.
-	if err := e.send(ctx, scratch, s.entries, fs, func() error { return e.served(ctx, s.entries) }); err != nil {
+	if err := e.send(ctx, scratch, nil, s.entries, fs, func() error { return e.served(ctx, s.entries) }); err != nil {
 		return QuorumOutcome{}, err
 	}
 	e.switchLog(w, orgLog(org), scratch, res)

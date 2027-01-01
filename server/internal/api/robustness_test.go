@@ -303,9 +303,9 @@ func TestMachineGrantBoundaries(t *testing.T) {
 		EnvelopeId: randBytes(16), Payload: []byte("tk")})
 	expect(t, "envelope for a vault not granted to the machine", err, connect.CodePermissionDenied)
 	m := must(alice.machineSignIn(machine, keys))
-	_, err = m.machine.GetGrantedHeads(ctx, &symbolonv1.GetGrantedHeadsRequest{VaultId: other[:]})
+	_, err = m.vault.GetHeads(ctx, &symbolonv1.GetHeadsRequest{VaultId: other[:]})
 	expect(t, "heads of an ungranted vault", err, connect.CodePermissionDenied)
-	_, err = m.machine.GetGrantedHeads(ctx, &symbolonv1.GetGrantedHeadsRequest{VaultId: granted[:]})
+	_, err = m.vault.GetHeads(ctx, &symbolonv1.GetHeadsRequest{VaultId: granted[:]})
 	expect(t, "heads of the granted vault", err, 0)
 }
 
@@ -388,7 +388,7 @@ func TestStorageFailures(t *testing.T) {
 			return alice.acct.GetGossip(ctx, &symbolonv1.GetGossipRequest{})
 		})},
 		// Vault data.
-		{"vault access", "vaults", "app_rw", rpc(func() (any, error) {
+		{"vault access", "vault_members", "app_owner", rpc(func() (any, error) {
 			return alice.vault.GetHeads(ctx, &symbolonv1.GetHeadsRequest{VaultId: vault[:]})
 		})},
 		{"vault log", "log_entries", "app_rw", rpc(func() (any, error) {
@@ -412,7 +412,7 @@ func TestStorageFailures(t *testing.T) {
 			return alice.machine.ListMachines(ctx, &symbolonv1.ListMachinesRequest{})
 		})},
 		{"machine access", "machine_grants", "app_owner", rpc(func() (any, error) {
-			return m.machine.GetGrantedHeads(ctx, &symbolonv1.GetGrantedHeadsRequest{VaultId: vault[:]})
+			return m.vault.GetHeads(ctx, &symbolonv1.GetHeadsRequest{VaultId: vault[:]})
 		})},
 		{"machine grants", "machine_grants", "app_rw", rpc(func() (any, error) {
 			return m.machine.ListMachineGrants(ctx, &symbolonv1.ListMachineGrantsRequest{})
@@ -421,23 +421,23 @@ func TestStorageFailures(t *testing.T) {
 			return m.machine.GetMachineEnvelopes(ctx, &symbolonv1.GetMachineEnvelopesRequest{VaultId: vault[:]})
 		})},
 		{"owner log", "log_entries", "app_rw", rpc(func() (any, error) {
-			return m.machine.GetOwnerLog(ctx, &symbolonv1.GetOwnerLogRequest{})
+			return m.acct.GetAccountLog(ctx, &symbolonv1.GetAccountLogRequest{})
 		})},
 		{"granted vault log", "log_entries", "app_rw", rpc(func() (any, error) {
-			return m.machine.GetGrantedVaultLog(ctx, &symbolonv1.GetGrantedVaultLogRequest{VaultId: vault[:]})
+			return m.vault.GetVaultLog(ctx, &symbolonv1.GetVaultLogRequest{VaultId: vault[:]})
 		})},
 		{"granted heads", "vault_heads", "app_rw", rpc(func() (any, error) {
-			return m.machine.GetGrantedHeads(ctx, &symbolonv1.GetGrantedHeadsRequest{VaultId: vault[:]})
+			return m.vault.GetHeads(ctx, &symbolonv1.GetHeadsRequest{VaultId: vault[:]})
 		})},
 		{"granted item blobs", "item_blobs", "app_owner", rpc(func() (any, error) {
-			return m.machine.GetGrantedItemBlobs(ctx, &symbolonv1.GetGrantedItemBlobsRequest{VaultId: vault[:],
+			return m.vault.GetItemBlobs(ctx, &symbolonv1.GetItemBlobsRequest{VaultId: vault[:],
 				Refs: []*symbolonv1.ItemRef{{ItemId: item, BlobHash: blobHash("b")}}})
 		})},
 		// Sharing.
 		{"peer visibility", "vault_members", "app_owner", rpc(func() (any, error) {
 			return alice.share.GetPeerAccountLog(ctx, &symbolonv1.GetPeerAccountLogRequest{AccountId: bob.account[:]})
 		})},
-		{"peer log", "log_entries", "app_rw", rpc(func() (any, error) {
+		{"peer log", "log_entries", "app_owner", rpc(func() (any, error) {
 			return alice.share.GetPeerAccountLog(ctx, &symbolonv1.GetPeerAccountLogRequest{AccountId: bob.account[:]})
 		})},
 		{"vault list", "vault_members", "app_rw", rpc(func() (any, error) {

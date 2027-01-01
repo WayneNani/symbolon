@@ -166,7 +166,7 @@ data class EditorState(
             fields = item.fields.mapIndexed { i, f ->
                 EditField(i, f.id, f.kind, f.label, f.concealed, true, if (f.concealed) "" else f.value)
             },
-            totpStored = item.hasTotp, stored = item,
+            totpStored = item.totp != null, stored = item,
         )
 
         private fun urlText(urls: List<String>) = urls.joinToString("\n")

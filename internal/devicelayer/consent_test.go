@@ -237,7 +237,7 @@ func TestRecordContact(t *testing.T) {
 	}
 	must(t, s.RecordContact(w.ctx, "bob", c))
 	put := func(p *items.Plain) {
-		must(t, s.WriteItem(w.ctx, w.personal(), logs.NewID(), true, func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
+		must(t, s.WriteItem(w.ctx, w.personal(), logs.NewID(), func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
 			return p, nil
 		}))
 	}

@@ -53,7 +53,7 @@ private fun DevicesScreen(state: UiState, vm: AppViewModel) {
         item { SideButton(onClick = vm::openAddDevice, enabled = may) { Text("Gerät hinzufügen …") } }
         item { SideButton(onClick = vm::openAddKey, enabled = may) { Text("${AccountTexts.KEY_ADD} …") } }
         item { Section("Wiederherstellungscodes") }
-        item { if (r.recoveryRemaining == 0) Problem(AccountTexts.CODES_NONE) else Text(AccountTexts.codes(r)) }
+        item { if (r.recoveryCodes.remaining == 0) Problem(AccountTexts.CODES_NONE) else Text(AccountTexts.codes(r)) }
         item { SideButton(onClick = { vm.newCodes() }, enabled = may) { Text("Neue Codes …") } }
         item { Section("Konto") }
         item { Text(info.handle) }

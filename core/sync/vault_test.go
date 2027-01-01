@@ -504,13 +504,16 @@ func TestAdoptRotation(t *testing.T) {
 }
 
 // TestRaceLoserKeepsItemWritable is the regression test of OI-77 (RB-9): a writer loses the head race (SY-3) after its
-// blob of (item, rev) was stored. The loser stays at the server as a candidate that no head references; every later
+// blob of (item, rev) was stored, which needs a request for each step (TestTogetherAllOrNone). The loser stays at the server as a candidate that no head references; every later
 // write of the item, by the loser or by another writer, still succeeds (SY-6), and history and a restarted reader
 // follow the accepted revisions only.
 func TestRaceLoserKeepsItemWritable(t *testing.T) {
 	w := newWorld(t)
 	x := w.create("laptop")
 	y := x.pair("phone")
+	y.alone = true
+	y.reopen()
+	y.round(t)
 	item := logs.NewID()
 	x.write(item, login("v0"))
 	_, err := y.e.SyncVault(w.ctx, y.vault)

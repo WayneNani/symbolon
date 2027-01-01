@@ -211,7 +211,7 @@ fun EditorScreen(e: EditorState, state: UiState, vm: AppViewModel) {
         item {
             OutlinedTextField(e.tags, { t -> vm.edit { it.copy(tags = t) } },
                 label = { Text("Tags (durch Komma getrennt)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            val unused = e.unusedTags(state.overview?.tags.orEmpty().map { it.first })
+            val unused = e.unusedTags(state.overview?.tags.orEmpty().map { it.name })
             if (unused.isNotEmpty()) {
                 Menu("Vorhandene Tags", "Vorhandenen Tag hinzufügen", unused.map { it to it }) { t -> vm.edit { it.addTag(t) } }
             }
@@ -474,7 +474,7 @@ fun TransparencyScreen(state: UiState, vm: AppViewModel) {
     TopBar(vm)
     Heading("Transparenzprotokoll")
     val t = state.transparency ?: return
-    var keys by remember(t) { mutableStateOf(t.witnesses.joinToString("\n") { it.keys }) }
+    var keys by remember(t) { mutableStateOf(t.witnesses.flatMap { it.keys }.joinToString("\n")) }
     var threshold by remember(t) { mutableStateOf(t.threshold.toString()) }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {

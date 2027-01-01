@@ -29,6 +29,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import space.symbolon.android.core.RequestDraft
+import space.symbolon.android.core.RequestField
 import space.symbolon.android.core.RequestLinkInfo
 import space.symbolon.android.core.ShareLinkInfo
 import space.symbolon.android.core.Submission
@@ -61,7 +62,7 @@ private fun AnswerRow(s: Submission, revealed: Map<AnswerField, String>, busy: B
     HolderRow(s.purpose) {
         Small("Nr. ${s.seq} · ${AccountTexts.received(s)}")
         Small(AccountTexts.target(s.vaultName))
-        if (s.repeated) Problem(AccountTexts.REPEATED)
+        if (s.duplicateOf != null) Problem(AccountTexts.REPEATED)
         if (s.damaged) Problem(AccountTexts.DAMAGED)
         s.fields.forEachIndexed { i, f ->
             val value = if (f.concealed) revealed[AnswerField(s.requestId, s.seq, i)] else f.value
@@ -93,7 +94,7 @@ private fun AnswerRow(s: Submission, revealed: Map<AnswerField, String>, busy: B
 private fun RequestRow(r: RequestLinkInfo, busy: Boolean, vm: AppViewModel) {
     HolderRow(AccountTexts.purpose(r)) {
         Small(AccountTexts.request(r))
-        r.mail?.let { Small(Texts.linkMail(it)) }
+        if (r.email) Small(Texts.linkMail(r.codesSent, r.codeFailures))
         if (r.state == "active") {
             TextButton(onClick = { vm.askEndRequest(r) }, enabled = !busy,
                 modifier = Modifier.semantics {
@@ -109,7 +110,7 @@ private fun ShareRow(l: ShareLinkInfo, busy: Boolean, vm: AppViewModel) {
     val created = Texts.time(l.createdAt)
     HolderRow("Erstellt $created") {
         Small(Texts.link(l))
-        l.mail?.let { Small(Texts.linkMail(it)) }
+        if (l.email) Small(Texts.linkMail(l.codesSent, l.codeFailures))
         if (l.state == "active") {
             TextButton(onClick = { vm.askRevokeLink(l.id) }, enabled = !busy,
                 modifier = Modifier.semantics { contentDescription = "Link vom $created widerrufen" },
@@ -167,10 +168,10 @@ fun NewRequestScreen(state: UiState, vm: AppViewModel) {
         }
         state.sharing.problem?.let { item { Problem(it) } }
         item {
-            val named = fields.map { it.first.trim() to it.second }
+            val named = fields.map { RequestField(it.first.trim(), it.second) }
             Button(
-                onClick = { vm.createRequest(RequestDraft(vault!!.id, purpose.trim(), named, hours, max, password, email.trim())) },
-                enabled = !state.busy && vault != null && purpose.isNotBlank() && named.all { it.first.isNotEmpty() },
+                onClick = { vm.createRequest(RequestDraft(vault!!.id, purpose.trim(), named, hours, max, password, email.trim().ifEmpty { null })) },
+                enabled = !state.busy && vault != null && purpose.isNotBlank() && named.all { it.name.isNotEmpty() },
             ) { Text("Link erstellen") }
         }
     }

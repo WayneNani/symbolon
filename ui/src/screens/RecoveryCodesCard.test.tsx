@@ -5,7 +5,16 @@ import { FakeBackend } from '../backend/fake';
 import { sampleData } from '../backend/sample';
 import userEvent from '@testing-library/user-event';
 import { expectAccessible, findInDom, renderApp, renderWithBackend } from '../test/helpers';
+import { useCallback } from 'react';
+import { useBackend } from '../backend/context';
+import { useAsync } from '../lib/useAsync';
 import { RecoveryCodesSection } from './RecoveryCodesCard';
+
+/** The section with the report that the settings load for it. */
+function Section() {
+  const backend = useBackend();
+  return <RecoveryCodesSection report={useAsync(useCallback(() => backend.getSecurityReport(), [backend]))} />;
+}
 
 const nav = () => within(screen.getByRole('navigation', { name: 'Tresore und Bereiche' }));
 const card = () => within(screen.getByRole('region', { name: 'Wiederherstellungscodes' }));
@@ -63,7 +72,7 @@ describe('RecoveryCodesCard', () => {
   it('names no rotation without old codes', async () => {
     const data = sampleData(Date.now());
     data.security.recoveryCodes = { remaining: 0, total: 8 };
-    const view = renderWithBackend(<RecoveryCodesSection />, new FakeBackend({ locked: false, data }));
+    const view = renderWithBackend(<Section />, new FakeBackend({ locked: false, data }));
     const user = userEvent.setup();
     await within(view.container).findByText('0 von 8 Codes aktiv');
     await user.click(screen.getByRole('button', { name: 'Neue Codes erzeugen' }));
@@ -122,7 +131,7 @@ describe('RecoveryCodesCard', () => {
     await user.click(within(sheet).getByRole('button', { name: 'Codes speichern' }));
     expect(await screen.findByText('Der Dienst ist gerade nicht erreichbar.')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
-    const empty = renderWithBackend(<RecoveryCodesSection />, new FakeBackend({ locked: false, account: false }));
+    const empty = renderWithBackend(<Section />, new FakeBackend({ locked: false, account: false }));
     expect(empty.container.textContent).toBe('');
   });
 
@@ -136,7 +145,7 @@ describe('RecoveryCodesCard', () => {
     await expect(account.discardRecoveryCodes()).resolves.toBeUndefined();
     const locked = new FakeBackend({ locked: true });
     await expect((locked.account as FakeAccount).confirmRecoveryCodes('x')).rejects.toThrow();
-    const view = renderWithBackend(<RecoveryCodesSection />, new FakeBackend({ locked: false }));
+    const view = renderWithBackend(<Section />, new FakeBackend({ locked: false }));
     (view.backend.account as FakeAccount).fail = null;
     expect(await within(view.container).findByText('6 von 8 Codes aktiv')).toBeTruthy();
   });

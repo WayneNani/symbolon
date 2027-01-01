@@ -67,23 +67,3 @@ func (s *Session) DeleteOrgProposal(ctx context.Context, org, proposal sync.ID) 
 		ProposalId: proposal[:]})
 	return err
 }
-
-// PutOrgProposal implements sync.Transport: forbidden.
-func (*MachineSession) PutOrgProposal(context.Context, sync.ID, sync.ID, []byte, uint64) error {
-	return sync.ErrForbidden
-}
-
-// PutOrgApproval implements sync.Transport: forbidden.
-func (*MachineSession) PutOrgApproval(context.Context, sync.ID, sync.ID, []byte) error {
-	return sync.ErrForbidden
-}
-
-// ListOrgProposals implements sync.Transport: forbidden.
-func (*MachineSession) ListOrgProposals(context.Context, sync.ID) ([]sync.RelayedProposal, error) {
-	return nil, sync.ErrForbidden
-}
-
-// DeleteOrgProposal implements sync.Transport: forbidden.
-func (*MachineSession) DeleteOrgProposal(context.Context, sync.ID, sync.ID) error {
-	return sync.ErrForbidden
-}

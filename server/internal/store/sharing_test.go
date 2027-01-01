@@ -76,9 +76,7 @@ func TestSharing(t *testing.T) {
 	is(t, "non-admin adds a member", w.st.SetVaultMember(w.ctx, bob.full, vault, bob.id, "admin", 0), store.ErrForbidden)
 	is(t, "add bob", w.st.SetVaultMember(w.ctx, alice.full, vault, bob.id, "read", 0), nil)
 	is(t, "remove the last admin", w.st.SetVaultMember(w.ctx, alice.full, vault, alice.id, "", 0), store.ErrInvalid)
-	if role, err := w.st.VaultRole(w.ctx, bob.full, vault); err != nil || role != "read" {
-		t.Errorf("bob's vault role: %q %v", role, err)
-	}
+	w.wantVault("bob", bob.full, vault, true)
 
 	members, more, err := w.st.ListVaultMembers(w.ctx, alice.full, vault, store.ID{}, 1)
 	if err != nil || len(members) != 1 || !more {
@@ -152,16 +150,25 @@ func TestSharing(t *testing.T) {
 		name    string
 		id      store.Identity
 		account store.ID
-		want    bool
+		want    error
 	}{
-		{"own account", alice.full, alice.id, true},
-		{"vault and org co-member", alice.full, bob.id, true},
-		{"stranger", alice.full, carol.id, false},
-		{"stranger reads alice", carol.full, alice.id, false},
-		{"without account.read", alice.with(store.VaultRead), bob.id, false},
+		{"own account", alice.full, alice.id, nil},
+		{"vault and org co-member", alice.full, bob.id, nil},
+		{"stranger", alice.full, carol.id, store.ErrNotFound},
+		{"stranger reads alice", carol.full, alice.id, store.ErrNotFound},
+		{"own account without account.read", alice.with(store.VaultRead), alice.id, store.ErrNotFound},
+		{"without account.read", alice.with(store.VaultRead), bob.id, store.ErrNotFound},
+		{"without an account", store.Identity{Machine: rid(), Privileges: store.AllPrivileges}, bob.id, store.ErrNotFound},
 	} {
-		if got, err := w.st.MayReadAccount(w.ctx, tc.id, tc.account); err != nil || got != tc.want {
-			t.Errorf("MayReadAccount %s: %v %v", tc.name, got, err)
+		_, err := w.st.GetPeerLog(w.ctx, tc.id, tc.account, 0, 1)
+		is(t, tc.name, err, tc.want)
+		// The function itself answers no more, and the table shows no other account's log.
+		entries := w.asSession(tc.id, "select count(*) from app.fetch_peer_log($1, 0, 10)", tc.account)
+		if (entries > 0) != (tc.want == nil) {
+			t.Errorf("%s: fetch_peer_log returns %d entries", tc.name, entries)
+		}
+		if n := w.asSession(tc.id, "select count(*) from app.log_entries where log_kind = 'account' and log_id <> $1", tc.id.Account); n != 0 {
+			t.Errorf("%s: the table shows %d entries of other accounts", tc.name, n)
 		}
 	}
 }

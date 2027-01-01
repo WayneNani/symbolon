@@ -38,12 +38,9 @@ func TestVaultHistory(t *testing.T) {
 	}
 	w.grow(bob, 1)
 
-	// Carol joins after bob left: the prefix, through the log policy as well.
+	// Carol joins after bob left: the prefix.
 	add(carol, "read")
 	w.wantPeer("later joiner", carol, bob.id, 3, true)
-	if l, _, err := w.st.GetLog(w.ctx, carol.full, store.KindAccount, bob.id, 0, 256); err != nil || len(l) != 3 {
-		t.Fatalf("the log policy for the later joiner: %d entries, %v", len(l), err)
-	}
 	if l, err := w.st.GetPeerLog(w.ctx, carol.full, bob.id, 3, 256); err != nil || len(l.Entries) != 0 || l.More {
 		t.Fatalf("past the vault cut-off: %+v %v", l, err)
 	}

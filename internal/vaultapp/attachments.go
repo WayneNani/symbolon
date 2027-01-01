@@ -97,6 +97,7 @@ func (s *session) attach(ctx context.Context, e *entry, f *os.File, base string)
 	if mt == "" {
 		mt = "application/octet-stream"
 	}
+	_ = s.layer().SyncVault(ctx, e.vault) // a lost race would upload twice; the write finds out what is wrong
 	var added items.AttachmentRef
 	err = s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		q, err := nextOf(k, cur, noAttachment)

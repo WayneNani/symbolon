@@ -47,12 +47,11 @@ func (a *App) UnregisterPush(ctx context.Context) error {
 	return pushCode(err)
 }
 
-// PushReceived is the whole reaction to a ping (NT-12): the normal sync with every check, exactly as SyncNow. It
-// returns CodeLocked while the app is locked (the platform then shows its content-free notification, NT-13);
+// PushReceived is the whole reaction to a ping (NT-12): the normal sync with every check, exactly as SyncNow,
+// of which OnSynced tells the UI. It returns CodeLocked while the app is locked (the platform then shows its content-free notification, NT-13);
 // problems of the sync are reported by SyncStatus, as for every sync.
 func (a *App) PushReceived(ctx context.Context) error {
-	_, err := a.Sync(ctx)
-	return err
+	return a.resync(ctx)
 }
 
 // pushCode maps the errors of the push calls to codes; a refused endpoint or key is CodeInvalid.

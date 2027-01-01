@@ -20,9 +20,11 @@ import org.junit.Before
 import org.junit.Test
 import kotlin.time.Duration.Companion.seconds
 import space.symbolon.android.core.ContactCheck
+import space.symbolon.android.core.ContactFork
 import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.HolderKey.Group
 import space.symbolon.android.core.HolderKey.Person
+import space.symbolon.android.core.LogPosition
 import space.symbolon.android.core.VaultMember
 import space.symbolon.android.core.VaultRead
 import space.symbolon.android.ui.FakeBackend.Companion.householdVault
@@ -400,7 +402,7 @@ class SharingViewModelTest {
         assertEquals("mara ist neu angepinnt und geprüft.", vm.state.value.message)
         assertEquals("verified", sharing.contacts.first().pin)
 
-        b.check = ContactCheck("forked", forkSeq = 3, resolution = "ab", resolutionSeq = 5)
+        b.check = ContactCheck("forked", fork = ContactFork(3, LogPosition(5, "ab")))
         go { openContact("c2") }
         go { checkContact() }
         b.sharingError = ErrorCode.INVALID // the server shows another resolution now

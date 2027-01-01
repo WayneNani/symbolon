@@ -197,13 +197,6 @@ func TestHandlersWithoutSession(t *testing.T) {
 			_, err := mach.GetMachineEnvelopes(ctx, &v1.GetMachineEnvelopesRequest{})
 			return err
 		},
-		"GetOwnerLog":        func() error { _, err := mach.GetOwnerLog(ctx, &v1.GetOwnerLogRequest{}); return err },
-		"GetGrantedVaultLog": func() error { _, err := mach.GetGrantedVaultLog(ctx, &v1.GetGrantedVaultLogRequest{}); return err },
-		"GetGrantedHeads":    func() error { _, err := mach.GetGrantedHeads(ctx, &v1.GetGrantedHeadsRequest{}); return err },
-		"GetGrantedItemBlobs": func() error {
-			_, err := mach.GetGrantedItemBlobs(ctx, &v1.GetGrantedItemBlobsRequest{})
-			return err
-		},
 		"GetPeerAccountLog": func() error { _, err := share.GetPeerAccountLog(ctx, &v1.GetPeerAccountLogRequest{}); return err },
 		"ListVaults":        func() error { _, err := share.ListVaults(ctx, &v1.ListVaultsRequest{}); return err },
 		"ListOrgs":          func() error { _, err := share.ListOrgs(ctx, &v1.ListOrgsRequest{}); return err },

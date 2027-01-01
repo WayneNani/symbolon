@@ -236,29 +236,15 @@ func (s *Store) GetPeerLog(ctx context.Context, id Identity, account ID, from in
 	var out PeerLog
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
 		// No row (ErrNotFound): the caller may not read the log at all.
-		// An emergency link (owner, trustee, co-trustee of a setup, 12 EA-28) reads the whole log.
-		if err := tx.QueryRow(ctx, `select not coalesce(app.current_account_id() = $1 or app.may_read_account($1)
-		                                                or app.emergency_linked($1), false)
-		                              where app.may('account.read')
-		                                and (app.current_account_id() = $1 or app.may_read_account($1)
-		                                     or app.emergency_linked($1) or app.former_peer_upto($1) is not null)`,
+		if err := tx.QueryRow(ctx, "select u < 9223372036854775807 from app.peer_log_upto($1) u where u is not null",
 			uid(account)).Scan(&out.Prefix); err != nil {
 			return err
 		}
+		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
+		rows, _ := tx.Query(ctx, "select * from app.fetch_peer_log($1, $2, $3)", uid(account), from, limit+1)
 		var err error
-		out.Entries, out.More, err = getLog(ctx, tx, KindAccount, account, from, limit)
+		out.Entries, out.More, err = logPage(rows, limit)
 		return err
 	})
 	return out, err
-}
-
-// MayReadAccount reports whether the caller may read another account's log: a co-member of a vault or org, or an
-// author of entries or heads in one of the caller's vaults or orgs (and the own account).
-func (s *Store) MayReadAccount(ctx context.Context, id Identity, account ID) (ok bool, err error) {
-	err = s.tx(ctx, &id, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `select app.may('account.read')
-		                                and (app.current_account_id() = $1 or app.may_read_account($1))`,
-			uid(account)).Scan(&ok)
-	})
-	return ok, err
 }

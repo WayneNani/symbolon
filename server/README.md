@@ -153,13 +153,13 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | `invites` | hash of single-use invite tokens | none (definer function, admin) |
 | `authorities` | account, id, kind, kid, bundle, removed_at | own account: select, insert, update |
 | `webauthn_credentials` | credential id, public key JSON, optional authority id | own account; login via definer functions |
-| `sessions` | token hash, account, method, authority/credential, Ed25519 session key, privileges, expiry | own account: select (no key), revoke |
+| `sessions` | token hash, account, method, authority/credential, Ed25519 session key, privileges, expiry; deleted 30 days after the expiry (`purge_logs()`) | own account: select (no key), revoke |
 | `auth_challenges` | challenges of signed-in sessions (WebAuthn registration, account deletion), 5 min, ≤ 32 open per account | none (definer functions) |
 | `challenge_keys` | MAC keys of the stateless sign-in challenges (spec/05 SV-2a): made by the server, a new one a day after the newest, removed after a day and 10 min | none (`challenge_keys()`) |
 | `used_challenges` | tags of accepted stateless challenges until they expire (≤ 10 min) | none (`use_challenge()`) |
 | `pairing_windows` | per account: the open pairing window (spec/05 PR-11), 10 min, closed by a completed pairing | none (`open_pairing_window()` for the own account with `account.write`; read by `create_pairing()`) |
 | `machine_windows` | per account: the open machine window (spec/05 MA-7), 10 min, closed by an answered machine request | none (`open_machine_window()` for the own account with `account.write`; read by `create_machine_request()`) |
-| `log_entries` | (kind, log id, seq) PK, prev_hash, entry_hash, entry ≤ 1 MiB; for a vault-log entry that names a head its number and hash (`bound_seq`, −1: the empty chain; `bound_hash`), as the client states them; trigger: continuity, and the head chain ends exactly there (spec/04 SY-10) | own account log; other accounts' logs for co-members of a vault or org and for authors in the caller's vaults and orgs (`may_read_account()`), for former co-members and for the members of a vault the account has left only the prefix up to the end of the sharing or of that membership, the larger of the two (`former_peer_upto()`, spec/05 SH-2a, SH-2b); vault logs: read members, append admins; org logs: read members, append owners and admins |
+| `log_entries` | (kind, log id, seq) PK, prev_hash, entry_hash, entry ≤ 1 MiB; for a vault-log entry that names a head its number and hash (`bound_seq`, −1: the empty chain; `bound_hash`), as the client states them; trigger: continuity, and the head chain ends exactly there (spec/04 SY-10) | own account log; other accounts' logs for co-members of a vault or org and for authors in the caller's vaults and orgs (`may_read_account()`), for former co-members and for the members of a vault the account has left only the prefix up to the end of the sharing or of that membership, the larger of the two (`former_peer_upto()`, spec/05 SH-2a, SH-2b); these logs only through `fetch_peer_log()`; vault logs: read members, append admins; org logs: read members, append owners and admins |
 | `vaults`, `vault_members` | vault owner; server-side role (read/write/admin), a mirror the clients set from their grants and revokes | members read; creator becomes admin; changes only through `set_vault_member()` (vault admins; a new member must share an org with the admin; an admin remains) |
 | `vault_heads` | (vault, seq) PK, prev_hash, head_hash, head record ≤ 64 KiB (spec/04 SY-5: signed head and changed triples), `log_seq`: the log position the head names, as the client states it; trigger: continuity, and no contradiction to an entry that names a head (SY-10). Both chains of a vault are written under one advisory lock (`vault-chain:<id>`), after the author's account row | read members, append write/admin |
 | `item_blobs` | (vault, item, rev, blob_hash) PK with blob_hash = SHA-256(blob) generated (spec/04 SY-6: a race loser sits next to the referenced blob, nothing is replaced), blob ≤ 1 MiB + 64 KiB; rev trigger | metadata for members; blob only via `fetch_item_blobs()`, by (item, rev, blob_hash); stored only via `put_item_blobs()` |
@@ -182,10 +182,10 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | `access_log` | one record per fetched item revision, attachment chunk and envelope (spec/05 §15.3 AU-1): time, account, authority or machine, vault, object; append-only except after the retention (`retention`) and for an erased account | none (`vault_audit()` for vault admins, `export_account()`, `purge_logs()`) |
 | `retention` | one row: retention of the access log (default 90 days) and of the audit log (365), `symbolon-admin audit-retention` | none |
 | `past_members` | every vault and org an account has ever been a member of (triggers on the mirror): their logs can name it, so its account log stays when it is deleted and their members keep reading it (spec/05 §15.1 AD-5) | none |
-| `former_peers` | (reader, account) pairs that stopped sharing any vault and any org (triggers on the mirror): the reader keeps reading the account's log up to `upto`, its length at that moment (spec/05 SH-2a, OI-59); appends to an account log and the recording are serialised by advisory locks; rows of a deleted account go (AD-5 alone) | none (`former_peer_upto()` for the log policy) |
-| `former_vault_members` | (vault, account) pairs whose mirror membership ended while other members remained (trigger on `vault_members`): every current member of the vault reads the account's log up to `upto`, its length at that moment (spec/05 SH-2b, OI-80); recorded under the same locks as `former_peers`; deleted with the vault; rows of a deleted account go (AD-5 alone) | none (`former_peer_upto()` for the log policy) |
+| `former_peers` | (reader, account) pairs that stopped sharing any vault and any org (triggers on the mirror): the reader keeps reading the account's log up to `upto`, its length at that moment (spec/05 SH-2a, OI-59); appends to an account log and the recording are serialised by advisory locks; rows of a deleted account go (AD-5 alone) | none (`former_peer_upto()` for `fetch_peer_log()`) |
+| `former_vault_members` | (vault, account) pairs whose mirror membership ended while other members remained (trigger on `vault_members`): every current member of the vault reads the account's log up to `upto`, its length at that moment (spec/05 SH-2b, OI-80); recorded under the same locks as `former_peers`; deleted with the vault; rows of a deleted account go (AD-5 alone) | none (`former_peer_upto()` for `fetch_peer_log()`) |
 | `vault_role_positions` | (vault, account) → position in the vault log that the last accepted change of the mirror role came from, also for removed accounts (spec/05 RV-9, OI-337); `set_vault_member()` refuses an older one; deleted with the vault, and on the account's deletion | none |
-| `agent_requests` | agent requests (spec/23 §3.1): id, account, machine, SC envelope ≤ 16 KiB, hint (1097 bytes or none, spec/23 AG-29; read only by `claim_push()`), server time, expiry (10 minutes), decision envelope ≤ 128 KiB and its time; ≤ 4 open per machine, ≤ 32 per account; purged at expiry, deleted with the machine's revocation and the account's erasure; a new row pings the account (spec/17 NT-1) | none: `create_agent_request()`, `get_agent_decision()` (machine sessions with agent.request), `list_agent_requests()`, `put_agent_decision()` (the account) |
+| `agent_requests` | agent requests (spec/23 §3.1): id, account, machine, SC envelope ≤ 16 KiB, hint (1097 bytes or none, spec/23 AG-29; read only by `claim_push()`), server time, expiry (10 minutes), decision envelope ≤ 128 KiB and its time; ≤ 4 open per machine, ≤ 32 per account; deleted after the expiry by the next request or the hourly purge, with the machine's revocation and the account's erasure; a new row pings the account (spec/17 NT-1) | none: `create_agent_request()`, `get_agent_decision()` (machine sessions with agent.request), `list_agent_requests()`, `put_agent_decision()` (the account) |
 | `access_requests` | access and break-glass requests (spec/15 §4): vault, id, requester, opaque signed wire ≤ 16 KiB, server time, expiry (capped at 8 days, kept one day after); ≤ 8 live per requester, ≤ 32 per vault; only an account sharing an org with an admin of the vault stores one, through the IdP gate (spec/24 IP-14: a requester that the gate of the vault's linked org refuses stores, reads and deletes none); go with the vault and the requester's deletion | the vault's admins and the requester select live rows; stored and deleted through `put_access_request()`, `delete_access_request()` |
 | `push_subscriptions` | push subscription per device authority (spec/17 NT-7): endpoint ≤ 1000 bytes, `p256dh`, `auth` (all three sensitive), ≤ 32 per account; deleted with the authority's removal, the account and on "gone" or 16 failed pings | own account: id, authority and times only; registered and deleted through `register_push()`, `unregister_push()` |
 | `push_delivery` | delivery state per subscription: pending mark (set by triggers on the writes of NT-1, except for the writing device), last ping, deferral, failures; not audited (no content, changes on every write) | none (`claim_push()` and `push_result()`, only without an account or machine identity) |
@@ -230,7 +230,7 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | | ListEmergencyShares, ListEmergencyRequests, ListEmergencyReleases | account.read |
 | IdPService (spec/24: org members; mirror, links and resets by owners and admins through the gate) | SetOrgIdP, ClearOrgIdP, LinkVaultOrg, ResetIdPSubject | vault.write |
 | | GetOrgIdP, PresentIdPAssertion (device-authority sessions only) | vault.read |
-| SyncService (spec/04 SY-11) | Read: several of the reads listed in `sync.proto`, each with the checks of its own RPC | authenticated |
+| SyncService (spec/04 SY-11, SY-12) | Read, Write: several of the reads and writes listed in `sync.proto`, each with the checks of its own RPC | authenticated |
 | PrivacyService | BeginAccountDeletion, DeleteAccount (plus a fresh authority signature, spec/05 §15.1 AD-1) | account.write |
 | | ExportAccountData | account.read |
 | | GetVaultAudit (vault admins only) | vault.read |
@@ -242,7 +242,7 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | | OpenMachineWindow, ListMachineRequests, CompleteMachineRequest, RegisterMachine, RevokeMachine | account.write |
 | | ListMachines | account.read |
 | | GrantMachine, PutMachineEnvelope | vault.write |
-| | ListMachineGrants, GetMachineEnvelopes, GetOwnerLog, GetGrantedVaultLog, GetGrantedHeads, GetGrantedItemBlobs | machine.read (machine sessions only) |
+| | ListMachineGrants, GetMachineEnvelopes; also GetAccountLog, GetVaultLog, GetHeads and GetItemBlobs (option `machines`) | machine.read (machine sessions only) |
 
 Errors are generic (`toConnect`); details go to the log with the request id. A lost race for a position answers
 `ABORTED` (refetch and rebase, SY-3), a gap or wrong prev hash `FAILED_PRECONDITION`, a taken id `ALREADY_EXISTS`.
@@ -272,8 +272,9 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut, th
 | ListAuthorities of the own account | sign-in | allow | allow | allow | allow | allow | deny |
 | SignOut | sign-in | allow | allow | allow | allow | allow | allow |
 | Read of several answers (each as its own RPC) | sign-in | allow | allow | allow | allow | allow | allow |
+| Write of several changes (each as its own RPC) | sign-in | allow | deny | allow | allow | allow | deny |
 | AppendAccountLogEntry to the own log | sign-in | allow | deny | allow | allow | allow | deny |
-| GetAccountLog of the own account | sign-in | allow | allow | allow | allow | allow | deny |
+| GetAccountLog of the own account | sign-in | allow | allow | allow | allow | allow | allow |
 | PutEnvelope for the own account | sign-in | allow | deny | allow | allow | allow | deny |
 | GetEnvelopes of the own account | sign-in | allow | allow | allow | allow | allow | deny |
 | FetchRecoveryMaterial of the owner | allow | allow | allow | allow | allow | allow | allow |
@@ -281,11 +282,11 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut, th
 | GetGossip of the own account | sign-in | allow | allow | allow | allow | allow | deny |
 | CreateVault | sign-in | allow | deny | allow | allow | allow | deny |
 | AppendVaultLogEntry to the owner's vault | sign-in | allow | deny | deny | deny | deny | deny |
-| GetVaultLog of the owner's vault | sign-in | allow | allow | allow | allow | deny | deny |
+| GetVaultLog of the owner's vault | sign-in | allow | allow | allow | allow | deny | allow |
 | PutHead to the owner's vault | sign-in | allow | deny | deny | allow | deny | deny |
-| GetHeads of the owner's vault | sign-in | allow | allow | allow | allow | deny | deny |
+| GetHeads of the owner's vault | sign-in | allow | allow | allow | allow | deny | allow |
 | PutItemBlobs to the owner's vault | sign-in | allow | deny | deny | allow | deny | deny |
-| GetItemBlobs of the owner's vault | sign-in | allow | allow | allow | allow | deny | deny |
+| GetItemBlobs of the owner's vault | sign-in | allow | allow | allow | allow | deny | allow |
 | PurgeItem of an item of the owner's vault | sign-in | allow | deny | deny | allow | deny | deny |
 | PutAttachmentChunk of a new attachment in the owner's vault | sign-in | allow | deny | deny | allow | deny | deny |
 | CommitAttachment of the owner's upload | sign-in | allow | deny | deny | absent | deny | deny |
@@ -313,10 +314,6 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut, th
 | FinishMachineSignIn as the owner's machine | allow | allow | allow | allow | allow | allow | allow |
 | ListMachineGrants | sign-in | deny | deny | deny | deny | deny | allow |
 | GetMachineEnvelopes of a granted vault | sign-in | deny | deny | deny | deny | deny | allow |
-| GetOwnerLog | sign-in | deny | deny | deny | deny | deny | allow |
-| GetGrantedVaultLog of a granted vault | sign-in | deny | deny | deny | deny | deny | allow |
-| GetGrantedHeads of a granted vault | sign-in | deny | deny | deny | deny | deny | allow |
-| GetGrantedItemBlobs of a granted vault | sign-in | deny | deny | deny | deny | deny | allow |
 | GetPeerAccountLog of the reader's account | sign-in | allow | allow | allow | allow | absent | deny |
 | ListVaults | sign-in | allow | allow | allow | allow | allow | deny |
 | ListOrgs | sign-in | allow | allow | allow | allow | allow | deny |

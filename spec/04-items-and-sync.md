@@ -246,7 +246,10 @@ revision. An empty vault hashes `CBOR([])`.
   missing blob is `sync.ErrMissing`.
 - HD-6: per author account, `author.ref.seq` never decreases along the chain (SR-3).
 - HD-7 (completeness, R14): the client holds a blob for every triple of the accepted head and recomputes `items`.
-  A missing blob is a selective deletion (`sync.ErrMissing`); a mismatch is `sync.ErrIntegrity`. Before it accepts
+  A missing blob is a selective deletion (`sync.ErrMissing`). A client names every blob by the hash it computed when it
+  received the bytes, so a blob with other content is a missing one. The signature of a revision is verified when its triple
+  is accepted; opening it later (an unlock) checks the hash in the triple and everything else, not the signature again
+  (`items.Reader.OpenAccepted`). An older version (HI-2) has no accepted triple: its signature is verified. Before it accepts
   further heads, a client that holds no blobs (after a restart) re-checks only the triples the new chain does not
   change; a changed triple is verified through the chain (HD-5, HD-5a), so a revision dropped by a purge (TR-5)
   does not stop it (`items.VaultState.CheckUnchanged`).
@@ -349,9 +352,11 @@ revision. An empty vault hashes `CBOR([])`.
 - SY-2: server-sent events only announce "vault X has a new head". They carry no content.
 - SY-3 (conflicts): the server accepts one write per head position (`prev` must be the current head); the losing client
   re-bases on the new head and writes `rev + 1` again; it loads the vault's keys again first, since the winner may have
-  rotated the vault (05 §9). Both revisions stay in history. The loser uploaded its blob
-  before its head (blob first, so that no accepted head names a missing blob), so the blob stays at the server as a
-  revision no head references; SY-6 keeps it from blocking the item. A client checks its own head by HD-3 before it
+  rotated the vault (05 §9). Both revisions stay in history. A client writes on the state of its last sync: the server
+  refuses a head that does not follow it or that a later entry of the vault log rules out (SY-10), so a stale state costs
+  one more round and nothing else. Blob and head go in one request, and the loser leaves nothing behind (SY-12); if they go
+  alone, the blob comes first, so that no accepted head names a missing blob, and it stays at the server as a
+  revision no head references: SY-6 keeps it from blocking the item. A client checks its own head by HD-3 before it
   uploads it, like any reader: it can learn from the logs that its account was removed before the server's mirror
   changes (`logs.ErrUnauthorised`), or that another own device replaced the identity before it holds the new one.
 - SY-3a (changes the user has not seen): re-basing never replaces content that the writer did not see. A change of parts
@@ -386,7 +391,8 @@ revision. An empty vault hashes `CBOR([])`.
   readers would see a missing revision and the server would hold two histories under one address. Letting only the
   uploader replace its own blob does not help when the uploader never comes back (an abandoned upload blocks every
   other writer). Chaining onto the served orphan is impossible (HD-5 binds a new blob to the author and vault-log
-  position of its head), and one call for blob and head changes the API more than this. Content addressing has no
+  position of its head), and one request for blob and head (SY-12) does not stop a malicious co-writer, who can send the
+  blob alone. Content addressing has no
   race window: nothing is overwritten, the address is the content, and occupying an address needs exactly those
   bytes. HI-1 is unchanged: the loser is a validly signed revision with the same `rev` and `prev` that no accepted
   revision names as `prev` (§7 T6). The client protocol (headers, heads, signatures, HD-*, HI-*) is unchanged; only
@@ -425,6 +431,7 @@ revision. An empty vault hashes `CBOR([])`.
   - Heads: the chain that the sync after the upload accepted must hold the own head. Later heads of other writers may
     follow it; another head at its position is not the own one.
   - Envelopes and wraps of the own account: the client fetches each one after storing it.
+  The read may be part of the request that writes (SY-12).
   Otherwise the operation fails with `sync.ErrNotStored`, and the user is told that the change was NOT saved, for a
   removal also that the removed device or member may still have access. Follow-ups of an entry (envelopes, access mirror,
   SH-9) are sent only after the entry was served. If the entries of an account operation were served and a wrap, an
@@ -467,6 +474,22 @@ revision. An empty vault hashes `CBOR([])`.
   - The request names what the sync would name anyway: the own account and the vaults and orgs whose logs the client
     has read before, no other account. The server learns nothing new, and it can serve an old state as before, with the same detection
     (FR-2, HD-2, gossip). Implemented in `core/client/ahead.go`, `core/sync/ahead.go` and `server/internal/api/sync.go`.
+- SY-12 (one request per change): a client may send the writes of a change in one request, `SyncService.Write`, with the
+  reads that check them (SY-9). The steps of the change, their order and every check stay the same.
+  - Server: the writes are done in order in one transaction, all of them or none; then the queries are answered as in SY-11.
+    Each write passes the checks of its own method as if it had been sent alone and sees the ones before it. The first
+    refusal ends the request with the error of its method. Only the writes listed in `sync.proto` are allowed, at most 64.
+    A log entry or an authority that the server holds already, with the same bytes, is a repeated request and succeeds.
+  - Client: an answer stands for the same write (method and bytes, without the random id of an envelope), once. After a lost
+    race (`ErrConflict`) nothing was done, and the operation starts over as in SY-3. After any other refusal nothing was
+    done either, and the client takes the steps one after the other: the one that is refused says why. Any other error
+    leaves open whether the change was made, as with a single write; the follow-ups were saved before (05 SH-9).
+  - One request holds the blobs and the head of a write; or the keyring wrap, the entries, the envelopes and the roles of a
+    change of a vault or org; or the wraps, the entries and the envelopes of an account operation. What needs an answer
+    first stays a request of its own, such as lowering a role before the end of the head chain is read (05 RV-9). A change with more
+    writes than fit goes in several requests in order, and only each of them is done as a whole.
+  - Trust: an answer that comes with the write proves as much as one that is fetched after it. The server could always
+    answer with what it was just sent; that it goes on serving it is checked by every later sync (FR-2, HD-2).
 
 ### 3.1 Storage quota of item revisions (OI-315)
 
@@ -539,7 +562,8 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
   the padded total `(n − 1) · 1 MiB + class(last)`, never names, media types or exact lengths. Index `i > 0` needs
   index `i − 1`; one write per index; at most `MaxChunks` (4096) chunks; only the uploader adds chunks, only while
   the attachment is not committed. `CommitAttachment(n)` requires exactly the indexes `0 … n − 1`, all but the last
-  of full size. Uncommitted attachments are deleted 24 hours after their creation. The item id is a hint for TR-5;
+  of full size. Uncommitted attachments are deleted 24 hours after their creation (by the next upload or the
+  hourly run of 05 AU-3). The item id is a hint for TR-5;
   the server cannot check it.
 - AT-8 (quota): every stored chunk counts against a **vault quota** (all attachments of the vault) and an
   **account quota** (all chunks the account uploaded, in every vault), uncommitted chunks included. A chunk that
@@ -660,5 +684,5 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
 - OI-61: restoring an older version (HI-8) and downloading attachments of older revisions (HI-9) in the desktop
   bindings and the UI (the CLI has `item restore --rev`, `item download --rev`).
 - OI-62: `PurgeItem` is unchecked by the server (T8); no automatic retry after a failed purge.
-- OI-79: unreferenced item blobs (SY-6) and committed attachments that no revision references (a lost race after
-  the upload, AT-6) stay until the item is purged; both count against a quota (IQ-1, AT-8).
+- OI-79: unreferenced item blobs (SY-6; only where blob and head went alone, SY-12) and committed attachments that no
+  revision references (a lost race after the upload, AT-6) stay until the item is purged; both count against a quota (IQ-1, AT-8).

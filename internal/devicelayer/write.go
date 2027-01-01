@@ -72,11 +72,10 @@ type change struct {
 	build Build
 }
 
-// WriteItem seals a new revision of item in vault and writes a head. With first the vault is synced before the first
-// attempt: a revision sealed on a stale head loses the race after its blob is stored and leaves an unreferenced blob at
-// the server (04 SY-3, OI-79).
-func (s *Session) WriteItem(ctx context.Context, vault, item logs.ID, first bool, build Build) error {
-	return s.write(ctx, vault, first, func() error { return s.put(ctx, vault, []change{{item, build}}) })
+// WriteItem seals a new revision of item in vault and writes a head, on what this device synced last: the server refuses a
+// head that does not follow the last one, or that contradicts an entry of the vault log (04 SY-3, SY-10).
+func (s *Session) WriteItem(ctx context.Context, vault, item logs.ID, build Build) error {
+	return s.write(ctx, vault, func() error { return s.put(ctx, vault, []change{{item, build}}) })
 }
 
 // WriteImport writes the items of an import (11 IE-19): each item with attachments through a head of its own, after their
@@ -94,7 +93,7 @@ func (s *Session) WriteImport(ctx context.Context, conn sync.AttachmentTransport
 	}
 	var unread Unread
 	for _, batch := range slices.AppendSeq(heads, slices.Chunk(plain, importBatch)) {
-		if err := unread.Next(s.write(ctx, vault, false, func() error {
+		if err := unread.Next(s.write(ctx, vault, func() error {
 			changes := make([]change, 0, len(batch))
 			for _, it := range batch {
 				changes = append(changes, change{logs.NewID(), imported(ctx, conn, vault, it, now)})
@@ -164,9 +163,9 @@ func (s *Session) put(ctx context.Context, vault logs.ID, changes []change) erro
 
 // write runs attempt, which seals and uploads a change of the vault, until it does not fail for a passing reason, at most
 // once more than there are writePauses. attempt is called only while the log lets the account write. Before each repetition
-// the vault is synced with its keys; with first, also before the first attempt. A change that the server took is never
-// repeated (ErrSavedUnread). Cancelling ctx ends the wait.
-func (s *Session) write(ctx context.Context, vault logs.ID, first bool, attempt func() error) error {
+// the vault is synced with its keys. A change that the server took is never repeated (ErrSavedUnread). Cancelling ctx ends
+// the wait.
+func (s *Session) write(ctx context.Context, vault logs.ID, attempt func() error) error {
 	try := func(fetch bool) error {
 		if fetch {
 			if err := s.SyncVault(ctx, vault); err != nil {
@@ -178,7 +177,7 @@ func (s *Session) write(ctx context.Context, vault logs.ID, first bool, attempt 
 		}
 		return sentAs(attempt())
 	}
-	err := try(first)
+	err := try(false)
 	for _, pause := range writePauses {
 		if passing(err) == nil {
 			return err

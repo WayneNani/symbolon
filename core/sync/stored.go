@@ -104,15 +104,18 @@ func (v *vaultReplica) headStored(head []byte) error {
 	return ErrNotStored
 }
 
-// putOwn stores an envelope or wrap of the own account and fetches it again.
+// putOwn stores an envelope or wrap of the own account and fetches it again, with all of the recipient: one request answers
+// for several (together).
 func (e *Engine) putOwn(ctx context.Context, env Envelope) error {
-	cursor, err := e.cfg.Transport.PutEnvelope(ctx, env)
+	if _, err := e.cfg.Transport.PutEnvelope(ctx, env); err != nil {
+		return err
+	}
+	got, err := e.cfg.Transport.GetEnvelopes(ctx, env.Recipient, 0)
 	if err != nil {
 		return err
 	}
-	got, err := e.cfg.Transport.GetEnvelopes(ctx, env.Recipient, from(cursor))
-	if err != nil {
-		return err
+	if e.plans {
+		return nil
 	}
 	for _, g := range got {
 		if bytes.Equal(g.Payload, env.Payload) {

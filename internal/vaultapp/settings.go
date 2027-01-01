@@ -174,7 +174,7 @@ func (s *session) prepareBreach(ctx context.Context) *breachJob {
 	in := make([]health.Input, 0, len(s.entries))
 	for _, e := range s.sorted() {
 		in = append(in, health.Input{Vault: [16]byte(e.vault), Item: [16]byte(e.item), Plain: e.plain,
-			NoBreachCheck: s.noBreachCheck(e)})
+			Strength: e.strength, NoBreachCheck: s.noBreachCheck(e)})
 	}
 	opt := health.Options{Now: s.app.now(), Fetcher: s.app.cfg.Breach, Cache: s.healthCache()}
 	opt.Sites, _ = health.Embedded()

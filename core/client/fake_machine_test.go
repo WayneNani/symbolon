@@ -11,7 +11,7 @@ import (
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
-	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
 
 // fakeMachines is the machine part of the fake (spec/05 §10): requests, registered machines, grants, envelopes
@@ -87,6 +87,19 @@ func (f *fake) granted(ctx context.Context, vault []byte) (fakeSession, error) {
 		return s, errDenied
 	}
 	return s, nil
+}
+
+// reader is mems for the reads that also serve machines: a machine reads the owner's account log (no vault) and the vaults
+// granted to it.
+func (f *fake) reader(ctx context.Context, vault []byte) (*memserver.Session, error) {
+	s, err := f.machineSession(ctx)
+	if errors.Is(err, errDenied) {
+		return f.mems(ctx)
+	}
+	if err == nil && vault != nil {
+		s, err = f.granted(ctx, vault)
+	}
+	return f.mem.Session(s.account), err
 }
 
 func (f *fake) OpenMachineWindow(ctx context.Context, _ *symbolonv1.OpenMachineWindowRequest) (*symbolonv1.OpenMachineWindowResponse, error) {
@@ -326,63 +339,4 @@ func (f *fake) GetMachineEnvelopes(ctx context.Context, req *symbolonv1.GetMachi
 		res.Envelopes = append(res.Envelopes, e)
 	}
 	return res, nil
-}
-
-func (f *fake) GetOwnerLog(ctx context.Context, req *symbolonv1.GetOwnerLogRequest) (*symbolonv1.GetOwnerLogResponse, error) {
-	s, err := f.machineSession(ctx)
-	if err != nil {
-		return nil, err
-	}
-	raw, err := f.mem.Session(s.account).GetLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: s.account}, req.GetFromSeq())
-	if err != nil {
-		return nil, codeOf(err)
-	}
-	entries, more := logEntries(raw, req.GetFromSeq(), f.pageSize())
-	return &symbolonv1.GetOwnerLogResponse{Entries: entries, HasMore: more}, nil
-}
-
-func (f *fake) GetGrantedVaultLog(ctx context.Context, req *symbolonv1.GetGrantedVaultLogRequest) (*symbolonv1.GetGrantedVaultLogResponse, error) {
-	s, err := f.granted(ctx, req.GetVaultId())
-	if err != nil {
-		return nil, err
-	}
-	raw, err := f.mem.Session(s.account).GetLog(ctx, logs.LogID{Kind: logs.KindVault, ID: id(req.GetVaultId())}, req.GetFromSeq())
-	if err != nil {
-		return nil, codeOf(err)
-	}
-	entries, more := logEntries(raw, req.GetFromSeq(), f.pageSize())
-	return &symbolonv1.GetGrantedVaultLogResponse{Entries: entries, HasMore: more}, nil
-}
-
-func (f *fake) GetGrantedHeads(ctx context.Context, req *symbolonv1.GetGrantedHeadsRequest) (*symbolonv1.GetGrantedHeadsResponse, error) {
-	s, err := f.granted(ctx, req.GetVaultId())
-	if err != nil {
-		return nil, err
-	}
-	raw, err := f.mem.Session(s.account).GetHeads(ctx, id(req.GetVaultId()), req.GetFromSeq())
-	if err != nil {
-		return nil, codeOf(err)
-	}
-	entries, more := logEntries(raw.Records, req.GetFromSeq(), f.pageSize())
-	res := &symbolonv1.GetGrantedHeadsResponse{HasMore: more}
-	for _, e := range entries {
-		res.Heads = append(res.Heads, &symbolonv1.Head{Seq: e.GetSeq(), Head: e.GetEntry()})
-	}
-	return res, nil
-}
-
-func (f *fake) GetGrantedItemBlobs(ctx context.Context, req *symbolonv1.GetGrantedItemBlobsRequest) (*symbolonv1.GetGrantedItemBlobsResponse, error) {
-	s, err := f.granted(ctx, req.GetVaultId())
-	if err != nil {
-		return nil, err
-	}
-	var refs []sync.BlobRef
-	for _, r := range req.GetRefs() {
-		refs = append(refs, sync.BlobRef{Item: id(r.GetItemId()), Rev: r.GetRev(), Hash: sync.Hash(r.GetBlobHash())})
-	}
-	got, err := f.mem.Session(s.account).GetBlobs(ctx, id(req.GetVaultId()), refs)
-	if err != nil {
-		return nil, codeOf(err)
-	}
-	return &symbolonv1.GetGrantedItemBlobsResponse{Blobs: f.itemBlobs(got)}, nil
 }

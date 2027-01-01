@@ -244,11 +244,13 @@ var idpExempt = map[string]bool{
 
 // idpGate is the interceptor of IP-14: a request of an account session that names an org (org_id) or a vault
 // (vault_id) is refused with PermissionDenied and the detail IdPLoginRequired when the gate of a mirrored org
-// refuses the session. Machine sessions and the exempt procedures pass; the database enforces the gate anyway.
+// refuses the session. Machine sessions and the exempt procedures pass; the database enforces the gate anyway. The same
+// query tells vaultAccess whether the caller has a role in the vault, or the machine a grant.
 func (s *server) idpGate() connect.Interceptor {
 	return connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-			if err := s.checkGate(ctx, req); err != nil {
+			ctx, err := s.checkAccess(ctx, req)
+			if err != nil {
 				return nil, err
 			}
 			return next(ctx, req)
@@ -256,33 +258,40 @@ func (s *server) idpGate() connect.Interceptor {
 	})
 }
 
-func (s *server) checkGate(ctx context.Context, req connect.AnyRequest) error {
+// vaultKey is the context key of the vault the request names, if the caller may read it (vaultAccess).
+type vaultKey struct{}
+
+func (s *server) checkAccess(ctx context.Context, req connect.AnyRequest) (context.Context, error) {
 	if idpExempt[req.Spec().Procedure] {
-		return nil
+		return ctx, nil
 	}
 	sess, ok := auth.SessionFrom(ctx)
 	if !ok {
-		return nil
-	}
-	if sess.Machine != (store.ID{}) {
-		return nil
+		return ctx, nil
 	}
 	msg, _ := req.Any().(proto.Message) // every Connect request of this API is a proto message
 	org, vault := scope(msg)
 	if org == (store.ID{}) {
 		if vault == (store.ID{}) {
-			return nil
+			return ctx, nil
 		}
 	}
 	id, _ := identity(ctx)
-	gated, refused, err := s.st.IdPGate(ctx, id, org, vault)
+	check := s.st.Access
+	if sess.Machine != (store.ID{}) {
+		check = s.st.MachineAccess
+	}
+	a, err := check(ctx, id, org, vault)
 	if err != nil {
-		return err
+		return ctx, err
 	}
-	if !refused {
-		return nil
+	if a.Gated != (store.ID{}) {
+		return ctx, idpRequired(a.Gated)
 	}
-	return idpRequired(gated)
+	if a.Vault {
+		ctx = context.WithValue(ctx, vaultKey{}, vault)
+	}
+	return ctx, nil
 }
 
 // idpRequired is the refusal of the gate with its detail (IP-14).

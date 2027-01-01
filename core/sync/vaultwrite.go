@@ -16,6 +16,13 @@ import (
 // disarm takes the right to write from the accounts it is about to remove (bind.go, mirror.go).
 // AppendVault is the other way, for entries that were signed before: they cannot be built again.
 
+// step is a part of an upload.
+type step func(ctx context.Context) error
+
+func (e *Engine) wrapStep(wrap account.Blob) step {
+	return func(ctx context.Context) error { return e.putWrap(ctx, wrap) }
+}
+
 // vaultChange is what one operation adds to one vault log.
 type vaultChange struct {
 	staged   // the scratch copy, the new entries in order and the first entry that the copy refused
@@ -23,7 +30,7 @@ type vaultChange struct {
 	log      *logs.VaultLog // the scratch copy: what the log is with the entries
 	orgRef   *LogRef        // for the entries of an org-owned vault (VL-7)
 	identity *crypto.AuthorityKeys
-	wrap     *account.Blob    // the keyring wrap of the TK that the entries introduce, or nil
+	before   step             // uploaded before the entries, or nil: the keyring wrap of the TK that they introduce
 	follow   []Followup       // performed in order once the server serves the entries (SH-9)
 	bound    logs.HeadBinding // the end of the head chain that every entry of the change names (HD-12)
 
@@ -70,8 +77,7 @@ func (c *vaultChange) addRotate(d *account.Device) (uint64, crypto.Secret, error
 		envs[i].Entry = rot.Ref()
 	}
 	c.follow = append(c.follow, envs...)
-	wrap := must(d.KeyringWrap(c.log, epoch, tk)) // the TK matches the rotate
-	c.wrap = &wrap
+	c.before = c.e.wrapStep(must(d.KeyringWrap(c.log, epoch, tk))) // the TK matches the rotate
 	return epoch, tk, nil
 }
 
@@ -80,13 +86,8 @@ func (c *vaultChange) addRotate(d *account.Device) (uint64, crypto.Secret, error
 // log that waits for the anchor of another account (AN-1) does not hold up the follow-ups; the wait is returned after
 // them.
 func (e *Engine) upload(ctx context.Context, w *ClientState, c *vaultChange) error {
-	if c.wrap != nil {
-		if err := e.putWrap(ctx, *c.wrap); err != nil {
-			return err
-		}
-	}
 	vault := c.log.Vault()
-	if err := e.send(ctx, c.log, c.entries, c.follow, func() error {
+	if err := e.send(ctx, c.log, c.before, c.entries, c.follow, func() error {
 		if c.switches {
 			return e.served(ctx, c.entries)
 		}
@@ -109,15 +110,35 @@ func neverLanded(l *logs.VaultLog, f Followup) bool {
 }
 
 // send keeps the order of every upload of log entries with follow-ups: the follow-ups are saved first, in a state
-// write of their own (SH-9), so that an interruption anywhere leaves them for Resume; then the entries are
-// uploaded, then read back (SY-9), and only then the follow-ups are performed. A step that fails ends it, except a
-// read-back that found the entries in a log that waits for an anchor (AN-1). l is the log with the entries.
-func (e *Engine) send(ctx context.Context, l container, entries []*logs.Entry, follow []Followup,
+// write of their own (SH-9), so that an interruption anywhere leaves them for Resume; then before, if any, and the entries
+// are uploaded (a genesis registers its vault first), then read back (SY-9), and only then the follow-ups are
+// performed. A step that fails ends it, except a read-back that found the entries in a log that waits for an anchor (AN-1).
+// l is the log with the entries. All of it goes in one request if the transport can (SY-12).
+func (e *Engine) send(ctx context.Context, l container, before step, entries []*logs.Entry, follow []Followup,
 	readBack func() error) error {
 	if err := e.stage(follow); err != nil {
 		return err
 	}
-	if err := e.appendAll(ctx, entries); err != nil {
+	upload := func(ctx context.Context) error {
+		if before != nil {
+			if err := before(ctx); err != nil {
+				return err
+			}
+		}
+		return e.appendAll(ctx, entries)
+	}
+	end, err := e.together(ctx, func(ctx context.Context) {
+		_ = upload(ctx)
+		_ = e.complete(ctx, l, follow)
+		for _, en := range entries[:min(len(entries), 1)] {
+			e.readLog(ctx, en.Log)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	defer end()
+	if err := upload(ctx); err != nil {
 		return err
 	}
 	waits := readBack()

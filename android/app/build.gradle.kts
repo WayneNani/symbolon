@@ -4,6 +4,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -104,7 +105,8 @@ kotlin {
 
 // The unit tests read these files of the repository; without them as inputs, Gradle skips the tests when only they change.
 tasks.withType<Test>().configureEach {
-    inputs.files(fileTree("../../ui/src/backend") { include("*.json") }, fileTree("../../spec/test-vectors"))
+    inputs.files(fileTree("../../ui/src/backend") { include("*.json") }, fileTree("../../mobile/testdata"),
+        fileTree("../../spec/test-vectors"))
 }
 
 dependencyLocking {
@@ -126,6 +128,8 @@ dependencies {
     // QR codes of the pairing (spec/05 PR-9): ZXing's core library, pure Java without dependencies; the camera is the
     // platform's Camera2 API (no camera library).
     implementation(libs.zxing.core)
+    // The JSON documents of the core (core/Backend.kt): the compiler plugin writes the serializers, no reflection.
+    implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

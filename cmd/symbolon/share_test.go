@@ -587,7 +587,7 @@ func TestRecoverOrgEdges(t *testing.T) {
 		if genesis != "" {
 			f[devicelayer.LabelGenesis] = genesis
 		}
-		noErr(t, x.addRecord(ctx, devicelayer.TagOrg, name, f))
+		noErr(t, x.layer().AddRecord(ctx, x.personal(), devicelayer.TagOrg, name, f))
 	}
 	gone, err := x.layer().CreateOrg(ctx, "gone")
 	noErr(t, err)

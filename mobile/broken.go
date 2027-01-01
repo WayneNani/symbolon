@@ -1,10 +1,6 @@
 package mobile
 
-import (
-	"sync"
-
-	"github.com/WayneNani/symbolon/internal/vaultapp"
-)
+import "sync"
 
 // The question of a running operation about a vault whose changes do not validate (spec 04 HD-12, internal/vaultapp
 // broken.go): may its new key name the end of these changes?
@@ -36,35 +32,11 @@ func (q *questions) changed(open bool) {
 	}
 }
 
-// BrokenChain is an open question. Change and Hash are the end of the changes as the server states it.
-type BrokenChain struct {
-	ID     string
-	Vault  string
-	Change int64
-	Hash   string
-	// Reason is "malformed" (something that is no change) or "invalid" (a change that does not fit).
-	Reason string
-}
-
 // SetQuestionListener sets the listener for questions about damaged changes; nil removes it.
 func (x *App) SetQuestionListener(l QuestionListener) { x.q.set(l) }
 
-// BrokenChain returns the open question, nil without one. It does not wait for the operation that asks.
-func (x *App) BrokenChain() (*BrokenChain, error) {
-	q, err := x.b.GetBrokenChain()
-	if err != nil {
-		return nil, err
-	}
-	return brokenChain(q), nil
-}
-
-func brokenChain(q *vaultapp.BrokenChain) *BrokenChain {
-	if q == nil {
-		return nil
-	}
-	change := int64(q.Change) //nolint:gosec // G115: a head seq
-	return &BrokenChain{ID: q.ID, Vault: q.Vault, Change: change, Hash: q.Hash, Reason: q.Reason}
-}
+// BrokenChain returns the open question, null without one. It does not wait for the operation that asks.
+func (x *App) BrokenChain() (string, error) { return asJSON(x.b.GetBrokenChain()) }
 
 // AnswerBrokenChain answers the open question id; only an explicit choice of the user may confirm. CodeNotFound: it is
 // closed already, for example by a lock.

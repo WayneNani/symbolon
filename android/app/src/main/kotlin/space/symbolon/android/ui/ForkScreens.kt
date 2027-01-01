@@ -98,7 +98,7 @@ private fun LogForkPage(s: ForkScreen.Log, busy: Boolean, vm: AppViewModel) {
         item { Text(ForkTexts.heads(f)) }
         for ((title, lines) in ForkTexts.sides(f)) side(title, lines)
         items(ForkTexts.warnings(f)) { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (f.suspect > 0) item { Text(ForkTexts.suspect(f.suspect)) }
+        if (f.suspect.isNotEmpty()) item { Text(ForkTexts.suspect(f.suspect.size)) }
         if (!f.open) item { Text(if (f.resolved) ForkTexts.resolvedBy(f.resolvedBy) else ForkTexts.LOG_WAITS) }
         item {
             when {

@@ -1,22 +1,23 @@
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import type { AccountBackend, RecoveryCodesResult, RecoverySheet } from '../backend/account-types';
 import { useBackend } from '../backend/context';
+import type { SecurityReport } from '../backend/types';
 import { ErrorState, LoadingState } from '../components/common';
 import { useConfirm } from '../components/confirm';
 import { useFailure, useToast } from '../components/toast';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogClose, DialogContent } from '../components/ui/dialog';
 import { useI18n } from '../i18n';
-import { useAsync } from '../lib/useAsync';
+import type { Async } from '../lib/useAsync';
 import { RecoverySheetView, TypeBackForm } from './RecoverySheet';
 
 /** The recovery-code card of the settings, shown where the backend has account maintenance. */
-export function RecoveryCodesSection() {
+export function RecoveryCodesSection({ report }: { report: Async<SecurityReport> }) {
   const account = useBackend().account;
   if (account === undefined) {
     return null;
   }
-  return <RecoveryCodesCard account={account} />;
+  return <RecoveryCodesCard account={account} report={report} />;
 }
 
 /**
@@ -24,13 +25,10 @@ export function RecoveryCodesSection() {
  * the user writes it down or prints it and types one code back; only then is the set stored. Closing the dialog
  * discards the set. The codes live only in this component's state while the dialog is open.
  */
-export function RecoveryCodesCard({ account }: { account: AccountBackend }) {
+export function RecoveryCodesCard({ account, report: { state, reload } }: { account: AccountBackend; report: Async<SecurityReport> }) {
   const { t } = useI18n();
-  const backend = useBackend();
   const notify = useToast();
   const fail = useFailure();
-  const load = useCallback(() => backend.getSecurityReport().then((r) => r.recoveryCodes), [backend]);
-  const { state, reload } = useAsync(load);
   const { ask, dialog } = useConfirm();
   const [sheet, setSheet] = useState<RecoverySheet | null>(null);
   const [typing, setTyping] = useState(false);
@@ -71,11 +69,11 @@ export function RecoveryCodesCard({ account }: { account: AccountBackend }) {
       {state.status === 'error' && <ErrorState code={state.code} onRetry={reload} />}
       {state.status === 'ok' && (
         <div className="flex items-center gap-2 text-sm">
-          <span className="min-w-0 flex-1">{t('recovery.count', state.data)}</span>
+          <span className="min-w-0 flex-1">{t('recovery.count', state.data.recoveryCodes)}</span>
           <Button
             size="sm"
             onClick={() => {
-              const counts = { remaining: state.data.remaining, total: state.data.total };
+              const counts = state.data.recoveryCodes;
               ask({
                 title: t('recovery.ask.title'),
                 body: counts.remaining > 0 ? t('recovery.ask.replace', counts) : t('recovery.ask.body', counts),

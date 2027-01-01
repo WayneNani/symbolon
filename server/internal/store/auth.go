@@ -49,7 +49,8 @@ func (s *Store) CreateAccount(ctx context.Context, a NewAccount) (expires time.T
 		if _, err := tx.Exec(ctx, "select app.create_account($1, $2, $3)", a.InviteHash, uid(a.Account), a.Handle); err != nil {
 			return err
 		}
-		if err := setIdentity(ctx, tx, &Identity{Account: a.Account, Privileges: AllPrivileges}); err != nil {
+		who := settingsOf(&Identity{Account: a.Account, Privileges: AllPrivileges})
+		if _, err := tx.Exec(ctx, setIdentity, who.args()...); err != nil {
 			return err
 		}
 		if err := insertAuthority(ctx, tx, a.Account, a.AuthorityID, "device", a.Kid, a.Bundle); err != nil {
@@ -204,10 +205,8 @@ func createSession(ctx context.Context, tx pgx.Tx, account ID, n NewSession) (ex
 func (s *Store) SessionByToken(ctx context.Context, tokenHash []byte) (Session, error) {
 	var out Session
 	var account, authority, machine pgtype.UUID
-	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "select * from app.session_by_token($1)", tokenHash).
-			Scan(&account, &authority, &machine, &out.SessionKey, &out.Privileges, &out.ExpiresAt)
-	})
+	err := mapErr(s.pool.QueryRow(ctx, "select * from app.session_by_token($1)", tokenHash).
+		Scan(&account, &authority, &machine, &out.SessionKey, &out.Privileges, &out.ExpiresAt))
 	out.Account, out.AuthorityID, out.Machine = account.Bytes, authority.Bytes, machine.Bytes
 	return out, err
 }
@@ -215,9 +214,7 @@ func (s *Store) SessionByToken(ctx context.Context, tokenHash []byte) (Session, 
 // UseNonce records the nonce of an accepted request proof until (capped at 2 minutes by the database) and reports
 // whether it was new. The cache is shared by all server instances and survives server restarts.
 func (s *Store) UseNonce(ctx context.Context, nonce []byte, until time.Time) (fresh bool, err error) {
-	err = s.tx(ctx, nil, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "select app.use_nonce($1, $2)", nonce, until).Scan(&fresh)
-	})
+	err = mapErr(s.pool.QueryRow(ctx, "select app.use_nonce($1, $2)", nonce, until).Scan(&fresh))
 	return fresh, err
 }
 
@@ -262,11 +259,14 @@ func (s *Store) RevokeSession(ctx context.Context, id Identity, tokenHash []byte
 	})
 }
 
-// RegisterAuthority records an authority of the caller's account.
+// RegisterAuthority records an authority of the caller's account. One that is recorded already is a repeated request and
+// succeeds.
 func (s *Store) RegisterAuthority(ctx context.Context, id Identity, authority ID, kind string, kid, bundle []byte) error {
-	return s.tx(ctx, &id, func(tx pgx.Tx) error {
+	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
 		return insertAuthority(ctx, tx, id.Account, authority, kind, kid, bundle)
 	})
+	return s.repeated(ctx, id, err, "select 1 from app.authorities where id = $1 and kind = $2 and bundle = $3",
+		uid(authority), kind, bundle)
 }
 
 func insertAuthority(ctx context.Context, tx pgx.Tx, account, authority ID, kind string, kid, bundle []byte) error {

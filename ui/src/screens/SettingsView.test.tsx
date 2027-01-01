@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FakeBackend } from '../backend/fake';
 import type { FakeSettings } from '../backend/fake-settings';
 import { expectAccessible, renderApp, renderWithBackend } from '../test/helpers';
@@ -55,6 +55,14 @@ describe('SettingsView', () => {
     expect(await screen.findByText('Der Dienst ist gerade nicht erreichbar.')).toBeTruthy();
     expect((await settings.getSettings()).idleLockMinutes).toBe(5);
     await expect(settings.setSettings({ idleLockMinutes: 99, clipboardSeconds: 30, breachCheck: false, breachAvailable: true, quiet: false })).rejects.toThrow();
+  });
+
+  it('loads the security report once for the devices and the recovery codes', async () => {
+    const report = vi.spyOn(FakeBackend.prototype, 'getSecurityReport');
+    await openView();
+    expect(await view().findByText('dieses Gerät')).toBeTruthy();
+    expect(view().getByText('6 von 8 Codes aktiv')).toBeTruthy();
+    expect(report).toHaveBeenCalledOnce();
   });
 
   it('shows a failed load with a retry, and nothing without settings', async () => {

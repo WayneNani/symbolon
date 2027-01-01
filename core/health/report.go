@@ -37,6 +37,8 @@ type Input struct {
 	Vault items.ID
 	Item  items.ID
 	Plain *items.Plain
+	// Strength returns Strength(Plain); nil computes it. A caller that checks the same items again keeps the results.
+	Strength func() float64
 	// NoBreachCheck leaves the item's passwords out of the breach check: no range query is made for them (an org
 	// policy, spec 13 PO-2 breach_check). The other checks still run.
 	NoBreachCheck bool
@@ -132,12 +134,9 @@ type subject struct {
 // Check analyses the items (spec 10 §2–§7). Items in the trash, tombstones and unsupported items are skipped
 // (HE-4). The breach check runs last; its failure does not fail the check (HE-23).
 func Check(ctx context.Context, in []Input, opt Options) *Report {
-	var subs []*subject
-	for _, x := range in {
-		if s := newSubject(x, opt); s != nil {
-			subs = append(subs, s)
-		}
-	}
+	subs := make([]*subject, len(in))
+	items.Parallel(len(in), func(i int) { subs[i] = newSubject(in[i], opt) })
+	subs = slices.DeleteFunc(subs, func(s *subject) bool { return s == nil })
 	r := &Report{}
 	for _, s := range subs {
 		if len(s.passwords) > 0 {
@@ -198,15 +197,7 @@ func newSubject(x Input, opt Options) *subject {
 		return nil
 	}
 	s := &subject{in: x, f: Finding{Ref: Ref{Vault: x.Vault, Item: x.Item, Title: p.Title}}}
-	for _, f := range p.Fields {
-		if f.Kind != items.KindPassword {
-			continue
-		}
-		if f.Value == "" {
-			continue
-		}
-		s.passwords = append(s.passwords, f.Value)
-	}
+	s.passwords = passwords(p)
 	s.strength()
 	s.age(opt.Now)
 	s.hints(opt.Sites)
@@ -219,12 +210,37 @@ func (s *subject) strength() {
 	if len(s.passwords) == 0 {
 		return
 	}
-	lowest := inf
-	for _, pw := range s.passwords {
-		lowest = math.Min(lowest, Estimate(pw))
+	var lowest float64
+	if s.in.Strength != nil {
+		lowest = s.in.Strength()
+	} else {
+		lowest = Strength(s.in.Plain)
 	}
 	s.f.Bits = int(lowest)
 	s.f.Weak = lowest < WeakBits
+}
+
+// Strength returns the estimate of the weakest password of an item in bits (HE-11).
+func Strength(p *items.Plain) float64 {
+	lowest := inf
+	for _, pw := range passwords(p) {
+		lowest = math.Min(lowest, Estimate(pw))
+	}
+	return lowest
+}
+
+// passwords returns the passwords of an item (HE-5).
+func passwords(p *items.Plain) []string {
+	var out []string
+	for _, f := range p.Fields {
+		if f.Kind != items.KindPassword {
+			continue
+		}
+		if f.Value != "" {
+			out = append(out, f.Value)
+		}
+	}
+	return out
 }
 
 // age sets Old and AgeDays from pw_changed (HE-27): only for items with a password and a known change time.

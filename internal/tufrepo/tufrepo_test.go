@@ -587,11 +587,11 @@ func TestAddSignature(t *testing.T) {
 		"not armored":     []byte("x"),
 	}
 	for name, sig := range cases {
-		if _, err := tufrepo.AddSignature(file, tuf.RoleTargets, sig, allowed); err == nil {
+		if _, err := tufrepo.AddHybridSignature(file, tuf.RoleTargets, sig, nil, allowed); err == nil {
 			t.Fatal(name)
 		}
 	}
-	if _, err := tufrepo.AddSignature(file, tuf.RoleRoot, r.Targets[1].Armored(tuf.NamespaceMetadata, s.Canonical()), allowed); err == nil {
+	if _, err := tufrepo.AddHybridSignature(file, tuf.RoleRoot, r.Targets[1].Armored(tuf.NamespaceMetadata, s.Canonical()), nil, allowed); err == nil {
 		t.Fatal("wrong role")
 	}
 	if _, err := tufrepo.Sign(context.Background(), file, tuf.RoleRoot, r.Targets[1], allowed); err == nil {

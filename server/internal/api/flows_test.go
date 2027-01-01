@@ -194,7 +194,13 @@ func TestAuthoritySignIn(t *testing.T) {
 	t.Run("register authority errors", func(t *testing.T) {
 		_, err := alice.auth.RegisterAuthority(ctx, &symbolonv1.RegisterAuthorityRequest{
 			AuthorityId: alice.authority[:], Kind: symbolonv1.AuthorityKind_AUTHORITY_KIND_DEVICE, Bundle: alice.keys.Bundle().Bytes()})
-		expect(t, "same id and kid again", err, connect.CodeAlreadyExists)
+		expect(t, "a repeated request", err, 0)
+		_, err = alice.auth.RegisterAuthority(ctx, &symbolonv1.RegisterAuthorityRequest{
+			AuthorityId: alice.authority[:], Kind: symbolonv1.AuthorityKind_AUTHORITY_KIND_RECOVERY, Bundle: alice.keys.Bundle().Bytes()})
+		expect(t, "the same id and bundle as another kind", err, connect.CodeAlreadyExists)
+		_, err = alice.auth.RegisterAuthority(ctx, &symbolonv1.RegisterAuthorityRequest{AuthorityId: alice.authority[:],
+			Kind: symbolonv1.AuthorityKind_AUTHORITY_KIND_DEVICE, Bundle: crypto.GenerateAuthorityKeys().Bundle().Bytes()})
+		expect(t, "the same id with another bundle", err, connect.CodeAlreadyExists)
 		_, err = alice.auth.RegisterAuthority(ctx, &symbolonv1.RegisterAuthorityRequest{
 			AuthorityId: randBytes(16), Kind: symbolonv1.AuthorityKind_AUTHORITY_KIND_DEVICE, Bundle: []byte("junk")})
 		expect(t, "junk bundle", err, connect.CodeInvalidArgument)

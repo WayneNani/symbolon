@@ -57,9 +57,11 @@ import space.symbolon.android.core.ForkFact
 import space.symbolon.android.core.KeyAccess
 import space.symbolon.android.core.OrgGroup
 import space.symbolon.android.core.OwnAccessRequest
+import space.symbolon.android.core.RequestField
 import space.symbolon.android.core.ReuploadFailure
 import space.symbolon.android.core.Reuploaded
 import space.symbolon.android.core.SignInWay
+import space.symbolon.android.core.WaitingChange
 
 /**
  * The screens on a device with the in-memory backend (no core, no Keystore): setup, pairing code, unlock, the
@@ -324,7 +326,7 @@ class ScreensTest {
         scrollTo(hasText("Link erstellen")).performClick()
         waitForNode("Zugang zur Kamera")
         val d = b.requestDrafts.single()
-        assertTrue(d.fields.toString(), d.fields == listOf("Passwort" to true, "Benutzername" to false))
+        assertTrue(d.fields.toString(), d.fields == listOf(RequestField("Passwort", true), RequestField("Benutzername", false)))
         scrollTo(hasText("Geteilte Links"))
         screen("62-requests")
     }
@@ -471,7 +473,7 @@ class ScreensTest {
     /** What the last sync left open stands above the list, like on the desktop. */
     @Test
     fun incompleteSyncIsShown() {
-        show(FakeBackend().apply { failedVaults = 2; maintenancePending = true; unlock() })
+        show(FakeBackend().apply { failedVaults = listOf("a", "b"); maintenancePending = true; unlock() })
         waitFor("2 Tresore konnten nicht synchronisiert werden")
         compose.onNodeWithText("Eine offene Rotation braucht ein Gerät, das schreiben darf (symbolon status).")
             .assertIsDisplayed()
@@ -927,7 +929,7 @@ class ScreensTest {
     fun forksAndReupload() {
         val b = FakeBackend().apply {
             extraAlerts = listOf(FakeBackend.parted, FakeBackend.partedVault, FakeBackend.lost)
-            log = log.copy(suspect = 2, incomplete = true)
+            log = log.copy(suspect = List(2) { WaitingChange(1, "robin") }, incomplete = true)
             reuploaded = Reuploaded(8, listOf(ReuploadFailure("Haushalt", "write-lost")), "integrity")
             unlock()
         }
@@ -1005,7 +1007,7 @@ class ScreensTest {
     fun proposesAResolution() {
         val b = FakeBackend().apply {
             extraAlerts = listOf(FakeBackend.partedVault.copy(name = "Familie", vault = ""))
-            log = log.copy(org = true, threshold = 2, served = null, forged = 0, readmitted = emptyList(), carried = listOf(
+            log = log.copy(kind = "org", threshold = 2, served = null, forged = emptyList(), readmitted = emptyList(), carried = listOf(
                 ForkFact("group", "ida, tom", "Eltern"), ForkFact("manager", "", "Eltern"), ForkFact("policy", "false", "export")))
             approval = Approval(false, 1, 2)
             unlock()
@@ -1099,7 +1101,7 @@ class ScreensTest {
 
         scrollTo(hasText("Export erlaubt: ja → nein"))
         screen("30-proposal")
-        scrollTo(hasContentDescription("Zustimmen: ${FamilyTexts.change(FakeBackend.keyProposal)}")).performClick()
+        scrollTo(hasContentDescription("Zustimmen: ${FamilyTexts.change(FakeBackend.keyProposal.change)}")).performClick()
         waitFor("Diesem Vorschlag zustimmen?")
         screen("31-approve")
         compose.onNodeWithText("Zustimmen").performClick()
@@ -1189,7 +1191,7 @@ class ScreensTest {
     fun familyRelease() {
         val b = FakeBackend().apply {
             orgs = listOf(FakeBackend.familyOrg)
-            org = org.copy(stuck = listOf("mara"), applicants = emptyList(), proposals = emptyList())
+            org = org.copy(waiting = listOf(WaitingChange(1, "mara")), invitations = emptyList(), proposals = emptyList())
             unlock()
         }
         openFamily(b, FamilyTexts.STUCK)

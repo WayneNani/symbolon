@@ -1,7 +1,6 @@
-import { useCallback, useState } from 'react';
-import { useBackend } from '../backend/context';
+import { useState } from 'react';
 import type { SettingsBackend } from '../backend/settings-types';
-import type { DeviceView } from '../backend/types';
+import type { DeviceView, SecurityReport } from '../backend/types';
 import { ErrorState, LoadingState } from '../components/common';
 import { useConfirm } from '../components/confirm';
 import { IconButton } from '../components/iconbutton';
@@ -9,7 +8,7 @@ import { RenameDialog } from '../components/rename';
 import { useFailure, useToast } from '../components/toast';
 import { Badge } from '../components/ui/badge';
 import { useI18n } from '../i18n';
-import { useAsync } from '../lib/useAsync';
+import type { Async } from '../lib/useAsync';
 import { AddDevice } from './AddDevice';
 
 /**
@@ -17,14 +16,11 @@ import { AddDevice } from './AddDevice';
  * describes what happens (new account keys,
  * re-keyed vaults, the items the device could read), the user confirms, the backend rotates and revokes.
  */
-export function DevicesCard({ settings }: { settings: SettingsBackend }) {
+export function DevicesCard({ settings, report: { state, reload } }: { settings: SettingsBackend; report: Async<SecurityReport> }) {
   const { t } = useI18n();
-  const backend = useBackend();
   const notify = useToast();
   const fail = useFailure();
   const { ask, dialog } = useConfirm();
-  const load = useCallback(() => backend.getSecurityReport().then((r) => r.devices), [backend]);
-  const { state, reload } = useAsync(load);
   const [renaming, setRenaming] = useState<DeviceView | null>(null);
   const remove = (deviceId: string) => {
     settings.getRemovalPlan(deviceId).then((plan) => {
@@ -58,7 +54,7 @@ export function DevicesCard({ settings }: { settings: SettingsBackend }) {
       {state.status === 'error' && <ErrorState code={state.code} onRetry={reload} />}
       {state.status === 'ok' && (
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
-          {state.data.map((d) => (
+          {state.data.devices.map((d) => (
             <li key={d.id} className="flex items-center gap-2 text-sm">
               <span className="min-w-0 flex-1 break-words">
                 {d.name}

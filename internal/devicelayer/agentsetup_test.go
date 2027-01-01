@@ -129,7 +129,7 @@ func TestAgentBuild(t *testing.T) {
 		return &items.AgentRecord{ID: items.ID{9}, Kid: make([]byte, 32), Secrets: []items.AgentSecret{{Handle: "h",
 			Item: items.ID{n}, Hosts: []string{"api.example.org"}}}}
 	}
-	write := func(b Build) error { return w.session().WriteItem(w.ctx, w.secrets, id, true, b) }
+	write := func(b Build) error { return w.session().WriteItem(w.ctx, w.secrets, id, b) }
 	seen := func() items.Triple {
 		x, _ := w.eng.VaultState(w.secrets).Lookup(items.ID(id))
 		return x
@@ -176,7 +176,7 @@ func TestCheckAgentSecret(t *testing.T) {
 	put := func(v logs.ID, p *items.Plain) items.ID {
 		t.Helper()
 		id := logs.NewID()
-		must(t, w.session().WriteItem(w.ctx, v, id, true, func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
+		must(t, w.session().WriteItem(w.ctx, v, id, func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
 			return p, nil
 		}))
 		return items.ID(id)

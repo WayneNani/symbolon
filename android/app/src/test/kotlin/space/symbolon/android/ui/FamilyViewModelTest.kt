@@ -21,6 +21,8 @@ import org.junit.Test
 import space.symbolon.android.core.Approval
 import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.Org
+import space.symbolon.android.core.ProposalChange
+import space.symbolon.android.core.WaitingChange
 import space.symbolon.android.ui.FakeBackend.Companion.INVITATION
 import space.symbolon.android.ui.FakeBackend.Companion.family
 import space.symbolon.android.ui.FakeBackend.Companion.familyOrg
@@ -270,7 +272,7 @@ class FamilyViewModelTest {
     /** The proposer picks the id: another change under it, or one that is over, is not signed (spec/03 QU-4). */
     @Test
     fun aSwappedProposalIsNotSigned() = test {
-        for (other in listOf(policyProposal.copy(settings = policyProposal.settings.take(1)), keyProposal.copy(id = "p1"),
+        for (other in listOf(policyProposal.copy(change = policyProposal.change.copy(settings = policyProposal.change.settings.take(1))), keyProposal.copy(id = "p1"),
             policyProposal.copy(status = "stale"), policyProposal.copy(id = "p3"))) {
             b.org = family
             go { openOrgs() }
@@ -286,7 +288,8 @@ class FamilyViewModelTest {
     @Test
     fun onlyAProposalShownInFullCanBeApproved() = test {
         val refused = listOf(policyProposal.copy(status = "expired"), policyProposal.copy(approvedByMe = true),
-            policyProposal.copy(kind = ""), policyProposal.copy(kind = "other"), policyProposal.copy(kind = "new-kind"))
+            policyProposal.copy(change = ProposalChange()), policyProposal.copy(change = policyProposal.change.copy(kind = "other")),
+            policyProposal.copy(change = policyProposal.change.copy(kind = "new-kind")))
         b.org = family.copy(proposals = refused)
         open()
         for (p in refused + policyProposal) { // the last one is not listed
@@ -309,14 +312,14 @@ class FamilyViewModelTest {
     /** A stuck org takes no other change, and only what the question named is released (spec/03 AN-4). */
     @Test
     fun releasesAStuckOrg() = test {
-        b.org = family.copy(stuck = listOf("mara", "mara"))
+        b.org = family.copy(waiting = listOf(WaitingChange(1, "mara"), WaitingChange(2, "mara")))
         open()
         for (f in listOf<AppViewModel.() -> Unit>({ invite() }, { meetApplicant("a1b2c3d4e5") }, { askRole("c1", "admin") },
             { askRemoveMember("c1") }, { openGroup("g1") }, { openGroup("") }, { askApprove(policyProposal) })) go(f)
         assertScreen(page)
         assertNull(state.confirm)
         go { askRelease() }
-        b.org = b.org.copy(stuck = listOf("mara", "kim"))
+        b.org = b.org.copy(waiting = listOf(WaitingChange(1, "mara"), WaitingChange(1, "kim")))
         go { confirm() }
         assertFalse(called("release"))
         assertEquals(FamilyTexts.CHANGED, state.message)
@@ -385,7 +388,7 @@ class FamilyViewModelTest {
     @Test
     fun aMemberEditsOnlyManagedGroups() = test {
         val g = family.groups[0]
-        b.org = family.copy(role = "member", groups = listOf(g, g.copy(id = "g2", managers = listOf("me"))))
+        b.org = family.copy(org = family.org.copy(role = "member"), groups = listOf(g, g.copy(id = "g2", managers = listOf("me"))))
         open()
         for (f in listOf<AppViewModel.() -> Unit>({ invite() }, { askRole("c1", "admin") }, { askRemoveMember("c1") },
             { askWithdraw(policyProposal, false) }, { openGroup("") }, { openGroup("g1") })) go(f)

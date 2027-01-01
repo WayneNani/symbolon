@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -11,16 +12,14 @@ import (
 	"github.com/WayneNani/symbolon/internal/vaultapp"
 )
 
-func (p *phone) alert(kind string) *Alert {
+func (p *phone) alert(kind string) *vaultapp.SecurityAlert {
 	p.w.t.Helper()
 	_, err := p.app.SyncNow()
 	must(p.w.t, err)
-	l, err := p.app.Alerts()
+	l, err := read[[]vaultapp.SecurityAlert](p.app.Alerts())
 	must(p.w.t, err)
-	for i := range l.Len() {
-		if a := l.Get(i); a.Kind == kind {
-			return a
-		}
+	if i := slices.IndexFunc(l, func(a vaultapp.SecurityAlert) bool { return a.Kind == kind }); i >= 0 {
+		return &l[i]
 	}
 	return nil
 }
@@ -42,7 +41,7 @@ func TestAccessRequests(t *testing.T) {
 			Until: until, Reason: "Umzug"})
 		must(t, err)
 	}
-	a, err := p.app.VaultAccess(v.String())
+	a, err := read[vaultapp.VaultAccess](p.app.VaultAccess(v.String()))
 	must(t, err)
 	if !a.OfOrg {
 		t.Fatalf("access %+v", a)
@@ -51,17 +50,17 @@ func TestAccessRequests(t *testing.T) {
 	_, err = o.eng.RequestAccess(w.ctx, o.d, w.srv.Session(bob), access.Params{Vault: v, Mode: access.ModeBreakGlass, Role: logs.RoleWrite})
 	must(t, err)
 	r := p.alert("breakglass-request").Request
-	if !r.Unmatched || r.Until != "" {
+	if !r.Unmatched || r.Until != nil {
 		t.Fatalf("the setup gives another role: %+v", r)
 	}
 	must(t, p.app.DenyRequest(r.VaultID, r.RequestID))
 
 	ask(access.ModeBreakGlass, 0)
 	r = p.alert("breakglass-request").Request
-	if r.Unmatched || r.VaultID != v.String() || r.AccountID != bob.String() || r.Role != "read" || r.Until == "" {
+	if r.Unmatched || r.VaultID != v.String() || r.AccountID != bob.String() || r.Role != "read" || r.Until == nil {
 		t.Fatalf("request %+v", r)
 	}
-	if items, err := p.app.EndBreakGlass(r.VaultID, r.AccountID); err != nil || items.Len() != 0 {
+	if items, err := read[[]vaultapp.ExposedItem](p.app.EndBreakGlass(r.VaultID, r.AccountID)); err != nil || len(items) != 0 {
 		t.Fatalf("exposed %+v %v", items, err)
 	}
 	_, err = p.app.EndBreakGlass(r.VaultID, "zz")
@@ -73,11 +72,11 @@ func TestAccessRequests(t *testing.T) {
 	end := w.clock.Now().Add(time.Hour)
 	ask(access.ModeRequest, uint64(end.Unix()))
 	r = p.alert("access-request").Request
-	if r.Until != end.UTC().Format(time.RFC3339) || r.Hash == "" {
+	if deref(r.Until) != end.UTC().Format(time.RFC3339) || r.Hash == "" {
 		t.Fatalf("request %+v", r)
 	}
-	must(t, p.app.GrantRequest(r.VaultID, r.RequestID, r.Hash, r.Role, r.Until))
-	if a, err = p.app.VaultAccess(v.String()); err != nil || a.Members.Len() != 1 || a.Members.Get(0).Until != r.Until {
+	must(t, p.app.GrantRequest(r.VaultID, r.RequestID, r.Hash, r.Role, *r.Until))
+	if a, err = read[vaultapp.VaultAccess](p.app.VaultAccess(v.String())); err != nil || len(a.Members) != 1 || deref(a.Members[0].Until) != *r.Until {
 		t.Fatalf("access %+v %v", a, err)
 	}
 	wantCode(t, p.app.DenyRequest("zz", r.RequestID), vaultapp.CodeNotFound)
@@ -85,10 +84,10 @@ func TestAccessRequests(t *testing.T) {
 		t.Fatalf("answered: %+v", a)
 	}
 
-	must(t, p.app.RequestAccess(v.String(), "write", r.Until, "Ferien", false))
-	own, err := p.app.OwnAccessRequests()
+	must(t, p.app.RequestAccess(v.String(), "write", *r.Until, "Ferien", false))
+	own, err := read[[]vaultapp.OwnAccessRequest](p.app.OwnAccessRequests())
 	must(t, err)
-	if q := own.Get(0); own.Len() != 1 || q.Role != "write" || q.Until != r.Until || q.Reason != "Ferien" || q.Emergency || q.At == "" {
+	if q := own[0]; len(own) != 1 || q.Role != "write" || deref(q.Until) != *r.Until || q.Reason != "Ferien" || q.Emergency || q.At == nil {
 		t.Fatalf("own %+v", own)
 	}
 	for name, err := range map[string]error{
@@ -107,14 +106,5 @@ func TestAccessRequests(t *testing.T) {
 	p.app.Lock()
 	if _, err := p.app.OwnAccessRequests(); err == nil {
 		t.Fatal("locked")
-	}
-}
-
-// TestVaultRelease (03 AN-4): what the core shows arrives on the phone.
-func TestVaultRelease(t *testing.T) {
-	r := vaultRelease(vaultapp.VaultReleaseView{Accounts: []string{"Bob"}, New: 1, Allowed: true,
-		Entries: []vaultapp.WaitingEntryView{{Seq: 4, Type: logs.TypeSetRole, Account: "Bob"}}, Changes: []vaultapp.WaitingChange{{Seq: 7, Account: "Bob"}}})
-	if r.Accounts.Get(0) != "Bob" || r.Entries.Get(0).Seq != 4 || r.Entries.Get(0).Type != "set-role" || r.Changes.Get(0).Seq != 7 || r.New != 1 || !r.Allowed {
-		t.Fatalf("release %+v", r)
 	}
 }

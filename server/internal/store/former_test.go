@@ -106,8 +106,8 @@ func TestFormerPeers(t *testing.T) {
 	w.wantPeer("bob reads alice: an author in no vault of his", bob, alice.id, 1, true)
 	_, _, err = w.peer(carol, bob.id)
 	is(t, "invited carol never shared with bob", err, store.ErrNotFound)
-	if n, _, err := w.st.GetLog(w.ctx, alice.full, store.KindAccount, bob.id, 0, 256); err != nil || len(n) != 3 {
-		t.Fatalf("the log policy: %d entries, %v", len(n), err)
+	if n, _, err := w.st.GetLog(w.ctx, alice.full, store.KindAccount, bob.id, 0, 256); err != nil || len(n) != 0 {
+		t.Fatalf("the table shows a former co-member's log: %d entries, %v", len(n), err)
 	}
 
 	// Sharing again: the full log; ending again moves the cut-off forward.

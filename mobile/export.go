@@ -1,10 +1,12 @@
 package mobile
 
+import "strings"
+
 // Backup is a written encrypted backup (05 EX-3): the Code that opens it, shown once and stored nowhere, and the names of the
-// vaults that are not in it.
+// vaults that are not in it, one per line.
 type Backup struct {
 	Code string
-	Left *StringList
+	Left string
 }
 
 // Backup writes the encrypted backup of all vaults into the document open as fd (write), which it closes, after the device
@@ -18,7 +20,7 @@ func (x *App) Backup(fd int) (*Backup, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Backup{Code: r.Code, Left: stringList(r.Left)}, nil
+	return &Backup{Code: r.Code, Left: strings.Join(r.Left, "\n")}, nil
 }
 
 // GenerateSSHKey makes a new key of a kind ("ed25519", "ecdsa" or "rsa") as an item of a vault and returns the item's id.

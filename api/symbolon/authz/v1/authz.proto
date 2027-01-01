@@ -10,7 +10,12 @@ extend google.protobuf.MethodOptions {
   // Privilege a caller needs. One of:
   //   "public"        no session; the method must be on the allowlist in internal/api/contract_test.go
   //   "authenticated" any valid device-bound session
-  //   a session privilege from app.privileges: "account.read", "account.write", "vault.read", "vault.write"
+  //   a session privilege from app.privileges: "account.read", "account.write", "vault.read", "vault.write",
+  //   "machine.read", "agent.request"
   // A method without the option is always denied (deny by default).
   string privilege = 50001;
+
+  // The method also serves machine sessions (privilege "machine.read"): the owner's account log and the vaults granted
+  // to the machine (spec/05 MA-4).
+  bool machines = 50002;
 }

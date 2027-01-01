@@ -68,15 +68,15 @@ func TestServerFaults(t *testing.T) {
 		t.Fatal("no alert about an old state")
 	}
 	p.net.appendErr = sync.ErrRateLimited
-	r, err := p.app.Reupload()
+	r, err := read[vaultapp.ReuploadResult](p.app.Reupload())
 	must(t, err)
-	if r.Uploaded != 0 || r.Failed.Len() != 1 || *r.Failed.Get(0) != (ReuploadFailure{Code: string(vaultapp.CodeQuota)}) || r.Problem == "" {
+	if r.Uploaded != 0 || len(r.Failed) != 1 || r.Failed[0].Name != "" || r.Failed[0].Code != string(vaultapp.CodeQuota) || r.Problem == nil {
 		t.Fatalf("a server that takes nothing: %+v", r)
 	}
 	p.net.appendErr = nil
-	r, err = p.app.Reupload()
+	r, err = read[vaultapp.ReuploadResult](p.app.Reupload())
 	must(t, err)
-	if r.Uploaded != 1 || r.Failed.Len() != 0 || r.Problem != "" {
+	if r.Uploaded != 1 || len(r.Failed) != 0 || r.Problem != nil {
 		t.Fatalf("result %+v", r)
 	}
 
@@ -87,16 +87,16 @@ func TestServerFaults(t *testing.T) {
 	if p.alert("account-fork") == nil {
 		t.Fatal("no alert about a fork")
 	}
-	f, err := p.app.AccountFork()
+	f, err := read[vaultapp.AccountForkView](p.app.AccountFork())
 	must(t, err)
-	if f.Own.Len() != 1 || f.Served.Len() != 1 || !strings.HasPrefix(f.Own.Get(0).Signers, "laptop (") || f.Own.Get(0).Change.Type != "add-credential" ||
-		f.Own.Get(0).At == "" || f.Since == "" || f.Resolved || !f.Resolvable || f.Signers.Len() != 1 {
+	if len(f.Own) != 1 || len(f.Served) != 1 || !strings.HasPrefix(f.Own[0].Signers, "laptop (") || f.Own[0].Type != "add-credential" ||
+		f.Own[0].At == nil || f.Since == nil || f.Resolved || !f.Resolvable || len(f.Signers) != 1 {
 		t.Fatalf("fork %+v", f)
 	}
 	wantCode(t, p.app.AcceptAccountFork(), vaultapp.CodeIntegrity)
-	f, err = p.app.AccountFork()
+	f, err = read[vaultapp.AccountForkView](p.app.AccountFork())
 	must(t, err)
-	must(t, p.app.ResolveAccountFork(w.laptop.codes[0], f.Signers.Get(0).ID))
+	must(t, p.app.ResolveAccountFork(w.laptop.codes[0], f.Signers[0].ID))
 	if p.alert("account-fork") != nil {
 		t.Fatal("still a fork")
 	}
@@ -140,18 +140,18 @@ func TestVaultFork(t *testing.T) {
 	if a == nil {
 		t.Fatal("no alert")
 	}
-	f, err := p.app.LogFork(a.ID)
+	f, err := read[vaultapp.LogForkView](p.app.LogFork(a.ID))
 	must(t, err)
-	if f.Kind != "vault" || f.Own.Len() == 0 || f.Own.Get(0).Type != "revoke" || f.Served.Type != "rotate" || f.Lost.Len() != 1 ||
-		f.Carried.Get(0).Kind != "role" || f.Forged.Len() != 0 || f.Readmitted.Len() != 0 || f.Suspect.Len() != 0 || !f.Resolvable {
+	if f.Kind != "vault" || len(f.Own) == 0 || f.Own[0].Type != "revoke" || f.Served.Type != "rotate" || len(f.Lost) != 1 ||
+		f.Carried[0].Kind != "role" || len(f.Forged) != 0 || len(f.Readmitted) != 0 || len(f.Suspect) != 0 || !f.Resolvable {
 		t.Fatalf("fork %+v", f)
 	}
 	wantCode(t, p.app.AcceptLogFork(a.ID), vaultapp.CodeIntegrity)
 	_, err = p.app.LogFork(a.ID)
 	must(t, err)
-	q, err := p.app.ResolveLogFork(a.ID)
+	q, err := read[vaultapp.ApprovalResult](p.app.ResolveLogFork(a.ID))
 	must(t, err)
-	if !q.Done || p.alert("log-fork") != nil {
+	if !q.Appended || p.alert("log-fork") != nil {
 		t.Fatalf("resolution %+v", q)
 	}
 }

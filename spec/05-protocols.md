@@ -794,7 +794,8 @@ held the member's TKs. Grants and rotations always use the member's current iden
   away the envelopes of the own entries it holds, but only to a recipient that is a principal both in the usable state
   before the waiting entry and after the last entry: that recipient may need the envelope before it can write the
   anchor. Its other follow-ups except those of the vault mirror (below) wait with it.
-  Repeating a follow-up is harmless (recipients find envelopes by the hash in the entry; mirror changes are
+  The client sends the entries and their follow-ups in one request if it can (04 SY-12): the server then does both or
+  neither. Repeating a follow-up is harmless (recipients find envelopes by the hash in the entry; mirror changes are
   idempotent). A grant whose envelope upload failed therefore no longer needs a revoke and a new grant, and a
   rotation whose envelopes failed no longer needs a second rotation. The vault-mirror membership of a new grantee
   is set before its entry (it lets the grantee read the vault and its envelope). Every change of
@@ -1084,9 +1085,10 @@ Machine M                                     Server                          Ad
   and creates a session bound to the session key (SV-1, SV-5, SV-6) with the privileges of SV-9. A
   revoked machine (`RevokeMachine`) cannot sign in and its sessions end.
 - MA-4 (machine sessions): a machine session reads the owner's account log, and the log, heads, blobs and its own
-  TK envelopes of the vaults granted to it (`MachineService`: `GetAccountLog`, `GetVaultLog`, `GetHeads`,
-  `GetItemBlobs`, `ListMachineGrants`, `GetMachineEnvelopes`). It writes nothing and reads nothing else; the
-  database enforces this with an RLS identity of its own (`app.machine_id`, no account identity). Fetches of blobs
+  TK envelopes of the vaults granted to it (`ListMachineGrants`, `GetMachineEnvelopes`, and the reads of devices
+  `GetAccountLog`, `GetVaultLog`, `GetHeads`, `GetItemBlobs`, which carry the option `machines`). It writes nothing and
+  reads nothing else: the server refuses every other method, and the database enforces the same with an RLS identity of
+  its own (`app.machine_id`, no account identity). Fetches of blobs
   and envelopes are audited with the machine id.
 - MA-5 (grants): `GrantMachine` and `PutMachineEnvelope` need vault admin rights for the vault and a machine
   registered for the caller's account. A run of step 2 that broke off after the grant's entry is completed while the machine
@@ -1375,7 +1377,8 @@ signature = Sign(authority, "account-delete", DeleteAccount)
   recorded. Updates, truncation and deletions within the retention are refused even for the owner role. Every
   deletion, also one by hand, leaves a row `PURGE` with the number of rows, the last id and the last time that went,
   so a shortened trail says so (as far as AU-6 allows: who controls the database can switch the triggers off). The server
-  deletes whole days, in the hourly run of AU-3.
+  deletes whole days, in the hourly run of AU-3. Of the long expired sessions that go in the same run (SV-5) the trail
+  records the number, not each.
 
 ## 16. Formal models and gates
 
@@ -1443,7 +1446,8 @@ header Symbolon-Proof: base64url(CBOR({ time, nonce, sig: SessionSign(sk, "serve
   `H(LABEL("invite") ‖ token)` (token as printed, UTF-8); the first device authority signs `SignIn` with its own id
   as `authority`.
 - SV-5 (session token): 32 random bytes; the server stores only `H(LABEL("session-token") ‖ token)`. A session lives
-  at most 7 days (default 24 hours) and ends earlier when its authority is revoked (`RevokeAuthority`, RV-5), its
+  at most 7 days (default 24 hours; the server deletes its record 30 days after it expired) and ends earlier when its
+  authority is revoked (`RevokeAuthority`, RV-5), its
   credential is removed (with its passkey authority by `RevokeAuthority`, a login-only one by `RevokeCredential`,
   RV-6), the account is disabled or the client signs out. Only the operator disables an account (`symbolon-admin
   account disable`, owner role; `enable` lifts it, never for a deleted account) and the erasure (AD-3); disabling ends
@@ -1533,9 +1537,9 @@ acknowledges them they are **pending**. A failed upload must never wedge the dev
 - RB-7 (security): the server can turn a fork of entries it never acknowledged into a lost race, but it gains
   nothing: the client keeps only entries signed by authorities of its validated log, and a server that showed the
   discarded entries to other devices is detected by them (FR-2, 07 §7).
-- RB-9 (item writes, 04 SY-3, SY-6, OI-77): item revisions are not pending state. A writer uploads its blobs, then
-  its head; a lost race for the head position (`ErrConflict` from `PutHead`) leaves the blobs at the server as
-  revisions no head references. The client syncs, seals the revision again on top of the new head (new `prev`, new
+- RB-9 (item writes, 04 SY-3, SY-6, OI-77): item revisions are not pending state. A writer sends its blobs and
+  its head in one request, and a lost race for the head position stores neither (04 SY-12); one after the other, it leaves
+  the blobs at the server as revisions no head references. The client syncs, seals the revision again on top of the new head (new `prev`, new
   IK, so a new `blob_hash`) and writes it; the server stores it next to the loser (content addressing). A writer
   never deletes or reuses the loser, and no other writer can be blocked by it. `ErrConflict` from `PutBlobs` means
   the same bytes are already stored (a repeated upload).

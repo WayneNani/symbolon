@@ -135,6 +135,8 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 const (
 	Public        = "public"        // no session; allowlisted in internal/api/contract_test.go
 	Authenticated = "authenticated" // any valid session
+
+	MachineRead = "machine.read" // a session privilege: the reads of a machine
 )
 
 // Privilege returns what a method declares, or "" when it declares nothing.
@@ -194,10 +196,17 @@ func authorize(ctx context.Context, spec connect.Spec) error {
 	if priv == Authenticated {
 		return nil
 	}
-	if !s.Has(priv) {
-		return denied()
+	if s.Has(priv) || (servesMachines(spec) && s.Has(MachineRead)) {
+		return nil
 	}
-	return nil
+	return denied()
+}
+
+// servesMachines reports whether the method is one of the reads that machine sessions share with devices (05 MA-4).
+func servesMachines(spec connect.Spec) bool {
+	md, _ := spec.Schema.(protoreflect.MethodDescriptor) // there is one: MethodPrivilege read it
+	yes, _ := proto.GetExtension(md.Options(), authzv1.E_Machines).(bool)
+	return yes
 }
 
 func denied() error {

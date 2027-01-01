@@ -365,8 +365,8 @@ func TestCheckBlobs(t *testing.T) { // HD-7
 	if err := c.state.CheckBlobs(BlobMap{}); !errors.Is(err, ErrMissing) {
 		t.Fatalf("missing: %v", err)
 	}
-	if err := c.state.CheckBlobs(BlobMap{c.g.Hash: []byte("x")}); !errors.Is(err, ErrIntegrity) {
-		t.Fatalf("mismatch: %v", err)
+	if err := c.state.CheckBlobs(BlobMap{c.g.Hash: c.g.Bytes}); err != nil {
+		t.Fatalf("held: %v", err)
 	}
 }
 

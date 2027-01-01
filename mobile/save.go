@@ -33,11 +33,8 @@ func (x *App) AutofillSave(vaultID, webOrigin, appID, title, username, password 
 	if password == "" {
 		return "", vaultapp.CodeInvalid
 	}
-	d := NewItemDraft("login", title, "")
-	d.AddURL(u)
-	d.AddField("username", "", username)
-	d.AddField("password", "", password)
-	return x.b.CreateItem(vaultID, d.d)
+	return x.b.CreateItem(vaultID, vaultapp.ItemDraft{Type: "login", Title: title, URLs: []string{u},
+		Fields: []vaultapp.DraftField{{Kind: "username", Value: &username}, {Kind: "password", Value: &password}}})
 }
 
 // AutofillUpdate replaces the password of a login that matches the target of a save request (AF-6: the same check
@@ -68,22 +65,17 @@ func (x *App) AutofillUpdate(itemID, webOrigin, appID, password string) error {
 // passwordDraft is the draft of item it with the first password field set to password; concealed fields keep their
 // stored values (they are not in it).
 func passwordDraft(it vaultapp.ItemDetail, password string) vaultapp.ItemDraft {
-	d := NewItemDraft(deref(it.Type), it.Title, deref(it.Notes))
-	d.d.URLs, d.d.Tags, d.d.SignIn = append(d.d.URLs, it.URLs...), append(d.d.Tags, it.Tags...), it.SignIn
+	d := vaultapp.ItemDraft{Type: deref(it.Type), Title: it.Title, Notes: deref(it.Notes), URLs: it.URLs, Tags: it.Tags, SignIn: it.SignIn}
 	set := false
 	for _, f := range it.Fields {
-		switch {
-		case !set && f.Kind == "password":
-			d.AddField(f.Kind, deref(f.Label), password)
-			set = true
-		case f.Concealed:
-			d.KeepField(f.ID, f.Kind, deref(f.Label))
-		default:
-			d.AddField(f.Kind, deref(f.Label), deref(f.Value))
+		field := vaultapp.DraftField{ID: &f.ID, Kind: f.Kind, Label: f.Label, Value: f.Value}
+		if !set && f.Kind == "password" {
+			field.Value, set = &password, true
 		}
+		d.Fields = append(d.Fields, field)
 	}
 	if !set {
-		d.AddField("password", "", password)
+		d.Fields = append(d.Fields, vaultapp.DraftField{Kind: "password", Value: &password})
 	}
-	return d.d
+	return d
 }

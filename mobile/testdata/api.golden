@@ -4,136 +4,115 @@ const KeyStoreNotFound = "keystore-not-found"
 const KeyStoreUnavailable = "keystore-unavailable"
 const StateLocked = "locked"
 const StateUnlocked = "unlocked"
-func (*AccountHistory).Get(int) (*PastAuthority)
-func (*AccountHistory).Len() (int)
-func (*AgentChoice).Field(int) (*AgentField)
-func (*AgentChoice).FieldCount() (int)
-func (*AgentChoiceList).Get(int) (*AgentChoice)
-func (*AgentChoiceList).Len() (int)
-func (*AgentList).Get(int) (*Agent)
-func (*AgentList).Len() (int)
-func (*AgentRefusalList).Get(int) (*AgentRefusal)
-func (*AgentRefusalList).Len() (int)
-func (*AgentRequestList).Get(int) (*AgentRequest)
-func (*AgentRequestList).Len() (int)
-func (*AgentRequestList).Refused() (*AgentRefusalList)
-func (*AgentRuleList).Get(int) (*AgentRule)
-func (*AgentRuleList).Len() (int)
-func (*AgentSecretDraft).AddHost(string) ()
-func (*AgentSecretDraft).AddRule(string, string) ()
-func (*AgentSecretList).Get(int) (*AgentSecret)
-func (*AgentSecretList).Len() (int)
-func (*AlertList).Get(int) (*Alert)
-func (*AlertList).Len() (int)
 func (*App).AcceptAccountFork() (error)
 func (*App).AcceptContactResolution(string, string) (error)
 func (*App).AcceptKeyChange(string, string) (error)
 func (*App).AcceptLogFork(string) (error)
 func (*App).AcceptSubmission(string, int, string) (string, error)
 func (*App).AcceptVaultOwner(string, string) (error)
-func (*App).Account() (*Account, error)
-func (*App).AccountFork() (*AccountFork, error)
-func (*App).AccountHistory() (*AccountHistory, error)
-func (*App).AddAttachment(string, int, string) (*Attachment, error)
-func (*App).AddContact(string) (*Contact, error)
+func (*App).Account() (string, error)
+func (*App).AccountFork() (string, error)
+func (*App).AccountHistory() (string, error)
+func (*App).AddAttachment(string, int, string) (string, error)
+func (*App).AddContact(string) (string, error)
 func (*App).AddSecurityKey(string, string, bool) (error)
 func (*App).AdmitMember(string, string, string, string) (error)
-func (*App).AgentChoices(string) (*AgentChoiceList, error)
+func (*App).AgentChoices(string) (string, error)
 func (*App).AgentHints() ([]byte, error)
-func (*App).AgentRequests() (*AgentRequestList, error)
-func (*App).Agents() (*AgentList, error)
-func (*App).Alerts() (*AlertList, error)
+func (*App).AgentRequests() (string, error)
+func (*App).Agents() (string, error)
+func (*App).Alerts() (string, error)
 func (*App).AnswerBrokenChain(string, bool) (error)
 func (*App).ApproveEmergency(string, string) (error)
 func (*App).ApprovePairing(string) (error)
-func (*App).ApproveProposal(string, string) (*Approval, error)
-func (*App).AutofillCandidates(string, string) (*CandidateList, error)
+func (*App).ApproveProposal(string, string) (string, error)
+func (*App).AutofillCandidates(string, string) (string, error)
 func (*App).AutofillLogin(string, string, string) (*Login, error)
 func (*App).AutofillSave(string, string, string, string, string, string) (string, error)
 func (*App).AutofillUpdate(string, string, string, string) (error)
 func (*App).AwaitConfirmation() (error)
 func (*App).AwaitPairing() (error)
 func (*App).Backup(int) (*Backup, error)
-func (*App).BrokenChain() (*BrokenChain, error)
+func (*App).BrokenChain() (string, error)
 func (*App).CancelConfirmation() (error)
 func (*App).CancelIdPLogin() (error)
 func (*App).CancelPairing() (error)
 func (*App).CancelSecurityKey() ()
 func (*App).CancelSetup() (error)
-func (*App).CheckContact(string) (*ContactCheck, error)
-func (*App).ConfirmAccount(string) (*CodeCheck, error)
+func (*App).CheckContact(string) (string, error)
+func (*App).ConfirmAccount(string) (string, error)
 func (*App).ConfirmByHistory(string, string) (error)
 func (*App).ConfirmGeneration(int) (error)
-func (*App).ConfirmRecoveryCodes(string) (*CodeCheck, error)
-func (*App).Contacts() (*ContactList, error)
+func (*App).ConfirmRecoveryCodes(string) (string, error)
+func (*App).Contacts() (string, error)
 func (*App).CopyField(string, string) (int, error)
 func (*App).CopyInvitation(string) (int, error)
 func (*App).CopyTotpCode(string) (int, error)
-func (*App).CreateItem(string, *ItemDraft) (string, error)
+func (*App).CreateItem(string, string) (string, error)
 func (*App).CreateOrg(string) (string, error)
-func (*App).CreateRequestLink(*RequestLinkDraft) (*CreatedLink, error)
-func (*App).CreateShareLink(string, *ShareLinkDraft) (*CreatedLink, error)
+func (*App).CreateRequestLink(string, string) (string, error)
+func (*App).CreateShareLink(string, string, string) (string, error)
 func (*App).CreateVault(string, string) (string, error)
 func (*App).DecideAgent(string, string, bool) (error)
 func (*App).DeclinePairing() (error)
-func (*App).DeleteAccount(string) (*Deletion, error)
+func (*App).DeleteAccount(string) (string, error)
 func (*App).DenyRequest(string, string) (error)
-func (*App).Diff(string, int64, int64) (*DiffList, error)
+func (*App).Diff(string, int64, int64) (string, error)
 func (*App).DiscardRecoveryCodes() (error)
 func (*App).DiscardSubmission(string, int) (error)
-func (*App).Emergency() (*EmergencyView, error)
-func (*App).EndBreakGlass(string, string) (*ExposedItemList, error)
+func (*App).Emergency() (string, error)
+func (*App).EndBreakGlass(string, string) (string, error)
 func (*App).ExpectPairing() (error)
 func (*App).FinishEmergency() (error)
-func (*App).FinishIdPLogin(string) (*IdPLoginResult, error)
+func (*App).FinishIdPLogin(string) (string, error)
 func (*App).FinishKeySignIn(string) (error)
 func (*App).FinishRecovery(string) (error)
 func (*App).GeneratePassword() (string, error)
 func (*App).GenerateSSHKey(string, string, string, string) (string, error)
 func (*App).GrantRequest(string, string, string, string, string) (error)
-func (*App).History(string) (*History, error)
-func (*App).IdPOrgs() (*IdPOrgList, error)
+func (*App).History(string) (string, error)
+func (*App).IdPOrgs() (string, error)
 func (*App).InviteMember(string) (string, error)
-func (*App).Item(string) (*Item, error)
-func (*App).JoinOrg(string, string) (*OrgJoined, error)
-func (*App).ListItems(string, string, string, string) (*ItemList, error)
-func (*App).ListTrash() (*TrashList, error)
+func (*App).Item(string) (string, error)
+func (*App).JoinOrg(string, string) (string, error)
+func (*App).ListItems(string, string, string, string) (string, error)
+func (*App).ListTrash() (string, error)
 func (*App).Lock() ()
 func (*App).LockState() (string)
-func (*App).LogFork(string) (*LogFork, error)
-func (*App).MeetApplicant(string, string) (*Contact, error)
+func (*App).LogFork(string) (string, error)
+func (*App).MeetApplicant(string, string) (string, error)
 func (*App).MoveToTrash(string) (error)
 func (*App).NewRecoveryCodes() (*RecoverySheet, error)
 func (*App).OpenURL(string, int) (error)
-func (*App).OrgDetails(string) (*OrgView, error)
-func (*App).Orgs() (*OrgList, error)
-func (*App).Overview() (*Overview, error)
-func (*App).OwnAccessRequests() (*OwnAccessRequestList, error)
-func (*App).PreviewDeviceRemoval(string) (*DeviceRemoval, error)
-func (*App).PreviewUnshare(string, string) (*RemovalPreview, error)
+func (*App).OrgDetails(string) (string, error)
+func (*App).Orgs() (string, error)
+func (*App).Overview() (string, error)
+func (*App).OwnAccessRequests() (string, error)
+func (*App).PreviewDeviceRemoval(string) (string, error)
+func (*App).PreviewUnshare(string, string) (string, error)
 func (*App).PurgeItem(string) (error)
-func (*App).PushConfig() (*PushConfig, error)
+func (*App).PushConfig() (string, error)
 func (*App).PushReceived() (error)
-func (*App).ReceivePairing(string) (*PairingRequest, error)
-func (*App).ReceivePairingQR(string) (*PairingRequest, error)
+func (*App).ReceivePairing(string) (string, error)
+func (*App).ReceivePairingQR(string) (string, error)
 func (*App).RegisterPush(string, []byte, []byte) (error)
 func (*App).ReleaseOrg(string) (error)
 func (*App).ReleaseVault(string) (error)
 func (*App).RemoveAgentSecret(string, string, string) (error)
 func (*App).RemoveAttachment(string, string) (error)
 func (*App).RemoveDevice(string) (error)
-func (*App).RemoveMember(string, string) (*Approval, error)
+func (*App).RemoveMember(string, string) (string, error)
 func (*App).RenameDevice(string, string) (error)
 func (*App).RequestAccess(string, string, string, string, bool) (error)
 func (*App).RequestEmergency(string) (error)
-func (*App).RequestInbox() (*SubmissionList, error)
-func (*App).RequestLinks() (*RequestLinkList, error)
+func (*App).RequestInbox() (string, error)
+func (*App).RequestLinks() (string, error)
 func (*App).ResolveAccountFork(string, string) (error)
 func (*App).ResolveAlert(string, string) (error)
-func (*App).ResolveLogFork(string) (*Approval, error)
+func (*App).ResolveLogFork(string) (string, error)
 func (*App).RestoreItem(string) (error)
 func (*App).RestoreVersion(string, int64) (error)
-func (*App).Reupload() (*ReuploadResult, error)
+func (*App).Reupload() (string, error)
 func (*App).RevealDiffValue(string, int64, int64, string, bool) (string, error)
 func (*App).RevealField(string, string) (string, error)
 func (*App).RevealSubmissionValue(string, int, int) (string, error)
@@ -142,23 +121,23 @@ func (*App).RevokeEmergency() (error)
 func (*App).RevokeRequestLink(string) (error)
 func (*App).RevokeShareLink(string) (error)
 func (*App).SaveAttachment(string, string, int) (error)
-func (*App).SaveToPersonal(string, *ItemDraft) (string, error)
-func (*App).SecurityReport() (*SecurityReport, error)
+func (*App).SaveToPersonal(string, string) (string, error)
+func (*App).SecurityReport() (string, error)
 func (*App).SetAgentExpiry(string, string, int) (error)
-func (*App).SetAgentSecret(string, string, string, *AgentSecretDraft) (error)
+func (*App).SetAgentSecret(string, string, string, string) (error)
 func (*App).SetFavorite(string, bool) (error)
-func (*App).SetMemberRole(string, string, string) (*Approval, error)
+func (*App).SetMemberRole(string, string, string) (string, error)
 func (*App).SetOrgGroup(string, string, string, string, string) (error)
 func (*App).SetQuestionListener(QuestionListener) ()
 func (*App).SetSettings(int, int) (error)
 func (*App).SetWitnesses(string, int) (error)
-func (*App).Settings() (*Settings, error)
+func (*App).Settings() (string, error)
 func (*App).Setup() (*Setup, error)
 func (*App).SetupEmergency(string, int, int) (error)
-func (*App).ShareLinks() (*ShareLinkList, error)
+func (*App).ShareLinks() (string, error)
 func (*App).ShareVault(string, string, string, string) (error)
 func (*App).ShareVaultWithGroup(string, string, string, string, string) (error)
-func (*App).SignInPlaces() (*PlaceList, error)
+func (*App).SignInPlaces() (string, error)
 func (*App).StartAccount(string, string, string, string, string) (*RecoverySheet, error)
 func (*App).StartConfirmation() (string, error)
 func (*App).StartIdPLogin(string, string) (string, error)
@@ -166,122 +145,20 @@ func (*App).StartKeySignIn(string, string, string, string) (error)
 func (*App).StartNewState() (error)
 func (*App).StartPairing(string, string, string) (string, error)
 func (*App).StartRecovery(string, string, string, string) (string, error)
-func (*App).SyncNow() (*SyncStatus, error)
-func (*App).SyncStatus() (*SyncStatus, error)
+func (*App).SyncNow() (string, error)
+func (*App).SyncStatus() (string, error)
 func (*App).TotpCode(string) (*TotpCode, error)
-func (*App).Transparency() (*Transparency, error)
+func (*App).Transparency() (string, error)
 func (*App).Unlock() (error)
 func (*App).UnregisterPush() (error)
-func (*App).UnshareVault(string, string) (*ExposedItemList, error)
-func (*App).UpdateItem(string, *ItemDraft) (error)
-func (*App).VaultAccess(string) (*VaultAccess, error)
-func (*App).VaultReads(string) (*VaultReadList, error)
-func (*App).VaultRelease(string) (*VaultRelease, error)
+func (*App).UnshareVault(string, string) (string, error)
+func (*App).UpdateItem(string, string) (error)
+func (*App).VaultAccess(string) (string, error)
+func (*App).VaultReads(string) (string, error)
+func (*App).VaultRelease(string) (string, error)
 func (*App).VerifyContact(string, string) (error)
-func (*App).WaitingVaults(string) (*WaitingVaultList, error)
+func (*App).WaitingVaults(string) (string, error)
 func (*App).WithdrawProposal(string, string, bool) (error)
-func (*AttachmentList).Get(int) (*Attachment)
-func (*AttachmentList).Len() (int)
-func (*CandidateList).Get(int) (*Candidate)
-func (*CandidateList).Len() (int)
-func (*ChangeList).Get(int) (*Change)
-func (*ChangeList).Len() (int)
-func (*ContactList).Get(int) (*Contact)
-func (*ContactList).Len() (int)
-func (*DeviceList).Get(int) (*Device)
-func (*DeviceList).Len() (int)
-func (*DiffList).Get(int) (*DiffEntry)
-func (*DiffList).Len() (int)
-func (*EmergencyRequestList).Get(int) (*EmergencyRequest)
-func (*EmergencyRequestList).Len() (int)
-func (*EmergencyTrustList).Get(int) (*EmergencyTrust)
-func (*EmergencyTrustList).Len() (int)
-func (*ExposedItemList).Get(int) (*ExposedItem)
-func (*ExposedItemList).Len() (int)
-func (*FieldList).Get(int) (*Field)
-func (*FieldList).Len() (int)
-func (*FindingList).Get(int) (*Finding)
-func (*FindingList).Len() (int)
-func (*ForkChangeList).Get(int) (*ForkChange)
-func (*ForkChangeList).Len() (int)
-func (*ForkFactList).Get(int) (*ForkFact)
-func (*ForkFactList).Len() (int)
-func (*ForkSignerList).Get(int) (*ForkSigner)
-func (*ForkSignerList).Len() (int)
-func (*IdPOrgList).Get(int) (*IdPOrg)
-func (*IdPOrgList).Len() (int)
-func (*ItemDraft).AddField(string, string, string) ()
-func (*ItemDraft).AddSignIn(string, string) ()
-func (*ItemDraft).AddTag(string) ()
-func (*ItemDraft).AddURL(string) ()
-func (*ItemDraft).KeepField(string, string, string) ()
-func (*ItemDraft).SetTotpSecret(string) ()
-func (*ItemList).Get(int) (*ItemSummary)
-func (*ItemList).Len() (int)
-func (*LogChangeList).Get(int) (*LogChange)
-func (*LogChangeList).Len() (int)
-func (*OrgGroupList).Get(int) (*OrgGroup)
-func (*OrgGroupList).Len() (int)
-func (*OrgList).Get(int) (*Org)
-func (*OrgList).Len() (int)
-func (*OrgMemberList).Get(int) (*OrgMember)
-func (*OrgMemberList).Len() (int)
-func (*OwnAccessRequestList).Get(int) (*OwnAccessRequest)
-func (*OwnAccessRequestList).Len() (int)
-func (*Place).Get(int) (*PlacedLogin)
-func (*Place).Len() (int)
-func (*PlaceList).Get(int) (*Place)
-func (*PlaceList).Len() (int)
-func (*PolicyChangeList).Get(int) (*PolicyChange)
-func (*PolicyChangeList).Len() (int)
-func (*ProposalList).Get(int) (*Proposal)
-func (*ProposalList).Len() (int)
-func (*RequestLinkDraft).AddField(string, bool) ()
-func (*RequestLinkDraft).SetEmail(string) ()
-func (*RequestLinkDraft).SetPassword(string) ()
-func (*RequestLinkList).Get(int) (*RequestLink)
-func (*RequestLinkList).Len() (int)
-func (*ReuploadFailureList).Get(int) (*ReuploadFailure)
-func (*ReuploadFailureList).Len() (int)
-func (*ShareLinkDraft).AddField(string) ()
-func (*ShareLinkDraft).AllowPrivateKey() ()
-func (*ShareLinkDraft).SetEmail(string) ()
-func (*ShareLinkDraft).SetPassword(string) ()
-func (*ShareLinkDraft).SetTitle(string) ()
-func (*ShareLinkList).Get(int) (*ShareLink)
-func (*ShareLinkList).Len() (int)
-func (*SignInList).Get(int) (*SignIn)
-func (*SignInList).Len() (int)
-func (*StringList).Get(int) (string)
-func (*StringList).Len() (int)
-func (*Submission).Get(int) (*SubmissionField)
-func (*Submission).Len() (int)
-func (*SubmissionList).Get(int) (*Submission)
-func (*SubmissionList).Len() (int)
-func (*TagList).Get(int) (*Tag)
-func (*TagList).Len() (int)
-func (*TrashList).Get(int) (*TrashedItem)
-func (*TrashList).Len() (int)
-func (*VaultGroupList).Get(int) (*VaultGroup)
-func (*VaultGroupList).Len() (int)
-func (*VaultList).Get(int) (*Vault)
-func (*VaultList).Len() (int)
-func (*VaultMemberList).Get(int) (*VaultMember)
-func (*VaultMemberList).Len() (int)
-func (*VaultReadList).Get(int) (*VaultRead)
-func (*VaultReadList).Len() (int)
-func (*VersionList).Get(int) (*Version)
-func (*VersionList).Len() (int)
-func (*WaitingChangeList).Get(int) (*WaitingChange)
-func (*WaitingChangeList).Len() (int)
-func (*WaitingVaultList).Get(int) (*WaitingVault)
-func (*WaitingVaultList).Len() (int)
-func (*WitnessList).Get(int) (*Witness)
-func (*WitnessList).Len() (int)
-func NewAgentSecretDraft(string, string, string, bool, bool, int) (*AgentSecretDraft)
-func NewItemDraft(string, string, string) (*ItemDraft)
-func NewRequestLinkDraft(string, string, int, int) (*RequestLinkDraft)
-func NewShareLinkDraft(int, int, bool, bool) (*ShareLinkDraft)
 func Open(string, KeyStore, Clipboard, URLOpener, LockListener, SecurityKeys) (*App, error)
 func OpenAgentHint([]byte, []byte) (*AgentHint, error)
 func PairingQR(string) (string, error)
@@ -302,141 +179,10 @@ interface SecurityKey.Write([]byte) (error)
 interface SecurityKeys.Count() (int)
 interface SecurityKeys.Open(int) (SecurityKey, error)
 interface URLOpener.OpenURL(string) (error)
-type AccessRequest struct {VaultID string; RequestID string; Hash string; AccountID string; Role string; Until string; Unmatched bool}
-type Account struct {Handle string; Server string; Device string}
-type AccountFork struct {Since string; Own *ForkChangeList; Served *ForkChangeList; Resolved bool; Resolvable bool; Signers *ForkSignerList}
-type AccountHistory struct {Head string; Own string}
-type Agent struct {ID string; Name string; Fingerprint string; Vault string; VaultID string; Revision string; State string; ExpiresAt string; Secrets *AgentSecretList}
-type AgentChoice struct {ItemID string; Title string; TOTP bool; Foreign bool}
-type AgentChoiceList struct {}
-type AgentField struct {Name string; Short bool}
 type AgentHint struct {Agent string; Handle string; Destination string; Purpose string}
-type AgentList struct {}
-type AgentRefusal struct {AgentID string; Agent string; Handle string; Secret string; Destination string; Reason string; Purpose string}
-type AgentRefusalList struct {}
-type AgentRequest struct {ID string; Hash string; Confirm string; Agent string; AgentFingerprint string; Secret string; Field string; Handle string; Destination string; Mode string; WindowSeconds int; Allow *AgentRuleList; Broker string; SSHKey string; TOTP bool; Purpose string; RequestedAt string}
-type AgentRequestList struct {}
-type AgentRule struct {Methods *StringList; Path string}
-type AgentRuleList struct {}
-type AgentSecret struct {Handle string; Secret string; Destination string; Plain bool; WindowSeconds int; ItemID string; Field string; TOTP bool; Broker bool; Allow *AgentRuleList}
-type AgentSecretDraft struct {}
-type AgentSecretList struct {}
-type Alert struct {ID string; Kind string; Severity string; Name string; Vault string; Detail string; Changes *ChangeList; Own string; Named string; Entries *StringList; At string; Until string; Decision string; Request *AccessRequest}
-type AlertList struct {}
 type App struct {}
-type Approval struct {Done bool; Approvals int; Needed int64}
-type Attachment struct {ID string; Name string; MediaType string; Size int64}
-type AttachmentList struct {}
-type Backup struct {Code string; Left *StringList}
-type BrokenChain struct {ID string; Vault string; Change int64; Hash string; Reason string}
-type Candidate struct {ItemID string; Title string; Username string}
-type CandidateList struct {}
-type Change struct {Type string; Kind string; Subject string}
-type ChangeList struct {}
-type CodeCheck struct {Stored bool; AttemptsLeft int}
-type Contact struct {ID string; Name string; Pin string; Verified string; SafetyNumber string}
-type ContactCheck struct {Status string; ServedSafetyNumber string; ForkSeq int64; Resolution string; ResolutionSeq int64}
-type ContactList struct {}
-type CreatedLink struct {ID string; ExpiresAt string; ClearsAfterSeconds int}
-type Deletion struct {Deleted bool; Blockers *StringList; AllowedFrom string; LocalRemoved bool}
-type Device struct {ID string; Name string; Registered string; Kind string; KeyStorage string; Current bool}
-type DeviceList struct {}
-type DeviceRemoval struct {Rotated *StringList; Items int; Registered string}
-type DiffEntry struct {ID string; Path string; FieldKind string; Label string; Kind string; Secret bool; Old string; New string}
-type DiffList struct {}
-type EmergencyRequest struct {ID string; Hash string; State string; OwnerID string; Owner string; Requester string; Seen string; ReleaseAt string; Shares int; Needed int}
-type EmergencyRequestList struct {}
-type EmergencySetup struct {Trustees *StringList; Threshold int; WaitDays int; Ready bool}
-type EmergencyTrust struct {AccountID string; Name string; Threshold int; WaitDays int}
-type EmergencyTrustList struct {}
-type EmergencyView struct {Setup *EmergencySetup; Trusts *EmergencyTrustList; Requests *EmergencyRequestList; Incomplete bool}
-type ExposedItem struct {Title string; Type string; KeyType string; Fingerprint string; Line string}
-type ExposedItemList struct {}
-type Field struct {ID string; Kind string; Label string; Concealed bool; Value string}
-type FieldList struct {}
-type Finding struct {ItemID string; VaultID string; Title string; Category string; Detail int64}
-type FindingList struct {}
-type ForkChange struct {Change *Change; Signers string; At string}
-type ForkChangeList struct {}
-type ForkFact struct {Kind string; Name string; Detail string}
-type ForkFactList struct {}
-type ForkSigner struct {ID string; Name string; Kind string}
-type ForkSignerList struct {}
-type History struct {Versions *VersionList; Withheld bool}
-type IdPLoginResult struct {ValidUntil string; Enforced bool; SubjectChanged bool}
-type IdPOrg struct {OrgID string; Name string; Issuer string; ValidUntil string; Valid bool}
-type IdPOrgList struct {}
-type Item struct {ID string; VaultID string; Type string; Title string; URLs *StringList; Fields *FieldList; Notes string; Tags *StringList; HasTotp bool; TotpIssuer string; TotpAccount string; PasskeyRPID string; SignIn *SignInList; Favorite bool; Versions int64; ModifiedBy string; Attachments *AttachmentList}
-type ItemDraft struct {}
-type ItemList struct {}
-type ItemSummary struct {ID string; VaultID string; Type string; Title string; Subtitle string; Badges *StringList; Favorite bool; CopyFieldID string}
-type LogChange struct {Type string; Subject string; Signers string; At string}
-type LogChangeList struct {}
-type LogFork struct {Kind string; Name string; OwnHead string; ServedHead string; Own *LogChangeList; Served *LogChange; Lost *ForkFactList; Carried *ForkFactList; Readmitted *WaitingChangeList; Forged *LogChangeList; Suspect *WaitingChangeList; Incomplete bool; Resolved bool; ResolvedBy string; Resolvable bool; Threshold int64}
+type Backup struct {Code string; Left string}
 type Login struct {Username string; Password string}
-type Org struct {ID string; Name string; Role string}
-type OrgGroup struct {ID string; Name string; Members *StringList; Managers *StringList}
-type OrgGroupList struct {}
-type OrgJoined struct {OrgID string; Name string; Owner *Contact}
-type OrgList struct {}
-type OrgMember struct {ID string; Name string; Role string; Pin string; Devices int}
-type OrgMemberList struct {}
-type OrgView struct {ID string; Name string; Role string; Threshold int64; Admins int; Members *OrgMemberList; Groups *OrgGroupList; Applicants *OrgMemberList; Invited int; Proposals *ProposalList; Stuck *StringList}
-type Overview struct {AllCount int; FavoriteCount int; TrashCount int; SecurityAttention int; Vaults *VaultList; Alerts int; Alarm bool; Waiting int; MoreWaiting bool; Tags *TagList; Places *StringList}
-type OwnAccessRequest struct {VaultID string; Emergency bool; Role string; Until string; Reason string; At string}
-type OwnAccessRequestList struct {}
-type PairingRequest struct {AuthorityID string; Name string; Storage string}
-type PastAuthority struct {Name string; Kind string; Count int; AddedAt string; AddedBy string; RemovedAt string; Current bool}
-type Place struct {Name string}
-type PlaceList struct {}
-type PlacedLogin struct {ItemID string; Title string; Kinds *StringList; Only bool}
-type PolicyChange struct {Key string; Old string; New string}
-type PolicyChangeList struct {}
-type Proposal struct {ID string; Status string; Kind string; Member string; AccountID string; Key string; KeyState string; OldRole string; Role string; OldThreshold int64; Threshold int64; Settings *PolicyChangeList; Seq int64; Hash string; Type string; Approvers *StringList; Needed int64; Forged int; ExpiresAt string; ApprovedByMe bool}
-type ProposalList struct {}
-type PushConfig struct {Enabled bool; Origins string; Subscribed bool}
 type RecoverySheet struct {Codes string; Server string; Handle string; Fingerprint string; RPID string; Replaces int}
-type RemovalPreview struct {Changes *WaitingChangeList; Unknown bool}
-type RequestLink struct {ID string; State string; Purpose string; VaultName string; ExpiresAt string; MaxSubmissions int; Submissions int; Email bool; CodesSent int; CodeFailures int}
-type RequestLinkDraft struct {}
-type RequestLinkList struct {}
-type ReuploadFailure struct {Name string; Code string}
-type ReuploadFailureList struct {}
-type ReuploadResult struct {Uploaded int; Failed *ReuploadFailureList; Problem string}
-type SecurityReport struct {Exposed int; Reused int; Weak int; Old int; TotpCapable int; PasskeyCapable int; OneWay int; WeakWay int; BreachStatus string; BreachChecked int; BreachTotal int; RecoveryRemaining int; RecoveryTotal int; Findings *FindingList; Devices *DeviceList}
-type Settings struct {IdleLockMinutes int; ClipboardSeconds int}
 type Setup struct {Kind string; KeyStore string; Code string}
-type ShareLink struct {ID string; State string; CreatedAt string; ExpiresAt string; MaxViews int; Views int; LastViewAt string; Failed int; Email bool; CodesSent int; CodeFailures int}
-type ShareLinkDraft struct {}
-type ShareLinkList struct {}
-type SignIn struct {Kind string; Where string}
-type SignInList struct {}
-type StringList struct {}
-type Submission struct {RequestID string; Seq int; Purpose string; VaultName string; Writable bool; ReceivedAt string; Repeated bool; Damaged bool}
-type SubmissionField struct {Name string; Concealed bool; Value string}
-type SubmissionList struct {}
-type SyncStatus struct {State string; LastSync string; Problem string; Device string; FailedVaults int; MaintenancePending bool; LocalCopy bool}
-type Tag struct {Name string; Count int}
-type TagList struct {}
 type TotpCode struct {Code string; Period int64; ValidUntil int64}
-type Transparency struct {On bool; Generation int64; PQLow bool; Size int64; Witnessed int64; Threshold int; Witnesses *WitnessList; Stale int; Alarm string; AlarmAccount string; AlarmSize int64; AlarmOther int64; Conflicts int; AllConflicts int; OwnStale bool; Own string; Problem string}
-type TrashList struct {}
-type TrashedItem struct {ID string; VaultID string; Type string; Title string; TrashedAt string; PurgeAt string; Writable bool}
-type Vault struct {ID string; Name string; Section string; ItemCount int; Writable bool}
-type VaultAccess struct {Name string; Owner string; Manage bool; Role string; Machines int; Members *VaultMemberList; Candidates *VaultMemberList; Groups *VaultGroupList; OfOrg bool}
-type VaultGroup struct {OrgID string; GroupID string; Name string; Org string; People *VaultMemberList; Holding *StringList}
-type VaultGroupList struct {}
-type VaultList struct {}
-type VaultMember struct {ID string; Name string; Pin string; Role string; Until string}
-type VaultMemberList struct {}
-type VaultRead struct {At string; Who string; Machine bool; Kind string; Title string}
-type VaultReadList struct {}
-type VaultRelease struct {Accounts *StringList; Entries *WaitingChangeList; Changes *WaitingChangeList; New int64; Allowed bool}
-type Version struct {Rev int64; By string; Change string; ChangedPaths *StringList; Current bool}
-type VersionList struct {}
-type WaitingChange struct {Seq int64; Account string; Type string}
-type WaitingChangeList struct {}
-type WaitingVault struct {ID string; Kind string; OwnerID string; OwnerName string; SafetyNumber string; Role string; Problem string}
-type WaitingVaultList struct {Next string}
-type Witness struct {Name string; Keys string; PostQuantum bool; Invalid bool; Size int64; At string; Stale bool}
-type WitnessList struct {}

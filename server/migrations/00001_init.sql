@@ -425,8 +425,12 @@ create table app.sessions (
 create index sessions_account_idx on app.sessions (account_id);
 create index sessions_expiry_idx on app.sessions (expires_at);
 comment on column app.sessions.session_key is 'Ed25519 session public key; request proofs verify under it';
-create trigger sessions_audit after insert or update or delete on app.sessions
+create trigger sessions_audit after insert or update on app.sessions
   for each row execute function app.audit('account_id', 'method', 'authority_id');
+-- app.purge_logs() records the number of long expired sessions it deletes, not each.
+create trigger sessions_audit_delete after delete on app.sessions
+  for each row when (old.expires_at >= now() - interval '30 days')
+  execute function app.audit('account_id', 'method', 'authority_id');
 alter table app.sessions enable row level security, force row level security;
 create policy owner_all on app.sessions to app_owner using (true) with check (true);
 
@@ -1978,7 +1982,7 @@ create trigger vault_heads_chain before insert on app.vault_heads
 -- org, an owner or admin of an org to which the other account is invited, or the other account authored log entries or
 -- heads in one of the caller's vaults or orgs (a removed member's earlier objects stay verifiable; in an org the caller
 -- is only invited to: its genesis). Also a deleted account that was once a member of a vault or org the caller belongs
--- to (AD-5: those logs can name it). Definer: the log policy calls it.
+-- to (AD-5: those logs can name it).
 create function app.may_read_account(p_account uuid) returns boolean
 language sql stable security definer set search_path = app, pg_temp
 as $$
@@ -2010,25 +2014,39 @@ as $$
                       and m.role <> 'invited')))
 $$;
 
+-- The vaults whose log and heads the current session may read: those in which its account has a role (as app.vault_role
+-- says, the IdP gate included), or those granted to its machine.
+create function app.readable_vaults() returns uuid[]
+language sql stable security definer set search_path = app, pg_temp
+as $$
+  select coalesce(array_agg(v.vault_id), '{}') from (
+    select m.vault_id from app.vault_members m left join app.vault_orgs o on o.vault_id = m.vault_id
+     where m.account_id = app.current_account_id() and (o.org_id is null or app.idp_open(o.org_id))
+       and app.may('vault.read')
+    union all
+    select g.vault_id from app.machine_grants g
+     where g.machine_id = app.current_machine() and app.machine_vault(g.vault_id) and app.may('machine.read')) v
+$$;
+
+-- A scalar subquery runs once per statement, a bare function call once per row. Other accounts' logs are read through
+-- app.fetch_peer_log (section 16).
 create policy app_rw_read on app.log_entries for select to app_rw
-  using ((log_kind = 'account' and log_id = app.current_account_id() and app.may('account.read'))
-         or (log_kind = 'account' and log_id = app.recovery_account())
-         or (log_kind = 'vault' and app.vault_role(log_id) is not null and app.may('vault.read'))
-         or (log_kind = 'account' and log_id = app.machine_account() and app.may('machine.read'))
-         or (log_kind = 'vault' and app.machine_vault(log_id) and app.may('machine.read'))
-         or (log_kind = 'account' and app.may('account.read') and app.may_read_account(log_id))
-         or (log_kind = 'org' and app.org_member_role(log_id) in ('owner', 'admin', 'manager', 'member')
-             and app.may('vault.read'))
-         or (log_kind = 'org' and app.org_member_role(log_id) = 'invited' and seq = 0 and app.may('vault.read')));
+  using ((log_kind = 'account' and log_id = (select app.current_account_id()) and (select app.may('account.read')))
+         or (log_kind = 'account' and log_id = (select app.recovery_account()))
+         or (log_kind = 'account' and log_id = (select app.machine_account()) and (select app.may('machine.read')))
+         or (log_kind = 'vault' and log_id = any ((select app.readable_vaults())::uuid[]))
+         or (log_kind = 'org' and (select app.may('vault.read'))
+             and app.org_member_role(log_id) in ('owner', 'admin', 'manager', 'member'))
+         or (log_kind = 'org' and (select app.may('vault.read')) and seq = 0
+             and app.org_member_role(log_id) = 'invited'));
 create policy app_rw_insert on app.log_entries for insert to app_rw
   with check (author_account = app.current_account_id() and app.can_write_log(log_kind, log_id));
 create policy app_rw_read on app.vault_heads for select to app_rw
-  using ((app.vault_role(vault_id) is not null and app.may('vault.read'))
-         or (app.machine_vault(vault_id) and app.may('machine.read')));
+  using (vault_id = any ((select app.readable_vaults())::uuid[]));
 create policy app_rw_insert on app.vault_heads for insert to app_rw
   with check (author_account = app.current_account_id() and app.can_write_vault(vault_id));
 grant select, insert on app.log_entries, app.vault_heads to app_rw;
-grant execute on function app.can_write_log(text, uuid), app.may_read_account(uuid) to app_rw;
+grant execute on function app.can_write_log(text, uuid), app.readable_vaults() to app_rw;
 
 ----------------------------------------------------------------------------------------------------------------------
 -- 12 Former members (spec/05 SH-2a, SH-2b)
@@ -2199,8 +2217,7 @@ create trigger accounts_forget_former_peers after update of deleted_at on app.ac
   for each row when (old.deleted_at is null and new.deleted_at is not null)
   execute function app.forget_former_peers();
 -- The prefix of another account's log that the caller reads as a former co-member (SH-2a) or as a member of a vault
--- the account has left (SH-2b): the largest applicable cut-off (null: none). Definer: the log policy calls it for the
--- runtime role, which cannot read either table.
+-- the account has left (SH-2b): the largest applicable cut-off (null: none).
 create function app.former_peer_upto(p_account uuid) returns bigint
 language sql stable security definer set search_path = app, pg_temp
 as $$
@@ -2211,11 +2228,6 @@ as $$
     select h.upto from app.former_vault_members h join app.vault_members m on m.vault_id = h.vault_id
      where h.account_id = p_account and m.account_id = app.current_account_id()) u
 $$;
-
--- An additional permissive policy next to app_rw_read.
-create policy app_rw_read_former on app.log_entries for select to app_rw
-  using (log_kind = 'account' and seq < app.former_peer_upto(log_id) and app.may('account.read'));
-grant execute on function app.former_peer_upto(uuid) to app_rw;
 
 ----------------------------------------------------------------------------------------------------------------------
 -- 13 Items (spec/04 §1, SY-6, SY-7, IQ-1, IQ-2)
@@ -2468,7 +2480,8 @@ comment on column app.attachment_chunks.chunk
 alter table app.attachment_chunks enable row level security, force row level security;
 create policy owner_all on app.attachment_chunks to app_owner using (true) with check (true);
 
--- Deletes at most 100 attachments that were not committed within 24 hours (AT-7). Called by every chunk upload.
+-- Deletes at most 100 attachments that were not committed within 24 hours (AT-7). Called by every chunk upload and hourly
+-- by the server.
 create function app.purge_attachments() returns integer
 language plpgsql security definer set search_path = app, pg_temp
 as $$
@@ -2765,15 +2778,16 @@ $$;
 create trigger audit_log_purge after delete on app.audit_log
   referencing old table as gone for each statement execute function app.record_audit_purge();
 
--- Deletes at most 10 000 rows of each log older than its retention (AU-3, AU-7) and returns the larger of the two
--- counts. Called hourly by the server. The audit log loses whole days only, so it gains a PURGE row once a day and not
--- every hour.
+-- Deletes at most 10 000 rows each of the two logs past their retention (AU-3, AU-7) and of the sessions that expired
+-- more than 30 days ago (SV-5), and returns the largest of the counts. Called hourly by the server. The audit log and the
+-- sessions lose whole days only, so the audit log gains a PURGE row of each once a day and not every hour.
 create function app.purge_logs() returns integer
 language plpgsql security definer set search_path = app, pg_temp
 as $$
 declare
   v_n integer;
   v_audit integer;
+  v_sessions integer;
 begin
   delete from app.access_log
    where id in (select l.id from app.access_log l
@@ -2786,7 +2800,16 @@ begin
                               - make_interval(days => (select r.audit_log_days::integer from app.retention r))
                  order by l.at limit 10000);
   get diagnostics v_audit = row_count;
-  return greatest(v_n, v_audit);
+  delete from app.sessions
+   where token_hash in (select s.token_hash from app.sessions s
+                         where s.expires_at < date_trunc('day', now()) - interval '30 days'
+                         order by s.expires_at limit 10000);
+  get diagnostics v_sessions = row_count;
+  if v_sessions > 0 then
+    insert into app.audit_log (table_name, op, detail)
+    values ('sessions', 'PURGE', jsonb_build_object('rows', v_sessions));
+  end if;
+  return greatest(v_n, v_audit, v_sessions);
 end
 $$;
 
@@ -2951,6 +2974,28 @@ as $$
   select app.may_read_account(p_account) or app.emergency_linked(p_account)
       or coalesce((select max(e.seq) from app.log_entries e where e.log_kind = 'account' and e.log_id = p_account)
                   < app.former_peer_upto(p_account), false)
+$$;
+
+-- How much of another account's log the current session may read: its entries below the result, all of them for the
+-- largest bigint, none for null. All: the own log, SH-2 and a live setup (EA-28); otherwise the prefix of SH-2a and SH-2b.
+create function app.peer_log_upto(p_account uuid) returns bigint
+language sql stable security definer set search_path = app, pg_temp
+as $$
+  select case when p_account = app.current_account_id() or app.may_read_account(p_account)
+                   or app.emergency_linked(p_account) then 9223372036854775807
+              else app.former_peer_upto(p_account) end
+   where app.may('account.read')
+$$;
+
+-- A page of another account's log, as far as the current session may read it: one check, not one per entry.
+create function app.fetch_peer_log(p_account uuid, p_from bigint, p_limit integer)
+returns table (seq bigint, prev_hash bytea, entry_hash bytea, entry bytea)
+language sql stable security definer set search_path = app, pg_temp
+as $$
+  select e.seq, e.prev_hash, e.entry_hash, e.entry from app.log_entries e
+   where e.log_kind = 'account' and e.log_id = p_account and e.seq >= p_from
+     and e.seq < (select app.peer_log_upto(p_account))
+   order by e.seq limit p_limit
 $$;
 
 -- Stores a setup of the current account (EA-7) for a registered, active emergency authority of it. Clears the setups of
@@ -3173,11 +3218,9 @@ $$;
 create trigger accounts_emergency_forget after update of deleted_at on app.accounts
   for each row when (new.deleted_at is not null and old.deleted_at is null) execute function app.emergency_forget();
 
--- Account logs of linked accounts (EA-28), besides the reads of 05 SH-2.
-create policy app_rw_read_emergency on app.log_entries for select to app_rw
-  using (log_kind = 'account' and app.may('account.read') and app.emergency_linked(log_id));
 grant execute on function app.emergency_open(uuid, uuid), app.signin_authority(uuid, uuid),
-  app.emergency_linked(uuid), app.create_emergency_setup(uuid, integer, bigint, uuid[], integer[], bytea[]),
+  app.peer_log_upto(uuid), app.fetch_peer_log(uuid, bigint, integer),
+  app.create_emergency_setup(uuid, integer, bigint, uuid[], integer[], bytea[]),
   app.delete_emergency_setup(uuid), app.list_emergency_shares(uuid, uuid, uuid, integer),
   app.create_emergency_request(uuid, uuid, uuid, bytea), app.list_emergency_requests(text, uuid, integer),
   app.veto_emergency_request(uuid), app.put_emergency_release(uuid, bytea),
@@ -4330,7 +4373,8 @@ create trigger agent_requests_audit after insert or update or delete on app.agen
 alter table app.agent_requests enable row level security, force row level security;
 create policy owner_all on app.agent_requests to app_owner using (true) with check (true);
 
--- Deletes at most 100 expired requests, decided or not (spec/23 §3.1).
+-- Deletes at most 100 expired requests, decided or not (spec/23 §3.1). Called by every new request and hourly by the
+-- server.
 create function app.purge_agent_requests() returns integer
 language plpgsql security definer set search_path = app, pg_temp
 as $$
@@ -4580,10 +4624,10 @@ create function app.tlog_head(out p_size bigint, out p_frontier bytea[])
 language sql stable security definer set search_path = app, pg_temp
 as $$ select t.size, t.frontier from app.tlog_tree t where t.id $$;
 
--- The leaf hashes of the first p_upto leaves in order, for consistency proofs and roots at a size (public).
-create function app.tlog_leaf_hashes(p_upto bigint) returns setof bytea
+-- The leaf hashes with p_from <= index < p_upto in order, for consistency proofs and roots at a size (public).
+create function app.tlog_leaf_hashes(p_from bigint, p_upto bigint) returns setof bytea
 language sql stable security definer set search_path = app, pg_temp
-as $$ select l.leaf_hash from app.tlog_leaves l where l.idx < p_upto order by l.idx $$;
+as $$ select l.leaf_hash from app.tlog_leaves l where l.idx >= p_from and l.idx < p_upto order by l.idx $$;
 
 -- The stored records of an origin (public).
 create function app.tlog_records_of(p_origin text, out p_cosigner text, out p_size bigint, out p_time bigint, out p_note bytea)
@@ -4627,7 +4671,7 @@ $$;
 create policy app_rw_read on app.tlog_leaves for select to app_rw
   using (app.current_account_id() is not null and app.may('account.read'));
 grant select (idx, leaf) on app.tlog_leaves to app_rw;
-grant execute on function app.tlog_head(), app.tlog_leaf_hashes(bigint), app.tlog_records_of(text),
+grant execute on function app.tlog_head(), app.tlog_leaf_hashes(bigint, bigint), app.tlog_records_of(text),
   app.tlog_put_record(text, text, bigint, bigint, bytea), app.tlog_take_resume() to app_rw;
 
 ----------------------------------------------------------------------------------------------------------------------

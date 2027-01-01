@@ -30,8 +30,8 @@ func TestBackup(t *testing.T) {
 	must(t, err)
 	var doc bytes.Buffer
 	must(t, importer.OpenExport(bytes.NewReader(raw), code, &doc))
-	if b.Left.Len() != 0 || !bytes.Contains(doc.Bytes(), []byte("https://mail.example.org")) {
-		t.Fatalf("left %d, exported\n%s", b.Left.Len(), doc.Bytes())
+	if len(b.Left) != 0 || !bytes.Contains(doc.Bytes(), []byte("https://mail.example.org")) {
+		t.Fatalf("left %d, exported\n%s", len(b.Left), doc.Bytes())
 	}
 	_, err = p.app.Backup(-1)
 	wantCode(t, err, vaultapp.CodeInvalid)
@@ -47,9 +47,9 @@ func TestGenerateSSHKey(t *testing.T) {
 	p.pair()
 	id, err := p.app.GenerateSSHKey(w.laptop.personal().String(), "GitHub", "phone", crypto.SSHKindEd25519)
 	must(t, err)
-	it, err := p.app.Item(id)
+	it, err := read[vaultapp.ItemDetail](p.app.Item(id))
 	must(t, err)
-	if it.Title != "GitHub" || it.Type != "ssh-key" || it.Fields.Len() != 2 {
+	if it.Title != "GitHub" || deref(it.Type) != "ssh-key" || len(it.Fields) != 2 {
 		t.Fatalf("item %+v", it)
 	}
 	_, err = p.app.GenerateSSHKey(logs.NewID().String(), "GitHub", "", crypto.SSHKindEd25519)

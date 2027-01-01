@@ -21,6 +21,7 @@ service AccountService {
   // GetAccountLog returns the caller's account log from from_seq on, one page at a time.
   rpc GetAccountLog(GetAccountLogRequest) returns (GetAccountLogResponse) {
     option (symbolon.authz.v1.privilege) = "account.read";
+    option (symbolon.authz.v1.machines) = true;
   }
 
   // PutEnvelope stores an envelope (SC) or wrap of the caller's account under an opaque recipient tag (the

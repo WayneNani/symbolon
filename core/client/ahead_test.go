@@ -3,6 +3,7 @@ package client_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -20,31 +21,68 @@ import (
 
 const (
 	readPath  = symbolonv1connect.SyncServiceReadProcedure
+	writePath = symbolonv1connect.SyncServiceWriteProcedure
 	headsPath = symbolonv1connect.VaultServiceGetHeadsProcedure
 	envsPath  = symbolonv1connect.AccountServiceGetEnvelopesProcedure
 )
 
-// fakeSync answers the queries of a Read with the other services of the fake.
-type fakeSync struct{ next http.Handler }
+// fakeSync sends the parts of a Read or Write to the other services of the fake.
+type fakeSync struct {
+	f    *fake
+	next http.Handler
+}
 
-func (s fakeSync) Read(ctx context.Context, m *symbolonv1.ReadRequest) (*symbolonv1.ReadResponse, error) {
-	if len(m.GetQueries()) > 64 {
+func (s fakeSync) do(ctx context.Context, method string, request []byte) ([]byte, error) {
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, method, bytes.NewReader(request))
+	r.Header.Set("Content-Type", "application/proto")
+	r.Header.Set("Connect-Protocol-Version", "1")
+	w := httptest.NewRecorder()
+	s.next.ServeHTTP(w, r)
+	if w.Code == http.StatusOK {
+		return append([]byte{}, w.Body.Bytes()...), nil
+	}
+	var refusal struct{ Code connect.Code }
+	ok(s.f.t, json.Unmarshal(w.Body.Bytes(), &refusal))
+	return nil, connect.NewError(refusal.Code, errors.New("refused"))
+}
+
+func (s fakeSync) answers(ctx context.Context, queries []*symbolonv1.Query) ([]*symbolonv1.Answer, error) {
+	if len(queries) > 64 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("queries"))
 	}
-	res := &symbolonv1.ReadResponse{}
-	for _, q := range m.GetQueries() {
-		r := httptest.NewRequestWithContext(ctx, http.MethodPost, q.GetMethod(), bytes.NewReader(q.GetRequest()))
-		r.Header.Set("Content-Type", "application/proto")
-		r.Header.Set("Connect-Protocol-Version", "1")
-		w := httptest.NewRecorder()
-		s.next.ServeHTTP(w, r)
-		a := &symbolonv1.Answer{}
-		if w.Code == http.StatusOK {
-			a.Response = append([]byte{}, w.Body.Bytes()...)
-		}
-		res.Answers = append(res.Answers, a)
+	var out []*symbolonv1.Answer
+	for _, q := range queries {
+		b, _ := s.do(ctx, q.GetMethod(), q.GetRequest())
+		out = append(out, &symbolonv1.Answer{Response: b})
 	}
-	return res, nil
+	return out, nil
+}
+
+func (s fakeSync) Read(ctx context.Context, m *symbolonv1.ReadRequest) (*symbolonv1.ReadResponse, error) {
+	a, err := s.answers(ctx, m.GetQueries())
+	return &symbolonv1.ReadResponse{Answers: a}, err
+}
+
+func (s fakeSync) Write(ctx context.Context, m *symbolonv1.WriteRequest) (*symbolonv1.WriteResponse, error) {
+	if n := len(m.GetCommands()); n == 0 || n > 64 || proto.Size(m) > 2<<20 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("commands"))
+	}
+	res := &symbolonv1.WriteResponse{}
+	err := s.f.mem.AllOrNone(func() error {
+		for _, c := range m.GetCommands() {
+			b, err := s.do(ctx, c.GetMethod(), c.GetRequest())
+			if err != nil {
+				return err
+			}
+			res.Responses = append(res.Responses, b)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	res.Answers, err = s.answers(ctx, m.GetQueries())
+	return res, err
 }
 
 // aheadRig is an account with a vault of one head and one envelope.
@@ -181,18 +219,198 @@ func TestAhead(t *testing.T) {
 	}
 }
 
-// TestAheadPlanSendsNothing: no call of a plan reaches the server, also not one that no Read may hold.
-func TestAheadPlanSendsNothing(t *testing.T) {
+// newVault are the writes of a new vault with one head, and a wrap.
+type newVault struct {
+	r        *aheadRig
+	id, wrap logs.ID
+	prev     *logs.Hash // of the head: nil, or a reason to refuse it
+}
+
+func (r *aheadRig) newVault() newVault { return newVault{r: r, id: logs.NewID(), wrap: logs.NewID()} }
+
+func (v newVault) write(ctx context.Context) error {
+	if err := v.r.s.CreateVault(ctx, v.id); err != nil {
+		return err
+	}
+	if _, err := v.r.s.PutEnvelope(ctx, sync.Envelope{ID: logs.NewID(), Recipient: []byte("wrap/v"), Payload: v.wrap[:]}); err != nil {
+		return err
+	}
+	return v.r.s.PutHead(ctx, v.id, sync.HeadAppend{Prev: v.prev, Hash: logs.Hash{1}, Record: []byte{1}})
+}
+
+// heads returns how many heads the vault has.
+func (v newVault) heads(ctx context.Context) int {
+	p, err := v.r.s.GetHeads(ctx, v.id, 0)
+	ok(v.r.t, err)
+	return len(p.Records)
+}
+
+func (v newVault) plan(ctx context.Context) { _ = v.write(ctx); v.heads(ctx) }
+
+// sent runs fn and returns how often it sent each of the writes of a newVault, in a Write or alone.
+func (r *aheadRig) sent(fn func()) (writes, parts int) {
+	count := func() (int, int) {
+		return r.f.count(writePath), r.f.count(symbolonv1connect.VaultServiceCreateVaultProcedure) +
+			r.f.count(symbolonv1connect.AccountServicePutEnvelopeProcedure) + r.f.count(symbolonv1connect.VaultServicePutHeadProcedure)
+	}
+	w, p := count()
+	fn()
+	writes, parts = count()
+	return writes - w, parts - p
+}
+
+// TestAheadWrites (04 SY-12): one request does the writes of a plan and answers its reads after them. The same writes
+// afterwards get their answers once, whatever id the envelope has; the next ones are sent.
+func TestAheadWrites(t *testing.T) {
 	r := newAheadRig(t)
-	n := r.f.count(symbolonv1connect.VaultServiceCreateVaultProcedure)
-	defer r.plan(func(ctx context.Context) {
-		if r.s.CreateVault(ctx, logs.NewID()) == nil {
-			t.Error("created a vault in a plan")
+	v := r.newVault()
+	var end func()
+	if w, p := r.sent(func() { end = r.plan(v.plan) }); w != 1 || p != 3 {
+		t.Fatalf("%d requests with %d parts", w, p)
+	}
+	if w, p := r.sent(func() { ok(t, v.write(r.ctx)) }); w != 0 || p != 0 {
+		t.Fatalf("sent again: %d, %d", w, p)
+	}
+	if n := r.asked(func() {
+		if v.heads(r.ctx) != 1 {
+			t.Error("the answer is older than the writes")
+		}
+	}); n != 0 {
+		t.Fatal("asked for the heads again")
+	}
+	is(t, "once more", v.write(r.ctx), sync.ErrConflict)
+	end()
+
+	// The cursor of an envelope comes from the server. Two equal writes of a plan are two.
+	e := sync.Envelope{Recipient: []byte("wrap/twice"), Payload: []byte("x")}
+	var cursors []uint64
+	put := func(ctx context.Context) {
+		e.ID = logs.NewID()
+		n, err := r.s.PutEnvelope(ctx, e)
+		ok(t, err)
+		cursors = append(cursors, n)
+	}
+	end = r.plan(func(ctx context.Context) { put(ctx); put(ctx) })
+	cursors = nil
+	put(r.ctx)
+	put(r.ctx)
+	if cursors[0] == 0 || cursors[1] <= cursors[0] {
+		t.Fatalf("cursors %v", cursors)
+	}
+	end()
+	if w, p := r.sent(func() { put(r.ctx) }); w != 0 || p != 1 {
+		t.Fatalf("after the end: %d, %d", w, p)
+	}
+
+	// A write that no Write may hold is not planned.
+	n := r.f.count(writePath)
+	r.plan(func(ctx context.Context) {
+		if r.s.CreateOrg(ctx, logs.NewID()) == nil {
+			t.Error("created an org in a plan")
 		}
 	})()
-	if r.f.count(symbolonv1connect.VaultServiceCreateVaultProcedure) != n {
+	if r.f.count(writePath) != n || r.f.count(symbolonv1connect.SharingServiceCreateOrgProcedure) != 0 {
 		t.Fatal("sent")
 	}
+}
+
+// TestAheadWritesRefused (04 SY-12): a write that is refused undoes the others. After a lost race the caller starts over;
+// after any other refusal the writes are sent alone, and the one that was refused says why.
+func TestAheadWritesRefused(t *testing.T) {
+	r := newAheadRig(t)
+	v := r.newVault()
+	v.prev = &logs.Hash{9}
+	r.plan(v.plan)()
+	if got := v.heads(r.ctx); got != 0 {
+		t.Fatalf("%d heads", got)
+	}
+	end := r.plan(v.plan)
+	if w, p := r.sent(func() { is(t, "alone", v.write(r.ctx), sync.ErrSequence) }); w != 0 || p != 3 {
+		t.Fatalf("sent %d, %d", w, p)
+	}
+	end()
+	v.prev = nil
+	_, err := r.s.Ahead(r.ctx, v.plan) // the vault exists now
+	is(t, "lost race", err, sync.ErrConflict)
+	r.f.hook(writePath, func(connect.AnyRequest) (connect.AnyResponse, error) {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("old"))
+	})
+	v = r.newVault()
+	end = r.plan(v.plan)
+	ok(t, v.write(r.ctx))
+	end()
+}
+
+// TestAheadWritesUncertain: an error that leaves open whether the writes were done goes to the caller, and no write is
+// taken for done without its answer.
+func TestAheadWritesUncertain(t *testing.T) {
+	r := newAheadRig(t)
+	for name, tc := range map[string]struct {
+		res  *symbolonv1.WriteResponse
+		code connect.Code
+		want error
+	}{
+		"unreachable": {code: connect.CodeUnavailable, want: client.ErrUnavailable},
+		"internal":    {code: connect.CodeInternal, want: client.ErrServer},
+		"no answer":   {res: &symbolonv1.WriteResponse{}, want: client.ErrProtocol},
+		"no message":  {res: &symbolonv1.WriteResponse{Responses: [][]byte{{}, {0xff}, {}}}, want: client.ErrProtocol},
+	} {
+		r.f.hook(writePath, func(connect.AnyRequest) (connect.AnyResponse, error) {
+			if tc.res == nil {
+				return nil, connect.NewError(tc.code, errors.New("failed"))
+			}
+			return connect.NewResponse(tc.res), nil
+		})
+		v := r.newVault()
+		_, err := r.s.Ahead(r.ctx, v.plan)
+		is(t, name, err, tc.want)
+		if w, p := r.sent(func() { ok(t, v.write(r.ctx)) }); w != 0 || p != 3 {
+			t.Errorf("%s: sent %d, %d", name, w, p)
+		}
+	}
+}
+
+// TestAheadWritesLimits: more writes than one request can hold go in several, in order and the reads with the last.
+func TestAheadWritesLimits(t *testing.T) {
+	r := newAheadRig(t)
+	put := func(ctx context.Context, n, size int) {
+		for i := range n {
+			_, err := r.s.PutEnvelope(ctx, sync.Envelope{ID: logs.NewID(), Recipient: []byte("wrap/many"),
+				Payload: append(make([]byte, size), byte(i))})
+			ok(t, err)
+		}
+	}
+	all := func(ctx context.Context) []sync.Envelope {
+		e, err := r.s.GetEnvelopes(ctx, []byte("wrap/many"), 0)
+		ok(t, err)
+		return e
+	}
+	have := 0
+	for _, tc := range []struct{ n, size, requests int }{{64, 1, 1}, {65, 1, 2}, {31, 50_000, 1}, {32, 50_000, 2}} {
+		var end func()
+		if w, p := r.sent(func() {
+			end = r.plan(func(ctx context.Context) { all(ctx); put(ctx, tc.n, tc.size) })
+		}); w != tc.requests || p != tc.n {
+			t.Errorf("%d of %d bytes: %d requests with %d parts", tc.n, tc.size, w, p)
+		}
+		if w, p := r.sent(func() { put(r.ctx, tc.n, tc.size) }); w != 0 || p != 0 {
+			t.Errorf("%d of %d bytes: sent again %d, %d", tc.n, tc.size, w, p)
+		}
+		have += tc.n
+		if got := all(r.ctx); len(got) != have || got[have-1].Payload[tc.size] != byte(tc.n-1) {
+			t.Errorf("%d of %d bytes: %d envelopes, want %d", tc.n, tc.size, len(got), have)
+		}
+		end()
+	}
+
+	// The second request is refused: what the first one did is done, and the rest is sent alone.
+	v := r.newVault()
+	v.prev = &logs.Hash{9}
+	end := r.plan(func(ctx context.Context) { put(ctx, 63, 1); v.plan(ctx) })
+	if w, p := r.sent(func() { put(r.ctx, 63, 1); is(t, "alone", v.write(r.ctx), sync.ErrSequence) }); w != 0 || p != 2 {
+		t.Errorf("after a refusal: %d, %d", w, p)
+	}
+	end()
 }
 
 // TestAheadEnds: an own write, a read that has to reach the server (SY-8) and a write that was under way while the

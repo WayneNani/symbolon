@@ -61,21 +61,21 @@ type AgentApproval struct {
 // it; nothing decides it, and what the agent asked for is only its own statement.
 type AgentRefusal struct {
 	// AgentID is the item id of the agent's record, as in AgentView.
-	AgentID string
-	Agent   string
-	Handle  string
+	AgentID string `json:"agentId"`
+	Agent   string `json:"agent"`
+	Handle  string `json:"handle"`
 	// Secret is the title of what the handle names in the record; empty for a handle it does not have.
-	Secret      string
-	Destination string
+	Secret      string `json:"secret"`
+	Destination string `json:"destination"`
 	// Reason is what the record lacks: "secret" (the handle), "host" or "plain" (the value for the agent itself).
-	Reason  string
-	Purpose string
+	Reason  string `json:"reason"`
+	Purpose string `json:"purpose"`
 }
 
 // AgentRequests are the open requests by the outcome of the checks (AG-9): Open may be decided, Refused only shown.
 type AgentRequests struct {
-	Open    []AgentApproval
-	Refused []AgentRefusal
+	Open    []AgentApproval `json:"open"`
+	Refused []AgentRefusal  `json:"refused"`
 }
 
 // AgentRule is one allow rule of a secret (AG-16): methods and a path pattern.

@@ -462,21 +462,21 @@ private fun ItemScreen(item: ItemDetail, state: UiState, vm: AppViewModel, platf
                 }
             }
         }
-        if (item.fields.isNotEmpty() || item.hasTotp) {
+        if (item.fields.isNotEmpty() || item.totp != null) {
             item {
                 Rows {
                     for (f in item.fields) FieldRow(item.id, f, state.revealed[f.id], vm)
-                    if (item.hasTotp) TotpRow(state.totp, vm.now) { vm.copyTotp(item.id) }
+                    if (item.totp != null) TotpRow(state.totp, vm.now) { vm.copyTotp(item.id) }
                 }
             }
         }
-        if (item.urls.isNotEmpty() || item.passkeyRpId.isNotEmpty() || item.signIn.isNotEmpty()) {
+        if (item.urls.isNotEmpty() || item.passkey != null || item.signIn.isNotEmpty()) {
             item {
                 Rows {
                     item.urls.forEachIndexed { i, url ->
                         ValueRow("Website", url) { IconAction(Icons.open, "$url öffnen") { vm.openUrl(item.id, i) } }
                     }
-                    if (item.passkeyRpId.isNotEmpty()) ValueRow("Passkey für", item.passkeyRpId)
+                    item.passkey?.let { ValueRow("Passkey für", it.rpId) }
                     for (w in item.signIn) {
                         ValueRow("Anmeldeweg", listOf(Texts.signIn(w.kind), w.where).filter { it.isNotEmpty() }.joinToString(" · "))
                     }

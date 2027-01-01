@@ -175,8 +175,8 @@ func TestMachines(t *testing.T) {
 	machine := store.Identity{Account: alice.id, Machine: m1, Privileges: []string{store.MachineRead}}
 
 	for v, want := range map[store.ID]bool{vault: true, other: false, bobVault: false} {
-		if got, err := w.st.MachineVault(w.ctx, machine, v); err != nil || got != want {
-			t.Errorf("MachineVault: %v %v, want %v", got, err, want)
+		if got, err := w.st.MachineAccess(w.ctx, machine, store.ID{}, v); err != nil || got.Vault != want {
+			t.Errorf("MachineAccess: %v %v, want %v", got, err, want)
 		}
 	}
 	if grants, err := w.st.ListMachineGrants(w.ctx, machine); err != nil || len(grants) != 1 || grants[0] != vault {
@@ -209,7 +209,7 @@ func TestMachines(t *testing.T) {
 	is(t, "sign-in of a revoked machine", err, store.ErrNotFound)
 	_, err = w.st.SessionByToken(w.ctx, token)
 	is(t, "session of a revoked machine", err, store.ErrNotFound)
-	if got, err := w.st.MachineVault(w.ctx, machine, vault); err != nil || got {
+	if got, err := w.st.MachineAccess(w.ctx, machine, store.ID{}, vault); err != nil || got.Vault {
 		t.Errorf("revoked machine still granted: %v %v", got, err)
 	}
 	is(t, "re-register a revoked machine", w.st.RegisterMachine(w.ctx, alice.full, m1, kid, rnd(64)), store.ErrConflict)

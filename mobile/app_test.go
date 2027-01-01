@@ -74,7 +74,7 @@ func TestPairAndRead(t *testing.T) {
 	if s.Kind != "ready" {
 		t.Fatalf("setup %+v", s)
 	}
-	st, err := p.app.SyncStatus()
+	st, err := read[vaultapp.SyncStatus](p.app.SyncStatus())
 	must(t, err)
 	if st.State != "ok" {
 		t.Fatalf("sync %+v", st)
@@ -82,54 +82,51 @@ func TestPairAndRead(t *testing.T) {
 	if st.Device != "confirmed" {
 		t.Fatalf("device %q", st.Device)
 	}
-	if st.LastSync == "" {
+	if st.LastSync == nil {
 		t.Fatal("no last sync")
 	}
-	ov, err := p.app.Overview()
+	ov, err := read[vaultapp.Overview](p.app.Overview())
 	must(t, err)
 	if ov.AllCount != 2 {
 		t.Fatalf("overview counts %d items", ov.AllCount)
 	}
-	if ov.Vaults.Len() != 1 {
-		t.Fatalf("%d vaults", ov.Vaults.Len())
+	if len(ov.Vaults) != 1 {
+		t.Fatalf("%d vaults", len(ov.Vaults))
 	}
-	if v := ov.Vaults.Get(0); v.Section != "personal" || !v.Writable || v.ItemCount != 2 {
+	if v := ov.Vaults[0]; v.Section != "personal" || !v.Writable || v.ItemCount != 2 {
 		t.Fatalf("vault %+v", v)
 	}
-	if ov.Vaults.Get(1) != nil {
-		t.Fatal("a vault out of range")
-	}
 
-	list, err := p.app.ListItems("all", "", "mail", "")
+	list, err := read[[]vaultapp.ItemSummary](p.app.ListItems("all", "", "mail", ""))
 	must(t, err)
-	if list.Len() != 1 {
-		t.Fatalf("search found %d items", list.Len())
+	if len(list) != 1 {
+		t.Fatalf("search found %d items", len(list))
 	}
-	mail := list.Get(0)
-	if mail.Title != "Mail" || mail.Subtitle != "alice@example.org" || mail.Type != "login" {
+	mail := list[0]
+	if mail.Title != "Mail" || mail.Subtitle != "alice@example.org" || deref(mail.Type) != "login" {
 		t.Fatalf("summary %+v", mail)
 	}
-	if mail.CopyFieldID == "" {
+	if mail.CopyFieldID == nil {
 		t.Fatal("no copy field")
 	}
-	it, err := p.app.Item(mail.ID)
+	it, err := read[vaultapp.ItemDetail](p.app.Item(mail.ID))
 	must(t, err)
-	if it.Fields.Len() != 2 {
-		t.Fatalf("%d fields", it.Fields.Len())
+	if len(it.Fields) != 2 {
+		t.Fatalf("%d fields", len(it.Fields))
 	}
-	pw := it.Fields.Get(1)
-	if !pw.Concealed || pw.Value != "" {
+	pw := it.Fields[1]
+	if !pw.Concealed || pw.Value != nil {
 		t.Fatalf("password field leaks: %+v", pw)
 	}
-	if it.URLs.Get(0) != "https://mail.example.org/login" || it.URLs.Get(1) != "" {
-		t.Fatalf("urls %d", it.URLs.Len())
+	if !slices.Equal(it.URLs, []string{"https://mail.example.org/login"}) {
+		t.Fatalf("urls %d", len(it.URLs))
 	}
 	v, err := p.app.RevealField(mail.ID, pw.ID)
 	must(t, err)
 	if v != "mail-secret" {
 		t.Fatal("wrong value revealed")
 	}
-	secs, err := p.app.CopyField(mail.ID, mail.CopyFieldID)
+	secs, err := p.app.CopyField(mail.ID, *mail.CopyFieldID)
 	must(t, err)
 	if secs != 30 || p.clip.get() != "mail-secret" {
 		t.Fatalf("copy: %d s", secs)
@@ -143,30 +140,30 @@ func TestPairAndRead(t *testing.T) {
 		t.Fatalf("opened %v", p.urls.opened)
 	}
 	must(t, p.app.SetFavorite(mail.ID, true))
-	favs, err := p.app.ListItems("favorites", "", "", "all")
+	favs, err := read[[]vaultapp.ItemSummary](p.app.ListItems("favorites", "", "", "all"))
 	must(t, err)
-	if favs.Len() != 1 || !favs.Get(0).Favorite {
+	if len(favs) != 1 || !favs[0].Favorite {
 		t.Fatal("favourite not listed")
 	}
 
-	list, err = p.app.ListItems("vault", ov.Vaults.Get(0).ID, "", "login")
+	list, err = read[[]vaultapp.ItemSummary](p.app.ListItems("vault", ov.Vaults[0].ID, "", "login"))
 	must(t, err)
-	if list.Len() != 2 {
-		t.Fatalf("vault scope lists %d", list.Len())
+	if len(list) != 2 {
+		t.Fatalf("vault scope lists %d", len(list))
 	}
-	two := list.Get(1)
-	if !slices.Contains(two.Badges.v, "2fa") {
-		t.Fatalf("badges %v", two.Badges.v)
+	two := list[1]
+	if !slices.Contains(two.Badges, "2fa") {
+		t.Fatalf("badges %v", two.Badges)
 	}
-	it, err = p.app.Item(two.ID)
+	it, err = read[vaultapp.ItemDetail](p.app.Item(two.ID))
 	must(t, err)
-	if !it.HasTotp || it.TotpIssuer != "Example" || it.TotpAccount != "alice" {
+	if it.TOTP == nil || deref(it.TOTP.Issuer) != "Example" || deref(it.TOTP.Account) != "alice" {
 		t.Fatalf("totp %+v", it)
 	}
-	if it.Notes != "a note" || it.Tags.Get(0) != "work" || it.Fields.Get(0).Label != "Customer" {
+	if deref(it.Notes) != "a note" || it.Tags[0] != "work" || deref(it.Fields[0].Label) != "Customer" {
 		t.Fatalf("detail %+v", it)
 	}
-	if it.Fields.Get(0).Value != "4711" || it.Versions != 1 || it.ModifiedBy != handle {
+	if deref(it.Fields[0].Value) != "4711" || it.Versions != 1 || it.LastModified.By != handle {
 		t.Fatalf("detail %+v", it)
 	}
 	code, err := p.app.TotpCode(two.ID)
@@ -180,9 +177,9 @@ func TestPairAndRead(t *testing.T) {
 		t.Fatal("totp not copied")
 	}
 
-	st, err = p.app.SyncNow()
+	st, err = read[vaultapp.SyncStatus](p.app.SyncNow())
 	must(t, err)
-	if st.Problem != "" || st.FailedVaults != 0 || st.MaintenancePending {
+	if st.Problem != nil || len(st.FailedVaults) != 0 || st.MaintenancePending {
 		t.Fatalf("sync %+v", st)
 	}
 }
@@ -193,10 +190,10 @@ func TestLocked(t *testing.T) {
 	w.laptop.put(login("Mail", "https://mail.example.org", "alice", "pw"))
 	p := w.phone()
 	p.pair()
-	list, err := p.app.ListItems("all", "", "", "")
+	list, err := read[[]vaultapp.ItemSummary](p.app.ListItems("all", "", "", ""))
 	must(t, err)
-	id := list.Get(0).ID
-	_, err = p.app.CopyField(id, list.Get(0).CopyFieldID)
+	id := list[0].ID
+	_, err = p.app.CopyField(id, *list[0].CopyFieldID)
 	must(t, err)
 	p.app.Lock()
 	if p.clip.get() != "" {
@@ -350,21 +347,9 @@ func TestOpenURLWithoutOpener(t *testing.T) {
 	must(t, err)
 	p.app = app
 	p.pair()
-	list, err := app.ListItems("all", "", "", "")
+	list, err := read[[]vaultapp.ItemSummary](app.ListItems("all", "", "", ""))
 	must(t, err)
-	wantCode(t, app.OpenURL(list.Get(0).ID, 0), vaultapp.CodeUnavailable)
-}
-
-func TestListsOutOfRange(t *testing.T) {
-	if (&ItemList{}).Get(0) != nil || (&FieldList{}).Get(-1) != nil || (&CandidateList{}).Get(1) != nil {
-		t.Fatal("an element out of range")
-	}
-	if (&StringList{v: []string{"a"}}).Get(-1) != "" {
-		t.Fatal("a string out of range")
-	}
-	if (&CandidateList{}).Len() != 0 || (&ItemList{}).Len() != 0 || (&StringList{}).Len() != 0 {
-		t.Fatal("empty lists are not empty")
-	}
+	wantCode(t, app.OpenURL(list[0].ID, 0), vaultapp.CodeUnavailable)
 }
 
 // promptedKeys is a KeyStore whose Load waits for the user.

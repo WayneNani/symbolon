@@ -18,13 +18,15 @@ import space.symbolon.android.core.FieldView
 import space.symbolon.android.core.Finding
 import space.symbolon.android.core.IdpOrg
 import space.symbolon.android.core.ItemDetail
-import space.symbolon.android.core.LinkMail
 import space.symbolon.android.core.Place
 import space.symbolon.android.core.PlacedLogin
 import space.symbolon.android.core.ShareLinkInfo
 import space.symbolon.android.core.SignInWay
 import space.symbolon.android.core.SyncStatus
+import space.symbolon.android.core.TotpInfo
 import space.symbolon.android.core.Transparency
+import space.symbolon.android.core.TransparencyAlarm
+import space.symbolon.android.core.TransparencyConflict
 import space.symbolon.android.core.goValues
 
 class TextsAndEditorTest {
@@ -81,7 +83,7 @@ class TextsAndEditorTest {
         assertEquals(2, Texts.alertBody(a) { "E" }.size)
         assertTrue(Texts.alertBody(a) { "E" }[0].contains("keine gültige Änderung"))
         assertTrue(Texts.alertBody(a.copy(decision = "complete")) { "E" }[2].contains("alten Schlüssel"))
-        val q = BrokenChain("1", "Ops", 12, "bb0c", "invalid")
+        val q = BrokenChain("1", "Ops", 12u, "bb0c", "invalid")
         val body = Texts.brokenBody(q).joinToString(" ")
         for (part in listOf("Unterschrift", "Nummer 12: bb0c", "endgültig", "nie wieder", "nur dir", "neuer Tresor")) {
             assertTrue(part, body.contains(part))
@@ -90,7 +92,7 @@ class TextsAndEditorTest {
 
     @Test
     fun lostVault() {
-        val item = ItemDetail("i", "T", "note", emptyList(), emptyList(), "", emptyList(), false, "")
+        val item = ItemDetail("i", "T", "note")
         assertFalse(Texts.editorLost(EditorState.edit(item)).contains("Anhänge"))
         assertFalse(Texts.editorLost(EditorState.create("v")).contains("Anhänge"))
         val files = listOf(AttachmentInfo("a", "x.pdf", "application/pdf", 1))
@@ -116,16 +118,17 @@ class TextsAndEditorTest {
 
     @Test
     fun evidence() {
-        val t = Transparency(true, 42, 40, 1, emptyList(), 0, "split", "bob", 42, 50, 1, 2, false, "contradicted", "")
+        val t = Transparency(true, 42, 40, 1, emptyList(), TransparencyAlarm("split", "bob", 42, 50),
+            listOf(TransparencyConflict(false), TransparencyConflict(true)), false, "contradicted")
         assertEquals(
             listOf("Alarm „split“ bei Baumgröße 42 (andere Größe 50).", Texts.alarmKind("split"),
                 "Betrifft das Konto bob.", "2 Konflikte, davon 1 nicht bestätigt",
                 "Das Transparenzprotokoll widerspricht dem Log dieses Kontos."),
             Texts.evidence(t),
         )
-        val one = t.copy(alarm = "", allConflicts = 1, own = "exact")
+        val one = t.copy(alarm = null, conflicts = t.conflicts.take(1), own = "exact")
         assertEquals(listOf("1 Konflikt, davon 1 nicht bestätigt", Texts.own("exact")), Texts.evidence(one))
-        assertEquals(listOf(Texts.own("unknown")), Texts.evidence(t.copy(alarm = "", allConflicts = 0, own = "x")))
+        assertEquals(listOf(Texts.own("unknown")), Texts.evidence(t.copy(alarm = null, conflicts = emptyList(), own = "x")))
         for (k in listOf("rollback", "split", "conflict", "unlogged", "mismatch")) {
             assertFalse(Texts.alarmKind(k).startsWith("Unbekannt"))
         }
@@ -175,17 +178,17 @@ class TextsAndEditorTest {
     /** The sync state as on the desktop: skipped vaults and an open rotation are named, a problem has a text. */
     @Test
     fun syncLines() {
-        val ok = SyncStatus("ok", "2026-11-23T10:00:00Z", "", "confirmed", 0, false)
+        val ok = SyncStatus("ok", "2026-11-23T10:00:00Z", "", "confirmed", emptyList(), false)
         fun lines(s: SyncStatus) = Texts.syncLines(s, ZoneOffset.UTC)
         assertEquals(listOf("Synchronisiert: 23.11.2026 10:00"), lines(ok))
         assertEquals(listOf("Noch nicht synchronisiert"), lines(ok.copy(lastSync = "")))
         assertEquals(listOf("Synchronisiert: 23.11.2026 10:00", "1 Tresor konnte nicht synchronisiert werden"),
-            lines(ok.copy(failedVaults = 1)))
+            lines(ok.copy(failedVaults = listOf("a"))))
         assertEquals(
             listOf("Server nicht erreichbar", "Lokale Kopie: nur Lesen, bis der Server wieder erreichbar ist",
                 "Unbestätigtes Gerät: nur Lesen", "3 Tresore konnten nicht synchronisiert werden",
                 "Eine offene Rotation braucht ein Gerät, das schreiben darf (symbolon status)."),
-            lines(ok.copy(state = "offline", localCopy = true, device = "unconfirmed", failedVaults = 3,
+            lines(ok.copy(state = "offline", localCopy = true, device = "unconfirmed", failedVaults = listOf("a", "b", "c"),
                 maintenancePending = true)),
         )
         assertEquals(listOf("Synchronisieren fehlgeschlagen: Der Server hält Daten zurück."),
@@ -207,8 +210,8 @@ class TextsAndEditorTest {
         assertEquals("aktiv · 1 von 2 Aufrufen · gültig bis 27.11.2026 10:00", Texts.link(l, ZoneOffset.UTC))
         assertEquals("aktiv · 1 von 2 Aufrufen · gültig bis 27.11.2026 10:00 · zuletzt 21.11.2026 08:30",
             Texts.link(l.copy(lastViewAt = "2026-11-21T08:30:00Z"), ZoneOffset.UTC))
-        assertEquals("Mit E-Mail-Bestätigung · 1 Code verschickt, 0 falsch", Texts.linkMail(LinkMail(1, 0)))
-        assertEquals("Mit E-Mail-Bestätigung · 2 Codes verschickt, 5 falsch", Texts.linkMail(LinkMail(2, 5)))
+        assertEquals("Mit E-Mail-Bestätigung · 1 Code verschickt, 0 falsch", Texts.linkMail(1, 0))
+        assertEquals("Mit E-Mail-Bestätigung · 2 Codes verschickt, 5 falsch", Texts.linkMail(2, 5))
         val o = IdpOrg("o", "Team", "https://idp.example.org", "2026-11-23T22:00:00Z", true)
         assertEquals("Angemeldet bis 23.11.2026 22:00", Texts.idpLogin(o, ZoneOffset.UTC))
         assertEquals("Anmeldung abgelaufen (23.11.2026 22:00)", Texts.idpLogin(o.copy(valid = false), ZoneOffset.UTC))
@@ -235,7 +238,7 @@ class TextsAndEditorTest {
     @Test
     fun savingKeepsWhatWasNotEdited() {
         val item = ItemDetail("v:1", " Mail ", "note", listOf(" https://a.example.org"), emptyList(), "  n",
-            listOf("Müller, GmbH", "b", " c "), hasTotp = false, passkeyRpId = "", vaultId = "v")
+            listOf("Müller, GmbH", "b", " c "), vaultId = "v")
         val e = EditorState.edit(item)
         fun draft(s: EditorState) = (s.draft() as EditorState.Result.Ok).draft
         val same = draft(e)
@@ -300,7 +303,7 @@ class TextsAndEditorTest {
     fun editorOfAnExistingItem() {
         val item = ItemDetail("v:1", "Mail", "login", listOf("https://mail.example.org"),
             listOf(FieldView("0.0", "username", "", false, "alice"), FieldView("0.1", "password", "", true, "")),
-            "n", listOf("a", "b"), hasTotp = true, passkeyRpId = "", vaultId = "v")
+            "n", listOf("a", "b"), totp = TotpInfo(), vaultId = "v")
         val e = EditorState.edit(item)
         assertEquals("a, b", e.tags)
         assertTrue(e.totpStored)

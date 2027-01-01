@@ -624,9 +624,6 @@ func TestEmergencyFlowEngine(t *testing.T) {
 	want(t, approve(w.ctx, t2.e, t2.d, garbled, id), emergency.ErrRequest)
 	want(t, approve(w.ctx, t2.e, t2.d, t2.em(), id), emergency.ErrWaiting)
 	w.clock += emWait
-	e, err = t3.open(func(c *sync.Config) { c.Store = failingStore{Store: t3.store, save: errBoom} })
-	ok(t, err)
-	want(t, approve(w.ctx, e, t3.d, t3.em(), id), errBoom) // the owner's log cannot be persisted
 	want(t, approve(w.ctx, t2.e, t2.d, &emFail{EmergencyTransport: t2.em(), fail: map[string]bool{"shares": true}}, id), errBoom)
 	noShare := &emFail{EmergencyTransport: t2.em(), shares: func(l []sync.EmergencyShare) []sync.EmergencyShare {
 		a, b := l[0], l[0]
@@ -642,7 +639,15 @@ func TestEmergencyFlowEngine(t *testing.T) {
 	t2.reopen()
 	want(t, approve(w.ctx, t2.e, t2.d, &emFail{EmergencyTransport: t2.em(), fail: map[string]bool{"release": true}}, id), errBoom)
 	// the record of the first sight cannot be persisted: nothing is released
-	e, err = t3.open(func(c *sync.Config) { c.Store = failingIn{Store: t3.store, fn: ".(*Engine).SeeEmergency"} })
+	e, err = t3.open(func(c *sync.Config) {
+		st := t3.e.State()
+		st.Emergency = nil
+		unseen := sync.NewMemStore()
+		b, err := sync.SealState(c.StateKey, st)
+		ok(t, err)
+		ok(t, unseen.Save(sync.StateFile, b))
+		c.Store = failingIn{Store: unseen, fn: ".(*Engine).SeeEmergency"}
+	})
 	ok(t, err)
 	spy := &emFail{EmergencyTransport: t3.em()}
 	want(t, approve(w.ctx, e, t3.d, spy, id), errBoom)

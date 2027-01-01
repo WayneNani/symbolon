@@ -23,17 +23,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import space.symbolon.android.core.Alert
+import space.symbolon.android.core.Blocker
 import space.symbolon.android.core.BrokenChain
 import space.symbolon.android.core.ContactCheck
+import space.symbolon.android.core.ContactFork
 import space.symbolon.android.core.Deletion
 import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.HolderKey.Group
 import space.symbolon.android.core.HolderKey.Person
 import space.symbolon.android.core.LockState
+import space.symbolon.android.core.LogPosition
 import space.symbolon.android.core.OwnAccessRequest
 import space.symbolon.android.core.RequestDraft
+import space.symbolon.android.core.RequestField
 import space.symbolon.android.core.ReuploadFailure
 import space.symbolon.android.core.Reuploaded
+import space.symbolon.android.core.WaitingChange
 import space.symbolon.android.push.FakeDistributor
 import space.symbolon.android.push.MemoryPushStore
 import space.symbolon.android.push.PushController
@@ -238,7 +243,7 @@ class LockDuringActionTest {
         Case("openLinks") { vm.openLinks() },
         Case("toggleAnswer", { links() }) { vm.toggleAnswer(FakeBackend.answer, 1) },
         Case("createRequest", { links(); vm.openNewRequest() }) {
-            vm.createRequest(RequestDraft("v", "WLAN", listOf("Passwort" to true), 168, 1, ""))
+            vm.createRequest(RequestDraft("v", "WLAN", listOf(RequestField("Passwort", true)), 168, 1))
         },
         Case("confirm", { links(); go { toggleAnswer(FakeBackend.answer, 1) }; vm.askAccept(FakeBackend.answer) }) {
             vm.confirm("Rechnung")
@@ -249,7 +254,7 @@ class LockDuringActionTest {
         Case("askRemoveDevice", { devices() }) { vm.askRemoveDevice(vm.state.value.report!!.devices[1]) },
         Case("confirm", { devices(); go { askRemoveDevice(vm.state.value.report!!.devices[1]) } }) { vm.confirm() },
         Case("confirm", { devices(); vm.askRenameDevice(vm.state.value.report!!.devices[1]) }) { vm.confirm("Neu") },
-        Case("confirm", { devices(); vm.askDeleteAccount() }, { refusal = Deletion(false, listOf("Haushalt"), "", false) }) {
+        Case("confirm", { devices(); vm.askDeleteAccount() }, { refusal = Deletion(false, listOf(Blocker("Haushalt")), "", false) }) {
             vm.confirm("alice")
         },
         Case("newCodes", { devices() }) { vm.newCodes() },
@@ -328,7 +333,7 @@ class LockDuringActionTest {
         Case("acceptKeyChange", { contact(); go { checkContact() } }, { check = ContactCheck("key-changed", "1 2") }) {
             vm.acceptKeyChange("1 2")
         },
-        Case("acceptResolution", { contact(); go { checkContact() } }, { check = ContactCheck("forked", "", 3, "ab", 5) }) {
+        Case("acceptResolution", { contact(); go { checkContact() } }, { check = ContactCheck("forked", "", ContactFork(3, LogPosition(5, "ab"))) }) {
             vm.acceptResolution()
         },
         Case("openOrgs", backend = inFamily) { vm.openOrgs() },
@@ -344,7 +349,7 @@ class LockDuringActionTest {
         Case("confirm", { family(); vm.askRemoveMember("c1") }, inFamily) { vm.confirm() },
         Case("confirm", { family(); vm.askApprove(FakeBackend.policyProposal) }, inFamily) { vm.confirm() },
         Case("confirm", { family(); vm.askWithdraw(FakeBackend.policyProposal, true) }, inFamily) { vm.confirm() },
-        Case("confirm", { family(); vm.askRelease() }, { inFamily(); org = org.copy(stuck = listOf("mara")) }) { vm.confirm() },
+        Case("confirm", { family(); vm.askRelease() }, { inFamily(); org = org.copy(waiting = listOf(WaitingChange(1, "mara"))) }) { vm.confirm() },
         Case("saveGroup", { family(); vm.openGroup("g1") }, inFamily) { vm.saveGroup("Eltern", listOf("c1"), emptyList()) },
         Case("openEmergency", backend = emergency) { vm.openEmergency() },
         Case("openEmergencySetup", { emergency() }) { vm.openEmergencySetup() },
@@ -362,7 +367,7 @@ class LockDuringActionTest {
         Case("acknowledge", { alerts() }) { vm.acknowledge("chg") },
         Case("complete", { alerts() }, { extraAlerts = listOf(owed) }) { vm.complete("x") },
         Case("answerBroken", {
-            b.ask(BrokenChain("1", "Haushalt", 3, "ab", "invalid"))
+            b.ask(BrokenChain("1", "Haushalt", 3u, "ab", "invalid"))
             scope.advanceTimeBy(AppViewModel.BROKEN_ARM_MS + 10)
         }) { vm.answerBroken(true) },
         Case("review", { alerts() }, { alarm = true }) { vm.review("tl") },

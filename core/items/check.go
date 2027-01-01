@@ -21,15 +21,15 @@ type check interface {
 
 // runChecks runs the stages of all checks. Errors stay in the checks: they count when the caller gets to the object.
 func runChecks[C check](r *Reader, checks []C) {
-	parallel(len(checks), func(i int) { checks[i].decode() })
+	Parallel(len(checks), func(i int) { checks[i].decode() })
 	for _, c := range checks {
 		c.authorize(r)
 	}
-	parallel(len(checks), func(i int) { checks[i].verify() })
+	Parallel(len(checks), func(i int) { checks[i].verify() })
 }
 
-// parallel calls f(0) … f(n-1) on all cores and returns when every call has returned.
-func parallel(n int, f func(int)) {
+// Parallel calls f(0) … f(n-1) on all cores and returns when every call has returned.
+func Parallel(n int, f func(int)) {
 	var next atomic.Int64
 	var wg sync.WaitGroup
 	for range min(n, runtime.GOMAXPROCS(0)) {
@@ -47,6 +47,7 @@ type blobCheck struct {
 	vault ID
 	raw   []byte
 	want  Hash // the hash that raw must have
+	known bool // want names a revision whose signature was verified before
 
 	blob     *Blob
 	identity Identity
@@ -89,8 +90,10 @@ func (c *blobCheck) verify() {
 
 func (c *blobCheck) open() (*Revision, error) {
 	b, h := c.blob, &c.blob.Header
-	if err := crypto.Verify(c.identity.Bundle, labelItem, b.signedMessage(), b.sig); err != nil {
-		return nil, integrity(err)
+	if !c.known {
+		if err := crypto.Verify(c.identity.Bundle, labelItem, b.signedMessage(), b.sig); err != nil {
+			return nil, integrity(err)
+		}
 	}
 	if c.keyErr != nil {
 		return nil, c.keyErr

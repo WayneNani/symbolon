@@ -164,15 +164,15 @@ func TestUploadOrder(t *testing.T) {
 			"PutVaultEnvelope", "SetVaultMember", "SetVaultMember", "save"}, []int{4}, shared(func(v logs.ID) error {
 			return a.e.Grant(w.ctx, a.d, v, []sync.Share{{Account: bob, Role: logs.RoleRead}, {Account: carol, Role: logs.RoleRead}})
 		})},
-		{"rotate", []string{"PutEnvelope", "save", "AppendLog", "GetLog", "PutVaultEnvelope", "SetVaultMember", "SetVaultMember", "save"}, []int{2},
+		{"rotate", []string{"save", "PutEnvelope", "AppendLog", "GetLog", "PutVaultEnvelope", "SetVaultMember", "SetVaultMember", "save"}, []int{2},
 			shared(func(v logs.ID) error { return a.e.RotateVault(w.ctx, a.d, v) }, o.bob)},
-		{"revoke", []string{"PutEnvelope", "save", "AppendLog", "AppendLog", "GetLog", "PutVaultEnvelope", "SetVaultMember",
+		{"revoke", []string{"save", "PutEnvelope", "AppendLog", "AppendLog", "GetLog", "PutVaultEnvelope", "SetVaultMember",
 			"SetVaultMember", "SetVaultMember", "save"}, []int{2}, shared(func(v logs.ID) error {
 			_, err := a.e.Revoke(w.ctx, a.d, v, []logs.ID{bob})
 			return err
 		}, o.bob, o.carol)},
 		// Somebody who may write loses that right at the server first (RV-9).
-		{"revoke a writer", []string{"save", "SetVaultMember", "PutEnvelope", "save", "AppendLog", "AppendLog", "GetLog",
+		{"revoke a writer", []string{"save", "SetVaultMember", "save", "PutEnvelope", "AppendLog", "AppendLog", "GetLog",
 			"PutVaultEnvelope", "SetVaultMember", "SetVaultMember", "SetVaultMember", "save"}, []int{1, 2}, writers(func(v logs.ID) error {
 			_, err := a.e.Revoke(w.ctx, a.d, v, []logs.ID{bob})
 			return err
@@ -181,8 +181,8 @@ func TestUploadOrder(t *testing.T) {
 		{"break-glass", []string{"AppendLog", "GetLog", "save"}, nil, owned(setupBreakGlass)},
 		{"end of break-glass", []string{"AppendLog", "GetLog", "save"}, nil,
 			owned(func(v logs.ID) error { return a.e.EndBreakGlass(w.ctx, a.d, v, carol) }, setupBreakGlass)},
-		// Entries that were signed before: the check of the served log is an operation of its own.
-		{"prepared entry", []string{"save", "AppendLog", "GetLog", "save"}, nil, shared(func(v logs.ID) error {
+		// Entries that were signed before: the check of the served log is an operation of its own, which changes nothing.
+		{"prepared entry", []string{"AppendLog", "GetLog", "save"}, nil, shared(func(v logs.ID) error {
 			l := a.e.VaultLog(v).Entries()
 			return a.e.AppendVault(w.ctx, v, []*logs.Entry{vaultEntry(t, v, l[len(l)-1], a, logs.TypeAnchor, logs.AnchorBody{})})
 		})},
@@ -257,7 +257,7 @@ func TestUploadOrderRepairs(t *testing.T) {
 	check("fork", f.a, s, v, nil, func() error {
 		_, err := f.a.e.ResolveLogFork(f.w.ctx, f.a.d, vaultID(v), yesFork)
 		return err
-	}, "save", "SetVaultMember", "PutEnvelope", "save", "AppendLog", "AppendLog", "AppendLog", "GetLog", "PutVaultEnvelope",
+	}, "save", "SetVaultMember", "save", "PutEnvelope", "AppendLog", "AppendLog", "AppendLog", "GetLog", "PutVaultEnvelope",
 		"PutVaultEnvelope", "SetVaultMember", "SetVaultMember", "SetVaultMember", "SetVaultMember", "save")
 
 	f = newFam(t)
@@ -269,7 +269,7 @@ func TestUploadOrderRepairs(t *testing.T) {
 	rotate(t, bob) // his entry waits for his anchor
 	s, _ = f.a.withSteps()
 	check("waiting log", f.a, s, v, logs.ErrAnchorPending, func() error { return f.a.e.RotateVault(f.w.ctx, f.a.d, v) },
-		"PutEnvelope", "save", "AppendLog", "GetLog", "GetLog",
+		"save", "PutEnvelope", "AppendLog", "GetLog", "GetLog",
 		"PutVaultEnvelope", "SetVaultMember", "SetVaultMember")
 }
 

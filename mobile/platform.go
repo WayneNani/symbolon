@@ -54,8 +54,8 @@ type URLOpener interface {
 // must not call back into the App synchronously.
 type LockListener interface {
 	LockChanged(state string)
-	// Synced is told how the first sync of an unlock ended, whose items the app showed from the device's own copy until then:
-	// "" when the app stays open, else the error code for which it locked again.
+	// Synced is told when a sync ended that the app started by itself or for a ping, the first one of an unlock included: ""
+	// when the app stays open, else the error code for which it locked again.
 	Synced(code string)
 }
 

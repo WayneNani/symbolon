@@ -22,7 +22,8 @@ type Step struct {
 	Changes []Triple
 }
 
-// BlobSource returns blob bytes by blob hash. Results are untrusted; every blob is re-hashed.
+// BlobSource returns the blob with the hash h, which its holder computed from the bytes. A blob that is opened is hashed
+// again.
 type BlobSource interface {
 	Blob(h Hash) ([]byte, bool)
 }
@@ -497,7 +498,7 @@ func (s *VaultState) advance(sh *SignedHead) {
 }
 
 // CheckBlobs verifies HD-7 against a local blob store: every triple of the accepted head has a blob (else
-// ErrMissing) whose hash matches (else ErrIntegrity).
+// ErrMissing).
 func (s *VaultState) CheckBlobs(blobs BlobSource) error { return s.CheckUnchanged(blobs, nil) }
 
 // CheckUnchanged is CheckBlobs for the triples whose items steps do not change. A triple that the chain changes is
@@ -515,12 +516,8 @@ func (s *VaultState) CheckUnchanged(blobs BlobSource, steps []Step) error {
 		if changed[t.Item] {
 			continue
 		}
-		b, ok := blobs.Blob(t.Blob)
-		if !ok {
+		if _, ok := blobs.Blob(t.Blob); !ok {
 			return ErrMissing
-		}
-		if hash(b) != t.Blob {
-			return ErrIntegrity
 		}
 	}
 	return nil

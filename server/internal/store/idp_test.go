@@ -47,8 +47,8 @@ func TestIdPGate(t *testing.T) {
 	is(t, "stranger reads the mirror", err, store.ErrForbidden)
 	_, err = w.st.IdPMirror(w.ctx, bob.dev(), org)
 	is(t, "mirror without one", err, store.ErrNotFound)
-	if _, gated, err := w.st.IdPGate(w.ctx, bob.dev(), org, v); err != nil || gated {
-		t.Fatalf("gate without mirror: %v %v", gated, err)
+	if a, err := w.st.Access(w.ctx, bob.dev(), org, v); err != nil || a.Gated != (store.ID{}) {
+		t.Fatalf("gate without mirror: %+v %v", a, err)
 	}
 	_, err = w.login(bob, org, 1)
 	is(t, "login without mirror", err, store.ErrNotFound)
@@ -76,19 +76,19 @@ func TestIdPGate(t *testing.T) {
 	}
 
 	// The gate: no role in the org and the linked vault without a login; unlinked vaults are not affected.
-	if g, gated, err := w.st.IdPGate(w.ctx, bob.dev(), org, store.ID{}); err != nil || !gated || g != org {
-		t.Fatalf("org gate: %v %v %v", g, gated, err)
+	if a, err := w.st.Access(w.ctx, bob.dev(), org, store.ID{}); err != nil || a != (store.Access{Gated: org}) {
+		t.Fatalf("org gate: %+v %v", a, err)
 	}
-	if g, gated, err := w.st.IdPGate(w.ctx, bob.dev(), store.ID{}, v); err != nil || !gated || g != org {
-		t.Fatalf("vault gate: %v %v %v", g, gated, err)
+	if a, err := w.st.Access(w.ctx, bob.dev(), store.ID{}, v); err != nil || a != (store.Access{Gated: org}) {
+		t.Fatalf("vault gate: %+v %v", a, err)
 	}
-	if _, gated, _ := w.st.IdPGate(w.ctx, bob.dev(), store.ID{}, own); gated {
+	if a, _ := w.st.Access(w.ctx, bob.dev(), store.ID{}, own); a.Gated != (store.ID{}) {
 		t.Fatal("a vault linked to an org without mirror is gated")
 	}
-	if _, gated, _ := w.st.IdPGate(w.ctx, carol.dev(), org, store.ID{}); gated {
+	if a, _ := w.st.Access(w.ctx, carol.dev(), org, store.ID{}); a.Gated != (store.ID{}) {
 		t.Fatal("an invited account is reported as gated")
 	}
-	if _, gated, _ := w.st.IdPGate(w.ctx, dave.dev(), org, v); gated {
+	if a, _ := w.st.Access(w.ctx, dave.dev(), org, v); a.Gated != (store.ID{}) {
 		t.Fatal("a stranger is reported as gated")
 	}
 	logLen := func(id store.Identity, kind string, log store.ID) int {
@@ -101,6 +101,21 @@ func TestIdPGate(t *testing.T) {
 	if logLen(bob.dev(), "vault", v) != 0 {
 		t.Fatal("gated vault log readable")
 	}
+	// The policies of logs and heads ask app.readable_vaults, every other one app.vault_role: the same vaults.
+	outsider := w.signUp("outsider")
+	w.exec("insert into app.vault_members (vault_id, account_id, role) values ($1, $2, 'read')", v, outsider.id)
+	sameVaults := func(when string) {
+		t.Helper()
+		for _, m := range []*member{alice, bob, carol, dave, outsider} {
+			for _, id := range []store.Identity{m.dev(), m.full, m.with(store.AccountRead)} {
+				if n := w.asSession(id, `select count(*) from unnest($1::uuid[]) v where (v = any (app.readable_vaults()))
+				        is distinct from (app.vault_role(v) is not null and app.may('vault.read'))`, []store.ID{v, own}); n != 0 {
+					t.Errorf("%s: %s reads other vaults than its roles allow", when, m.handle)
+				}
+			}
+		}
+	}
+	sameVaults("gated")
 	// The member's own TK envelopes of the linked vault are gated too, the metadata included.
 	w.exec("insert into app.vault_envelopes (vault_id, account_id, id, log_seq, payload, sender_account) "+
 		"values ($1, $2, $3, 0, $4, $5)", v, bob.id, rid(), rnd(16), alice.id)
@@ -147,10 +162,16 @@ func TestIdPGate(t *testing.T) {
 	if logLen(bob.dev(), "vault", v) != 1 {
 		t.Fatal("logged-in member gated")
 	}
+	sameVaults("logged in")
+	for m, want := range map[*member]bool{bob: true, outsider: false, dave: false} { // no role while the org is closed
+		if a, err := w.st.Access(w.ctx, m.dev(), store.ID{}, v); err != nil || a != (store.Access{Vault: want}) {
+			t.Errorf("%s: %+v %v", m.handle, a, err)
+		}
+	}
 	if n := w.asSession(bob.dev(), "select count(*) from app.vault_envelopes where vault_id = $1", v); n != 1 {
 		t.Fatalf("logged-in member reads %d own envelopes", n)
 	}
-	if _, gated, _ := w.st.IdPGate(w.ctx, bob.dev(), org, v); gated {
+	if a, _ := w.st.Access(w.ctx, bob.dev(), org, v); a.Gated != (store.ID{}) {
 		t.Fatal("logged-in member reported as gated")
 	}
 	// Another device of bob needs its own login.
@@ -273,7 +294,7 @@ func TestIdPGate(t *testing.T) {
 	st := w.closed()
 	_, err = st.GetOrgIdP(w.ctx, alice.dev(), org)
 	fails(t, "view on a closed store", err)
-	_, _, err = st.IdPGate(w.ctx, alice.dev(), org, v)
+	_, err = st.Access(w.ctx, alice.dev(), org, v)
 	fails(t, "gate on a closed store", err)
 }
 
@@ -337,7 +358,7 @@ func TestIdPStoreFailures(t *testing.T) {
 	}
 	for _, c := range []struct{ table, roles string }{{"vault_orgs", "app_owner"}, {"org_idp", "app_owner"}} {
 		restore := w.sabotage(c.table, "select", c.roles)
-		_, _, err := w.st.IdPGate(w.ctx, bob.dev(), org, v)
+		_, err := w.st.Access(w.ctx, bob.dev(), org, v)
 		restore()
 		fails(t, "gate with "+c.table+" broken", err)
 	}

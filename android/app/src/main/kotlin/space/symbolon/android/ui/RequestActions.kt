@@ -123,6 +123,6 @@ fun AppViewModel.createRequest(d: RequestDraft): Job = launch {
     val c = callOn(Screen.NewRequest, { if (it == ErrorCode.INVALID) AccountTexts.REQUEST_INVALID else linkProblem(it) }) {
         backend.createRequestLink(d)
     } ?: return@launch
-    if (linkCreated(this, Screen.NewRequest, c, d.email, null)) leaveTo(Screen.Links)
+    if (linkCreated(this, Screen.NewRequest, c, d.email.orEmpty(), null)) leaveTo(Screen.Links)
     reloadLinks(this)
 }

@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -60,7 +61,11 @@ func newCombBase(t *testing.T) *combBase {
 func copyFiles(t *testing.T, from *sync.MemStore) *sync.MemStore {
 	t.Helper()
 	to := sync.NewMemStore()
-	for _, name := range []string{sync.StateFile, devicelayer.FileOffline, devicelayer.FileOfflineDigest} {
+	names := []string{sync.StateFile, devicelayer.FileOffline, devicelayer.FileOfflineDigest}
+	for part := range 64 {
+		names = append(names, fmt.Sprintf("%s-%02x", devicelayer.FileOffline, part))
+	}
+	for _, name := range names {
 		b, err := from.Load(name)
 		if errors.Is(err, sync.ErrNotFound) {
 			continue

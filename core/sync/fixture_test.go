@@ -48,6 +48,8 @@ type dev struct {
 	w      *world
 	d      *account.Device
 	tr     sync.Transport
+	ahead  sync.AheadTransport // sync.Config.Ahead from the next start on; nil: that of a session of memserver
+	alone  bool                // no sync.Config.Ahead: every request goes alone, as with a test's own transport
 	store  *sync.MemStore
 	key    crypto.Secret
 	e      *sync.Engine
@@ -85,9 +87,14 @@ func (w *world) device(d *account.Device, tr sync.Transport, joined string) *dev
 }
 
 func (x *dev) config() sync.Config {
-	return sync.Config{Transport: x.tr, Store: x.store, StateKey: x.key, Account: x.d, Holder: x.holder,
+	c := sync.Config{Transport: x.tr, Ahead: x.ahead, Store: x.store, StateKey: x.key, Account: x.d, Holder: x.holder,
 		Server: origin, Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed, Now: func() uint64 { return x.w.clock },
 		RPID: x.rpid, ConfirmBroken: x.confirm}
+	if s, ok := x.tr.(*memserver.Session); ok && x.ahead == nil && !x.alone {
+		a := s.Ahead()
+		c.Transport, c.Ahead = a, a
+	}
+	return c
 }
 
 // reopen opens the engine again from the store (a restart).
@@ -396,7 +403,7 @@ func (s failingStore) Save(name string, b []byte) error {
 func (x *dev) withFaults(hook func(string, logs.ID) error) *faulty {
 	f := &faulty{Transport: x.tr, hook: hook}
 	cfg := x.config()
-	cfg.Transport = f
+	cfg.Transport, cfg.Ahead = f, nil
 	e, err := sync.Open(cfg)
 	ok(x.w.t, err)
 	x.e = e
@@ -406,7 +413,11 @@ func (x *dev) withFaults(hook func(string, logs.ID) error) *faulty {
 // open opens an engine with a modified config.
 func (x *dev) open(mod func(*sync.Config)) (*sync.Engine, error) {
 	cfg := x.config()
+	tr := cfg.Transport
 	mod(&cfg)
+	if cfg.Transport != tr {
+		cfg.Ahead = nil
+	}
 	return sync.Open(cfg)
 }
 

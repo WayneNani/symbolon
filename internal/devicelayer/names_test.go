@@ -43,7 +43,7 @@ func TestRenameAuthority(t *testing.T) {
 	must(t, s.RenameAuthority(w.ctx, b, "other"))
 	must(t, s.RenameAuthority(w.ctx, a, "two"))
 	names(a, "two")
-	must(t, s.WriteItem(w.ctx, w.personal(), logs.NewID(), true, func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
+	must(t, s.WriteItem(w.ctx, w.personal(), logs.NewID(), func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
 		return NewRecord(TagAuthority, "race", map[string]string{LabelAuthority: a.String()}), nil
 	}))
 	must(t, s.RenameAuthority(w.ctx, a, "three"))

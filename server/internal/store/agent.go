@@ -71,11 +71,3 @@ func (s *Store) PutAgentDecision(ctx context.Context, id Identity, request ID, d
 		return err
 	})
 }
-
-// PurgeAgentRequests deletes at most 100 expired requests and returns how many.
-func (s *Store) PurgeAgentRequests(ctx context.Context) (n int, err error) {
-	err = s.tx(ctx, nil, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "select app.purge_agent_requests()").Scan(&n)
-	})
-	return n, err
-}

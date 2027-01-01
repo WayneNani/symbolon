@@ -235,7 +235,8 @@ func explainRestore(err error, l *logs.AccountLog, s *account.Saved) error {
 func (x *device) openEngine(stored sync.StoredState) error {
 	saved := x.d.Saved()
 	x.guard = &devicelayer.RelayGuard{Transport: x.conn}
-	eng, err := sync.Open(sync.Config{Transport: x.guard, Store: x.h.syncStore(), StateKey: x.sk, Account: x.d,
+	ahead, _ := x.conn.(sync.AheadTransport)
+	eng, err := sync.Open(sync.Config{Transport: x.guard, Ahead: ahead, Store: x.h.syncStore(), StateKey: x.sk, Account: x.d,
 		Holder: x.d.Authority(), Server: x.f.Server, Joined: string(saved.Joined), Status: string(saved.Status),
 		Now: x.e.clock, Transparency: x.conn, RPID: x.rpid, Stored: stored,
 		ConfirmBroken: x.confirmBroken})
@@ -250,7 +251,7 @@ func (x *device) openEngine(stored sync.StoredState) error {
 // (older AK epochs through the ak-prev chain), and syncs the personal vault and every secrets vault of the
 // directory (SY-4: log, keys, heads).
 func (x *device) refresh(ctx context.Context) error {
-	end, err := x.eng.Ahead(ctx, x.conn)
+	end, err := x.eng.Ahead(ctx)
 	if err != nil {
 		return err
 	}

@@ -82,7 +82,7 @@ func (r *runtimeShell) emitLock(state string) {
 	}
 }
 
-// emitSynced tells the UI how the first sync after an unlock ended (vaultapp.Config.OnSynced).
+// emitSynced tells the UI that a sync it did not ask for ended (vaultapp.Config.OnSynced).
 func (r *runtimeShell) emitSynced(code string) {
 	if ctx := r.context(); ctx != nil {
 		runtime.EventsEmit(ctx, syncedEvent, code)

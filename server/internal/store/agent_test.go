@@ -117,8 +117,9 @@ func TestAgentRequests(t *testing.T) {
 	w.exec("update app.agent_requests set expires_at = now() - interval '1 second' where id = $1", r1)
 	_, _, err = w.st.GetAgentDecision(w.ctx, a1, r1)
 	is(t, "expired", err, store.ErrNotFound)
-	if n, err := w.st.PurgeAgentRequests(w.ctx); err != nil || n != 1 {
-		t.Fatalf("purge: %d %v", n, err)
+	w.purge()
+	if n := w.count("select count(*) from app.agent_requests where id = $1", r1); n != 0 {
+		t.Fatal("the expired request survived the purge")
 	}
 	r2 := rid()
 	w.exec("delete from app.agent_requests where machine_id = $1", a1.Machine)

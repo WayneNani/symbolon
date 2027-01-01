@@ -229,7 +229,7 @@ func (x *dev) withTamper(tp *tampered) {
 	x.w.t.Helper()
 	tp.Transport = x.tr
 	cfg := x.config()
-	cfg.Transport = tp
+	cfg.Transport, cfg.Ahead = tp, nil
 	e, err := sync.Open(cfg)
 	ok(x.w.t, err)
 	x.e = e

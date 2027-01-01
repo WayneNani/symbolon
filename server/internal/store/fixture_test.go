@@ -108,6 +108,14 @@ func fails(t *testing.T, what string, err error) {
 	}
 }
 
+// wantVault checks whether the caller has a role in the vault.
+func (w *world) wantVault(what string, id store.Identity, vault store.ID, want bool) {
+	w.t.Helper()
+	if a, err := w.st.Access(w.ctx, id, store.ID{}, vault); err != nil || a != (store.Access{Vault: want}) {
+		w.t.Errorf("%s: %+v %v, want a role: %v", what, a, err, want)
+	}
+}
+
 func (w *world) count(sql string, args ...any) int {
 	w.t.Helper()
 	var n int

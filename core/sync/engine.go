@@ -37,6 +37,7 @@ func (r *LogReplica) Sync(served []*logs.Entry) error { return r.l.Sync(served) 
 // Config configures an Engine.
 type Config struct {
 	Transport Transport
+	Ahead     AheadTransport // the same server, for the requests that go together (Ahead, together); nil: each alone
 	Store     Store
 	StateKey  crypto.Secret  // K_state (07 §3)
 	Account   AccountReplica // the own account log
@@ -94,6 +95,7 @@ type Engine struct {
 	auth       *Authority
 	keys       *Keyring
 	call       *call
+	plans      bool             // the requests are only noted, and the answers empty (together)
 	dropped    []LogDrop        // own entries of abandoned account branches dropped by syncs (FR-9)
 	noticed    []Notice         // of entries taken in by operations that return no notices (Notices)
 	uncompared []ID             // see Uncompared
@@ -216,7 +218,7 @@ func (e *Engine) CheckStored() error {
 // Persist writes the state as it is: the first state of a new holder, before anything records that the holder exists
 // (07 CS-23).
 func (e *Engine) Persist() error {
-	return e.run(context.Background(), func(*ClientState) error { return nil })
+	return e.write(e.st.clone())
 }
 
 // newState returns the state of a holder that has not stored one yet.
@@ -298,7 +300,7 @@ func (e *Engine) OpenAll(vault ID, ts []items.Triple) []items.Opened {
 	for i, t := range ts {
 		blobs[i] = held[t.Blob]
 	}
-	out := e.Reader().OpenAll(items.ID(vault), ts, blobs)
+	out := e.Reader().OpenAccepted(items.ID(vault), ts, blobs)
 	for i, b := range blobs {
 		if b == nil {
 			out[i].Err = ErrMissing
@@ -346,8 +348,17 @@ func (e *Engine) persist(change func(st *ClientState)) error {
 	return e.replace(st)
 }
 
-// replace stores st as the next state (CS-4: the write counter increases by one per write).
+// replace stores st as the next state (CS-4: the write counter increases by one per write). One equal to the stored state is
+// not written again; the stored file is still checked (CS-4a).
 func (e *Engine) replace(st *ClientState) error {
+	st.Counter = e.st.Counter
+	if e.file.present && bytes.Equal(st.Encode(), e.st.Encode()) {
+		return e.file.Check()
+	}
+	return e.write(st)
+}
+
+func (e *Engine) write(st *ClientState) error {
 	st.Counter = e.st.Counter + 1
 	if err := e.save(st); err != nil {
 		return err

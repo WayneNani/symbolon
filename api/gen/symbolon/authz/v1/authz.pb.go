@@ -30,6 +30,14 @@ var file_symbolon_authz_v1_authz_proto_extTypes = []protoimpl.ExtensionInfo{
 		Tag:           "bytes,50001,opt,name=privilege",
 		Filename:      "symbolon/authz/v1/authz.proto",
 	},
+	{
+		ExtendedType:  (*descriptorpb.MethodOptions)(nil),
+		ExtensionType: (*bool)(nil),
+		Field:         50002,
+		Name:          "symbolon.authz.v1.machines",
+		Tag:           "varint,50002,opt,name=machines",
+		Filename:      "symbolon/authz/v1/authz.proto",
+	},
 }
 
 // Extension fields to descriptorpb.MethodOptions.
@@ -37,11 +45,17 @@ var (
 	// Privilege a caller needs. One of:
 	//   "public"        no session; the method must be on the allowlist in internal/api/contract_test.go
 	//   "authenticated" any valid device-bound session
-	//   a session privilege from app.privileges: "account.read", "account.write", "vault.read", "vault.write"
+	//   a session privilege from app.privileges: "account.read", "account.write", "vault.read", "vault.write",
+	//   "machine.read", "agent.request"
 	// A method without the option is always denied (deny by default).
 	//
 	// optional string privilege = 50001;
 	E_Privilege = &file_symbolon_authz_v1_authz_proto_extTypes[0]
+	// The method also serves machine sessions (privilege "machine.read"): the owner's account log and the vaults granted
+	// to the machine (spec/05 MA-4).
+	//
+	// optional bool machines = 50002;
+	E_Machines = &file_symbolon_authz_v1_authz_proto_extTypes[1]
 )
 
 var File_symbolon_authz_v1_authz_proto protoreflect.FileDescriptor
@@ -49,17 +63,19 @@ var File_symbolon_authz_v1_authz_proto protoreflect.FileDescriptor
 const file_symbolon_authz_v1_authz_proto_rawDesc = "" +
 	"\n" +
 	"\x1dsymbolon/authz/v1/authz.proto\x12\x11symbolon.authz.v1\x1a google/protobuf/descriptor.proto:>\n" +
-	"\tprivilege\x12\x1e.google.protobuf.MethodOptions\x18ц\x03 \x01(\tR\tprivilegeBAZ?github.com/WayneNani/symbolon/api/gen/symbolon/authz/v1;authzv1b\x06proto3"
+	"\tprivilege\x12\x1e.google.protobuf.MethodOptions\x18ц\x03 \x01(\tR\tprivilege:<\n" +
+	"\bmachines\x12\x1e.google.protobuf.MethodOptions\x18҆\x03 \x01(\bR\bmachinesBAZ?github.com/WayneNani/symbolon/api/gen/symbolon/authz/v1;authzv1b\x06proto3"
 
 var file_symbolon_authz_v1_authz_proto_goTypes = []any{
 	(*descriptorpb.MethodOptions)(nil), // 0: google.protobuf.MethodOptions
 }
 var file_symbolon_authz_v1_authz_proto_depIdxs = []int32{
 	0, // 0: symbolon.authz.v1.privilege:extendee -> google.protobuf.MethodOptions
-	1, // [1:1] is the sub-list for method output_type
-	1, // [1:1] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	0, // [0:1] is the sub-list for extension extendee
+	0, // 1: symbolon.authz.v1.machines:extendee -> google.protobuf.MethodOptions
+	2, // [2:2] is the sub-list for method output_type
+	2, // [2:2] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	0, // [0:2] is the sub-list for extension extendee
 	0, // [0:0] is the sub-list for field type_name
 }
 
@@ -75,7 +91,7 @@ func file_symbolon_authz_v1_authz_proto_init() {
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_symbolon_authz_v1_authz_proto_rawDesc), len(file_symbolon_authz_v1_authz_proto_rawDesc)),
 			NumEnums:      0,
 			NumMessages:   0,
-			NumExtensions: 1,
+			NumExtensions: 2,
 			NumServices:   0,
 		},
 		GoTypes:           file_symbolon_authz_v1_authz_proto_goTypes,

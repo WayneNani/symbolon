@@ -175,7 +175,7 @@ func (r *Revision) Plain() (*Plain, error) { return ParsePlain(r.plain) }
 // padding. ik_kid uniqueness (IT-5) and the anchoring rule AN-1 are checked by VaultState, which sees all
 // revisions and heads of a vault; Open alone accepts a revision whose author identity has since been superseded.
 func (r *Reader) Open(vault ID, t Triple, blob []byte) (*Revision, error) {
-	o := r.OpenAll(vault, []Triple{t}, [][]byte{blob})[0]
+	o := r.openAll(vault, []Triple{t}, [][]byte{blob}, false)[0]
 	return o.Rev, o.Err
 }
 
@@ -185,11 +185,17 @@ type Opened struct {
 	Err error
 }
 
-// OpenAll is Open for the blobs of ts, in their order, on all cores.
-func (r *Reader) OpenAll(vault ID, ts []Triple, blobs [][]byte) []Opened {
+// OpenAccepted is Open for the blobs of triples that a VaultState accepted, in their order, on all cores. Each signature was
+// verified when its triple was accepted, and the hash in the triple still names the same bytes: only the signature is not
+// verified again.
+func (r *Reader) OpenAccepted(vault ID, ts []Triple, blobs [][]byte) []Opened {
+	return r.openAll(vault, ts, blobs, true)
+}
+
+func (r *Reader) openAll(vault ID, ts []Triple, blobs [][]byte, known bool) []Opened {
 	checks := make([]*blobCheck, len(ts))
 	for i, t := range ts {
-		checks[i] = &blobCheck{vault: vault, raw: blobs[i], want: t.Blob}
+		checks[i] = &blobCheck{vault: vault, raw: blobs[i], want: t.Blob, known: known}
 	}
 	runChecks(r, checks)
 	out := make([]Opened, len(ts))

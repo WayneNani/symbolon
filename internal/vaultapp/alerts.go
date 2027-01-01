@@ -337,6 +337,9 @@ func signerNames(l *logs.AccountLog, ids []logs.ID, name func(*logs.Authority) s
 
 // alertList collects every alert, alarms first.
 func (s *session) alertList() []SecurityAlert {
+	if s.before != nil {
+		return s.before.alerts
+	}
 	var out []SecurityAlert
 	out = append(out, s.transparencyAlerts()...)
 	out = append(out, s.faultAlerts()...)

@@ -210,14 +210,173 @@ func (x *ReadResponse) GetAnswers() []*Answer {
 	return nil
 }
 
+// Command is one write: the path of its method and the encoded request message.
+type Command struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Method        string                 `protobuf:"bytes,1,opt,name=method,proto3" json:"method,omitempty"`
+	Request       []byte                 `protobuf:"bytes,2,opt,name=request,proto3" json:"request,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Command) Reset() {
+	*x = Command{}
+	mi := &file_symbolon_v1_sync_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Command) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Command) ProtoMessage() {}
+
+func (x *Command) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_sync_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Command.ProtoReflect.Descriptor instead.
+func (*Command) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_sync_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *Command) GetMethod() string {
+	if x != nil {
+		return x.Method
+	}
+	return ""
+}
+
+func (x *Command) GetRequest() []byte {
+	if x != nil {
+		return x.Request
+	}
+	return nil
+}
+
+type WriteRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Commands      []*Command             `protobuf:"bytes,1,rep,name=commands,proto3" json:"commands,omitempty"`
+	Queries       []*Query               `protobuf:"bytes,2,rep,name=queries,proto3" json:"queries,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WriteRequest) Reset() {
+	*x = WriteRequest{}
+	mi := &file_symbolon_v1_sync_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WriteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WriteRequest) ProtoMessage() {}
+
+func (x *WriteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_sync_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WriteRequest.ProtoReflect.Descriptor instead.
+func (*WriteRequest) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_sync_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *WriteRequest) GetCommands() []*Command {
+	if x != nil {
+		return x.Commands
+	}
+	return nil
+}
+
+func (x *WriteRequest) GetQueries() []*Query {
+	if x != nil {
+		return x.Queries
+	}
+	return nil
+}
+
+type WriteResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The encoded response of every command, in order.
+	Responses [][]byte `protobuf:"bytes,1,rep,name=responses,proto3" json:"responses,omitempty"`
+	// As in ReadResponse.
+	Answers       []*Answer `protobuf:"bytes,2,rep,name=answers,proto3" json:"answers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WriteResponse) Reset() {
+	*x = WriteResponse{}
+	mi := &file_symbolon_v1_sync_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WriteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WriteResponse) ProtoMessage() {}
+
+func (x *WriteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_sync_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WriteResponse.ProtoReflect.Descriptor instead.
+func (*WriteResponse) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_sync_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *WriteResponse) GetResponses() [][]byte {
+	if x != nil {
+		return x.Responses
+	}
+	return nil
+}
+
+func (x *WriteResponse) GetAnswers() []*Answer {
+	if x != nil {
+		return x.Answers
+	}
+	return nil
+}
+
 var File_symbolon_v1_sync_proto protoreflect.FileDescriptor
 
 const file_symbolon_v1_sync_proto_rawDesc = "" +
 	"\n" +
-	"\x16symbolon/v1/sync.proto\x12\vsymbolon.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1dsymbolon/authz/v1/authz.proto\"\xa1\x04\n" +
-	"\x05Query\x12\xf3\x03\n" +
-	"\x06method\x18\x01 \x01(\tB\xda\x03\xbaH\xd6\x03r\xd3\x03R)/symbolon.v1.AccountService/GetAccountLogR(/symbolon.v1.AccountService/GetEnvelopesR%/symbolon.v1.AccountService/GetGossipR(/symbolon.v1.AuthService/ListAuthoritiesR3/symbolon.v1.EmergencyService/ListEmergencyRequestsR%/symbolon.v1.SharingService/GetOrgLogR-/symbolon.v1.SharingService/GetPeerAccountLogR-/symbolon.v1.SharingService/GetVaultEnvelopesR&/symbolon.v1.SharingService/ListVaultsR\"/symbolon.v1.VaultService/GetHeadsR%/symbolon.v1.VaultService/GetVaultLogR\x06method\x12\"\n" +
-	"\arequest\x18\x02 \x01(\fB\b\xbaH\x05z\x03\x18\x80\x02R\arequest\"G\n" +
+	"\x16symbolon/v1/sync.proto\x12\vsymbolon.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1dsymbolon/authz/v1/authz.proto\"\xf7\x04\n" +
+	"\x05Query\x12\xc9\x04\n" +
+	"\x06method\x18\x01 \x01(\tB\xb0\x04\xbaH\xac\x04r\xa9\x04R)/symbolon.v1.AccountService/GetAccountLogR(/symbolon.v1.AccountService/GetEnvelopesR%/symbolon.v1.AccountService/GetGossipR(/symbolon.v1.AuthService/ListAuthoritiesR3/symbolon.v1.EmergencyService/ListEmergencyRequestsR%/symbolon.v1.SharingService/GetOrgLogR-/symbolon.v1.SharingService/GetPeerAccountLogR-/symbolon.v1.SharingService/GetVaultEnvelopesR,/symbolon.v1.SharingService/ListVaultMembersR&/symbolon.v1.SharingService/ListVaultsR\"/symbolon.v1.VaultService/GetHeadsR&/symbolon.v1.VaultService/GetItemBlobsR%/symbolon.v1.VaultService/GetVaultLogR\x06method\x12\"\n" +
+	"\arequest\x18\x02 \x01(\fB\b\xbaH\x05z\x03\x18\x80 R\arequest\"G\n" +
 	"\vReadRequest\x128\n" +
 	"\aqueries\x18\x01 \x03(\v2\x12.symbolon.v1.QueryB\n" +
 	"\xbaH\a\x92\x01\x04\b\x01\x10@R\aqueries\"6\n" +
@@ -225,9 +384,21 @@ const file_symbolon_v1_sync_proto_rawDesc = "" +
 	"\bresponse\x18\x01 \x01(\fH\x00R\bresponse\x88\x01\x01B\v\n" +
 	"\t_response\"=\n" +
 	"\fReadResponse\x12-\n" +
-	"\aanswers\x18\x01 \x03(\v2\x13.symbolon.v1.AnswerR\aanswers2]\n" +
+	"\aanswers\x18\x01 \x03(\v2\x13.symbolon.v1.AnswerR\aanswers\"\xde\x04\n" +
+	"\aCommand\x12\xac\x04\n" +
+	"\x06method\x18\x01 \x01(\tB\x93\x04\xbaH\x8f\x04r\x8c\x04R1/symbolon.v1.AccountService/AppendAccountLogEntryR'/symbolon.v1.AccountService/PutEnvelopeR*/symbolon.v1.AuthService/RegisterAuthorityR./symbolon.v1.MachineService/PutMachineEnvelopeR-/symbolon.v1.SharingService/AppendOrgLogEntryR,/symbolon.v1.SharingService/PutVaultEnvelopeR(/symbolon.v1.SharingService/SetOrgMemberR*/symbolon.v1.SharingService/SetVaultMemberR-/symbolon.v1.VaultService/AppendVaultLogEntryR%/symbolon.v1.VaultService/CreateVaultR!/symbolon.v1.VaultService/PutHeadR&/symbolon.v1.VaultService/PutItemBlobsR\x06method\x12$\n" +
+	"\arequest\x18\x02 \x01(\fB\n" +
+	"\xbaH\az\x05\x18\x80\x80\x80\x01R\arequest\"\x84\x01\n" +
+	"\fWriteRequest\x12<\n" +
+	"\bcommands\x18\x01 \x03(\v2\x14.symbolon.v1.CommandB\n" +
+	"\xbaH\a\x92\x01\x04\b\x01\x10@R\bcommands\x126\n" +
+	"\aqueries\x18\x02 \x03(\v2\x12.symbolon.v1.QueryB\b\xbaH\x05\x92\x01\x02\x10@R\aqueries\"\\\n" +
+	"\rWriteResponse\x12\x1c\n" +
+	"\tresponses\x18\x01 \x03(\fR\tresponses\x12-\n" +
+	"\aanswers\x18\x02 \x03(\v2\x13.symbolon.v1.AnswerR\aanswers2\xb0\x01\n" +
 	"\vSyncService\x12N\n" +
-	"\x04Read\x12\x18.symbolon.v1.ReadRequest\x1a\x19.symbolon.v1.ReadResponse\"\x11\x8a\xb5\x18\rauthenticatedB>Z<github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1b\x06proto3"
+	"\x04Read\x12\x18.symbolon.v1.ReadRequest\x1a\x19.symbolon.v1.ReadResponse\"\x11\x8a\xb5\x18\rauthenticated\x12Q\n" +
+	"\x05Write\x12\x19.symbolon.v1.WriteRequest\x1a\x1a.symbolon.v1.WriteResponse\"\x11\x8a\xb5\x18\rauthenticatedB>Z<github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1b\x06proto3"
 
 var (
 	file_symbolon_v1_sync_proto_rawDescOnce sync.Once
@@ -241,23 +412,31 @@ func file_symbolon_v1_sync_proto_rawDescGZIP() []byte {
 	return file_symbolon_v1_sync_proto_rawDescData
 }
 
-var file_symbolon_v1_sync_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_symbolon_v1_sync_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_symbolon_v1_sync_proto_goTypes = []any{
-	(*Query)(nil),        // 0: symbolon.v1.Query
-	(*ReadRequest)(nil),  // 1: symbolon.v1.ReadRequest
-	(*Answer)(nil),       // 2: symbolon.v1.Answer
-	(*ReadResponse)(nil), // 3: symbolon.v1.ReadResponse
+	(*Query)(nil),         // 0: symbolon.v1.Query
+	(*ReadRequest)(nil),   // 1: symbolon.v1.ReadRequest
+	(*Answer)(nil),        // 2: symbolon.v1.Answer
+	(*ReadResponse)(nil),  // 3: symbolon.v1.ReadResponse
+	(*Command)(nil),       // 4: symbolon.v1.Command
+	(*WriteRequest)(nil),  // 5: symbolon.v1.WriteRequest
+	(*WriteResponse)(nil), // 6: symbolon.v1.WriteResponse
 }
 var file_symbolon_v1_sync_proto_depIdxs = []int32{
 	0, // 0: symbolon.v1.ReadRequest.queries:type_name -> symbolon.v1.Query
 	2, // 1: symbolon.v1.ReadResponse.answers:type_name -> symbolon.v1.Answer
-	1, // 2: symbolon.v1.SyncService.Read:input_type -> symbolon.v1.ReadRequest
-	3, // 3: symbolon.v1.SyncService.Read:output_type -> symbolon.v1.ReadResponse
-	3, // [3:4] is the sub-list for method output_type
-	2, // [2:3] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	4, // 2: symbolon.v1.WriteRequest.commands:type_name -> symbolon.v1.Command
+	0, // 3: symbolon.v1.WriteRequest.queries:type_name -> symbolon.v1.Query
+	2, // 4: symbolon.v1.WriteResponse.answers:type_name -> symbolon.v1.Answer
+	1, // 5: symbolon.v1.SyncService.Read:input_type -> symbolon.v1.ReadRequest
+	5, // 6: symbolon.v1.SyncService.Write:input_type -> symbolon.v1.WriteRequest
+	3, // 7: symbolon.v1.SyncService.Read:output_type -> symbolon.v1.ReadResponse
+	6, // 8: symbolon.v1.SyncService.Write:output_type -> symbolon.v1.WriteResponse
+	7, // [7:9] is the sub-list for method output_type
+	5, // [5:7] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_symbolon_v1_sync_proto_init() }
@@ -272,7 +451,7 @@ func file_symbolon_v1_sync_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_symbolon_v1_sync_proto_rawDesc), len(file_symbolon_v1_sync_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   4,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

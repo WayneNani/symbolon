@@ -113,7 +113,7 @@ class FeaturesViewModelTest {
         val s = vm.state.value
         assertEquals(Screen.AcceptAlarm("tl"), s.screen)
         assertEquals(scans + 1, b.transparencyScans)
-        assertEquals("rollback", s.transparency!!.alarm)
+        assertEquals("rollback", s.transparency!!.alarm?.kind)
         assertFalse(s.acceptChecked)
         // Without the check nothing is sent.
         vm.accept()
@@ -178,7 +178,7 @@ class FeaturesViewModelTest {
         vm.saveWitnesses("$key\n", " 1 ")
         advanceUntilIdle()
         assertEquals(key to 1, b.witnesses?.let { it.first.trim() to it.second })
-        assertEquals(listOf("w1.example" to key), vm.state.value.transparency!!.witnesses.map { it.name to it.keys })
+        assertEquals(listOf("w1.example" to listOf(key)), vm.state.value.transparency!!.witnesses.map { it.name to it.keys })
         vm.confirmGeneration("3")
         advanceUntilIdle()
         assertEquals(AppViewModel.messageOf(ErrorCode.TREE_GENERATION), vm.state.value.message)

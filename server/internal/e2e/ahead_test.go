@@ -42,7 +42,8 @@ func (w *wire) take() []string {
 	return out
 }
 
-// TestReadAhead (04 SY-11): a sync that finds nothing new is one Read and the gossip, however many vaults there are.
+// TestReadAhead (04 SY-11, SY-12): a sync that finds nothing new is one Read, however many vaults there are, and a new entry
+// is one Write.
 func TestReadAhead(t *testing.T) {
 	w := newWorld(t)
 	net := &wire{next: w.srv.Client().Transport}
@@ -55,8 +56,9 @@ func TestReadAhead(t *testing.T) {
 	ok(t, err)
 	_, err = b.ConfirmAccount(sheet.Codes[0])
 	ok(t, err)
+	var v string
 	for n := range 3 {
-		v, err := b.CreateVault(fmt.Sprintf("vault-%d", n), "secrets", "")
+		v, err = b.CreateVault(fmt.Sprintf("vault-%d", n), "secrets", "")
 		ok(t, err)
 		_, err = b.CreateItem(v, vaultapp.ItemDraft{Type: "note", Title: "Notiz"})
 		ok(t, err)
@@ -64,6 +66,11 @@ func TestReadAhead(t *testing.T) {
 	_, err = b.SyncNow()
 	ok(t, err)
 	net.take()
+	_, err = b.CreateItem(v, vaultapp.ItemDraft{Type: "note", Title: "Notiz"})
+	ok(t, err)
+	if got := net.take(); !slices.Equal(got, []string{"Write"}) {
+		t.Fatalf("saving an entry asked for %v", got)
+	}
 	_, err = b.SyncNow()
 	ok(t, err)
 	if got := net.take(); !slices.Equal(got, []string{"Read"}) {
@@ -101,7 +108,7 @@ func (x *dev) pairWith(name string) *dev {
 	ok(t, err)
 	d, _, err := sync.FinishPairingAs(ctx, s, nd, acct, resp)
 	ok(t, err)
-	e, err := sync.Open(sync.Config{Transport: s, Store: sync.NewMemStore(), StateKey: make([]byte, 32), Account: d,
+	e, err := sync.Open(sync.Config{Transport: s, Ahead: s, Store: sync.NewMemStore(), StateKey: make([]byte, 32), Account: d,
 		Holder: d.Authority(), Server: x.w.url, Joined: sync.JoinedPairing, Status: sync.StatusConfirmed, Transparency: s,
 		Now: func() uint64 { return uint64(time.Now().Unix()) }})
 	ok(t, err)
@@ -131,7 +138,7 @@ func TestReadAheadRace(t *testing.T) {
 		func() error { _, err := b.e.SyncTransparency(w.ctx); return err },
 		func() error { return b.e.CheckGossip(w.ctx, b.d.AK(), b.d.AKEpoch()) },
 	} {
-		end, err := b.e.Ahead(w.ctx, b.s)
+		end, err := b.e.Ahead(w.ctx)
 		ok(t, err)
 		_, err = b.e.SyncAccount(w.ctx)
 		ok(t, err)
@@ -139,7 +146,7 @@ func TestReadAheadRace(t *testing.T) {
 		write(title)
 		ok(t, report())
 		end()
-		end, err = b.e.Ahead(w.ctx, b.s)
+		end, err = b.e.Ahead(w.ctx)
 		ok(t, err)
 		if got := b.read(item); got != title {
 			t.Fatalf("the phone reads %q, want %q", got, title)

@@ -208,15 +208,13 @@ object SharingTexts {
     fun check(c: ContactCheck, name: String): List<String> = when (c.status) {
         "current" -> listOf("Der Server zeigt das Konto von $name so, wie dieses Gerät es kennt.")
         "forked" -> listOf(
-            "Das Konto-Log von $name hat sich ab Eintrag ${c.forkSeq} gegabelt. Bis du entscheidest, erkennt dieses Gerät " +
+            "Das Konto-Log von $name hat sich ab Eintrag ${c.fork?.seq} gegabelt. Bis du entscheidest, erkennt dieses Gerät " +
                 "nichts von $name an und teilt nichts mit $name.",
-            if (c.resolution.isEmpty()) {
-                "Der Server zeigt keine gültige Auflösung. Teile nichts mit $name und frag nach, was passiert ist."
-            } else {
-                "Der Server zeigt eine Auflösung (Eintrag ${c.resolutionSeq}, ${c.resolution.take(16)}), die gegen deinen " +
+            c.fork?.resolution?.let {
+                "Der Server zeigt eine Auflösung (Eintrag ${it.seq}, ${it.hash.take(16)}), die gegen deinen " +
                     "Pin standhält. Frag $name persönlich oder in einem Anruf, ob $name einen Fork des eigenen Kontos " +
                     "aufgelöst hat. Nur dann setz den Pin um."
-            },
+            } ?: "Der Server zeigt keine gültige Auflösung. Teile nichts mit $name und frag nach, was passiert ist.",
         )
         "key-changed" -> listOf("Der Server zeigt für $name einen anderen Schlüssel. Das ist ein Angriff oder ein neues " +
             "Konto. Teile nichts, bis $name dir die neue Nummer bestätigt.")

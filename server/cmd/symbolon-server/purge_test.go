@@ -10,28 +10,29 @@ import (
 	"time"
 )
 
-// TestPurgeLogs: one purge per tick, repeated while full batches come back; a failure is logged and the
-// loop goes on until the context ends.
-func TestPurgeLogs(t *testing.T) {
+// TestPurgeExpired: one purge per tick, repeated while full batches come back, also next to a failure; a failure is logged
+// and the loop goes on until the context ends.
+func TestPurgeExpired(t *testing.T) {
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))
 	ctx, cancel := context.WithCancel(context.Background())
 	tick := make(chan time.Time)
 	calls := make(chan struct{})
-	results := []int{logBatch, 3, -1, 0}
+	down := errors.New("database down")
+	results := []struct {
+		more bool
+		err  error
+	}{{true, nil}, {false, nil}, {true, down}, {false, down}, {false, nil}}
 	n := 0
-	purge := func(context.Context) (int, error) {
+	purge := func(context.Context) (bool, error) {
 		r := results[n]
 		n++
 		defer func() { calls <- struct{}{} }()
-		if r < 0 {
-			return 0, errors.New("database down")
-		}
-		return r, nil
+		return r.more, r.err
 	}
 	done := make(chan struct{})
-	go func() { purgeLogs(ctx, purge, tick, log); close(done) }()
-	for _, want := range []int{2, 1, 1} { // full batch then 3; failure; 0
+	go func() { purgeExpired(ctx, purge, tick, log); close(done) }()
+	for _, want := range []int{2, 2, 1} {
 		tick <- time.Now()
 		for range want {
 			<-calls
@@ -39,7 +40,7 @@ func TestPurgeLogs(t *testing.T) {
 	}
 	cancel()
 	<-done
-	if n != 4 || strings.Count(logs.String(), "log purge failed") != 1 {
+	if n != 5 || strings.Count(logs.String(), "purge failed") != 2 {
 		t.Fatalf("calls %d, log %q", n, logs.String())
 	}
 }

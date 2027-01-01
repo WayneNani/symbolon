@@ -39,40 +39,40 @@ func TestSharing(t *testing.T) {
 	_, err := p.app.SyncNow()
 	must(t, err)
 
-	c, err := p.app.AddContact("bob")
+	c, err := read[vaultapp.ContactView](p.app.AddContact("bob"))
 	must(t, err)
-	if c.ID != bob.String() || c.Name != "bob" || c.Pin != sync.PinTOFU || c.Verified != "" {
+	if c.AccountID != bob.String() || c.Name != "bob" || c.Pin != sync.PinTOFU || c.Verified != nil {
 		t.Fatalf("contact %+v", c)
 	}
 	if _, err := p.app.AddContact("me"); !errors.Is(err, vaultapp.CodeInvalid) {
 		t.Fatalf("myself: %v", err)
 	}
-	if err := p.app.VerifyContact(c.ID, "1"); !errors.Is(err, vaultapp.CodeInvalid) {
+	if err := p.app.VerifyContact(c.AccountID, "1"); !errors.Is(err, vaultapp.CodeInvalid) {
 		t.Fatalf("another number: %v", err)
 	}
-	must(t, p.app.VerifyContact(c.ID, c.SafetyNumber))
-	cs, err := p.app.Contacts()
+	must(t, p.app.VerifyContact(c.AccountID, c.SafetyNumber))
+	cs, err := read[[]vaultapp.ContactView](p.app.Contacts())
 	must(t, err)
-	if cs.Len() != 1 || cs.Get(0).Verified == "" || cs.Get(0).Pin != sync.PinVerified || cs.Get(1) != nil {
+	if len(cs) != 1 || cs[0].Verified == nil || cs[0].Pin != sync.PinVerified {
 		t.Fatalf("contacts %+v", cs)
 	}
-	check, err := p.app.CheckContact(c.ID)
-	if err != nil || *check != (ContactCheck{Status: "current"}) {
+	check, err := read[vaultapp.ContactCheck](p.app.CheckContact(c.AccountID))
+	if err != nil || check != (vaultapp.ContactCheck{Status: "current"}) {
 		t.Fatalf("check %+v %v", check, err)
 	}
 	if _, err := p.app.CheckContact("zz"); err == nil {
 		t.Fatal("checked nobody")
 	}
-	if p.app.AcceptKeyChange(c.ID, "1") == nil || p.app.AcceptContactResolution(c.ID, "1") == nil {
+	if p.app.AcceptKeyChange(c.AccountID, "1") == nil || p.app.AcceptContactResolution(c.AccountID, "1") == nil {
 		t.Fatal("accepted a change that is none")
 	}
 
 	// Bob's vault: accepted with the contact; the phone's account only writes there.
 	_, err = p.app.SyncNow()
 	must(t, err)
-	a, err := p.app.VaultAccess(theirs.String())
+	a, err := read[vaultapp.VaultAccess](p.app.VaultAccess(theirs.String()))
 	must(t, err)
-	if a.Manage || a.Owner != "bob" || a.Role != "write" || a.Members.Get(0).Role != "admin" || a.Candidates.Len() != 0 {
+	if a.Manage || a.Owner != "bob" || a.Role != "write" || a.Members[0].Role != "admin" || len(a.Candidates) != 0 {
 		t.Fatalf("access %+v", a)
 	}
 	if _, err := p.app.VaultReads(theirs.String()); err == nil {
@@ -84,13 +84,13 @@ func TestSharing(t *testing.T) {
 
 	v, err := p.app.CreateVault("Haus", "shared")
 	must(t, err)
-	_, err = p.app.CreateItem(v, NewItemDraft("note", "wlan", ""))
+	_, err = p.app.CreateItem(v, `{"type":"note","title":"wlan"}`)
 	must(t, err)
-	must(t, p.app.ShareVault(v, c.ID, "read", ""))
-	a, err = p.app.VaultAccess(v)
+	must(t, p.app.ShareVault(v, c.AccountID, "read", ""))
+	a, err = read[vaultapp.VaultAccess](p.app.VaultAccess(v))
 	must(t, err)
-	if m := a.Members.Get(0); !a.Manage || a.Name != "Haus" || a.Machines != 0 || a.Groups.Len() != 0 ||
-		*m != (VaultMember{ID: c.ID, Name: "bob", Pin: "verified", Role: "read"}) {
+	if m := a.Members[0]; !a.Manage || a.Name != "Haus" || a.Machines != 0 || len(a.Groups) != 0 ||
+		m != (vaultapp.VaultMember{VaultPerson: vaultapp.VaultPerson{AccountID: c.AccountID, Name: "bob", Pin: "verified"}, Role: "read"}) {
 		t.Fatalf("access %+v", a)
 	}
 	raw, err := hex.DecodeString(v)
@@ -100,52 +100,34 @@ func TestSharing(t *testing.T) {
 	must(t, err)
 	_, err = o.eng.SyncVault(w.ctx, id)
 	must(t, err)
-	reads, err := p.app.VaultReads(v)
+	reads, err := read[[]vaultapp.VaultRead](p.app.VaultReads(v))
 	must(t, err)
 	var named bool
-	for i := range reads.Len() {
-		r := reads.Get(i)
+	for i := range len(reads) {
+		r := reads[i]
 		named = named || r.Who == "bob" && r.Kind == "item" && r.Title == "wlan" && r.At != ""
 	}
 	if !named {
 		t.Fatalf("reads %+v", reads)
 	}
-	pre, err := p.app.PreviewUnshare(v, c.ID)
+	pre, err := read[vaultapp.RemovalPreview](p.app.PreviewUnshare(v, c.AccountID))
 	must(t, err)
-	if pre.Unknown || pre.Changes.Len() != 0 || pre.Changes.Get(0) != nil {
+	if pre.Unknown || len(pre.Changes) != 0 {
 		t.Fatalf("preview %+v", pre)
 	}
-	list, err := p.app.UnshareVault(v, c.ID)
+	list, err := read[[]vaultapp.ExposedItem](p.app.UnshareVault(v, c.AccountID))
 	must(t, err)
-	if list.Len() != 1 || list.Get(0).Title != "wlan" {
+	if len(list) != 1 || list[0].Title != "wlan" {
 		t.Fatalf("bob could read %+v", list)
 	}
-	if _, err := p.app.UnshareVault(v, c.ID); err == nil {
+	if _, err := p.app.UnshareVault(v, c.AccountID); err == nil {
 		t.Fatal("removed twice")
 	}
-	if _, err := p.app.PreviewUnshare(v, c.ID); err == nil {
+	if _, err := p.app.PreviewUnshare(v, c.AccountID); err == nil {
 		t.Fatal("a preview for nobody")
 	}
-	if a, err = p.app.VaultAccess(v); err != nil || a.Candidates.Len() != 1 || a.Candidates.Get(0).Name != "bob" {
+	if a, err = read[vaultapp.VaultAccess](p.app.VaultAccess(v)); err != nil || len(a.Candidates) != 1 || a.Candidates[0].Name != "bob" {
 		t.Fatalf("access %+v %v", a, err)
-	}
-}
-
-// TestContactCheck: a changed key and a fork as the screen shows them.
-func TestContactCheck(t *testing.T) {
-	served := "11111 22222"
-	if got := *contactCheck(vaultapp.ContactCheck{Status: "key-changed", ServedSafetyNumber: &served}); got !=
-		(ContactCheck{Status: "key-changed", ServedSafetyNumber: served}) {
-		t.Fatalf("%+v", got)
-	}
-	fork := &vaultapp.ContactFork{Seq: 3}
-	if got := *contactCheck(vaultapp.ContactCheck{Status: "forked", Fork: fork}); got != (ContactCheck{Status: "forked", ForkSeq: 3}) {
-		t.Fatalf("%+v", got)
-	}
-	fork.Resolution = &vaultapp.LogPosition{Seq: 4, Hash: "ab"}
-	if got := *contactCheck(vaultapp.ContactCheck{Status: "forked", Fork: fork}); got !=
-		(ContactCheck{Status: "forked", ForkSeq: 3, Resolution: "ab", ResolutionSeq: 4}) {
-		t.Fatalf("%+v", got)
 	}
 }
 
@@ -163,17 +145,17 @@ func TestShareWithGroup(t *testing.T) {
 	p.pair()
 	v, err := p.app.CreateVault("Haus", "shared")
 	must(t, err)
-	a, err := p.app.VaultAccess(v)
+	a, err := read[vaultapp.VaultAccess](p.app.VaultAccess(v))
 	must(t, err)
-	if a.Groups.Len() != 1 || a.Groups.Get(1) != nil {
+	if len(a.Groups) != 1 {
 		t.Fatalf("groups %+v", a.Groups)
 	}
-	g := a.Groups.Get(0)
-	if g.Org != "Familie" || g.People.Len() != 1 || g.People.Get(0).ID == "" || g.Holding.Len() != 0 {
+	g := a.Groups[0]
+	if g.Org != "Familie" || len(g.People) != 1 || g.People[0].AccountID == "" || len(g.Holding) != 0 {
 		t.Fatalf("group %+v", g)
 	}
-	must(t, p.app.ShareVaultWithGroup(v, g.OrgID, g.GroupID, g.People.Get(0).ID, "write"))
-	if a, err = p.app.VaultAccess(v); err != nil || a.Members.Len() != 1 || a.Groups.Get(0).Holding.Len() != 1 {
+	must(t, p.app.ShareVaultWithGroup(v, g.OrgID, g.GroupID, g.People[0].AccountID, "write"))
+	if a, err = read[vaultapp.VaultAccess](p.app.VaultAccess(v)); err != nil || len(a.Members) != 1 || len(a.Groups[0].Holding) != 1 {
 		t.Fatalf("access %+v %v", a, err)
 	}
 }

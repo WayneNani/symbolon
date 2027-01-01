@@ -56,18 +56,12 @@ func TestAttachments(t *testing.T) {
 	// Uploads not committed within 24 hours are deleted.
 	open := rid()
 	is(t, "open upload", put(alice, open, 0, smallChunk, bigQuota), nil)
-	if n, err := w.st.PurgeAttachments(w.ctx); err != nil || n != 0 {
-		t.Fatalf("fresh upload purged: %d, %v", n, err)
-	}
-	if _, err := w.db.Admin.Exec(w.ctx, "update app.attachments set created_at = now() - interval '25 hours' where id = $1",
-		open); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := w.st.PurgeAttachments(w.ctx); err != nil || n != 1 {
-		t.Fatalf("old upload: %d, %v", n, err)
-	}
-	if n := w.count("select count(*) from app.attachment_chunks where attachment_id = $1", open); n != 0 {
-		t.Fatalf("chunks of the purged upload: %d", n)
+	for _, age := range []int{23, 25} {
+		w.exec("update app.attachments set created_at = now() - make_interval(hours => $1) where id = $2", age, open)
+		w.purge()
+		if n := w.count("select count(*) from app.attachment_chunks where attachment_id = $1", open); (n == 1) != (age < 24) {
+			t.Fatalf("chunks of an open upload after %d hours: %d", age, n)
+		}
 	}
 
 	// Purge of an item (TR-5).

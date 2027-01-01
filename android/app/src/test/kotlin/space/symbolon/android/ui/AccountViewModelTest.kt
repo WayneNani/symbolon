@@ -19,10 +19,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import space.symbolon.android.core.Blocker
 import space.symbolon.android.core.Deletion
 import space.symbolon.android.core.DeviceInfo
 import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.RequestDraft
+import space.symbolon.android.core.RequestField
 import space.symbolon.android.ui.FakeBackend.Companion.answer
 import space.symbolon.android.ui.FakeBackend.Companion.pastAccess
 import space.symbolon.android.ui.FakeBackend.Companion.sheet
@@ -219,7 +221,7 @@ class AccountViewModelTest {
         assertEquals(AccountScreen.Devices, state.screen)
         assertNull(state.account.codes)
         assertEquals(AccountTexts.CODES_STORED, state.message)
-        assertEquals(10, state.report?.recoveryRemaining)
+        assertEquals(10, state.report?.recoveryCodes?.remaining)
     }
 
     /** Whoever wrote the codes down has to know whether they count: three wrong ones, leaving, a failure, a lock. */
@@ -287,7 +289,7 @@ class AccountViewModelTest {
 
     @Test
     fun whatStopsTheDeletionIsNamed() = test {
-        b.refusal = Deletion(false, listOf("Haushalt", "Familie"), "", false)
+        b.refusal = Deletion(false, listOf(Blocker("Haushalt"), Blocker("Familie")), "", false)
         go { openDevices() }
         go { askDeleteAccount() }
         go { confirm("alice") }
@@ -366,7 +368,7 @@ class AccountViewModelTest {
 
     @Test
     fun createsARequest() = test {
-        val draft = RequestDraft("v", "WLAN", listOf("Passwort" to true), 168, 1, "geheim")
+        val draft = RequestDraft("v", "WLAN", listOf(RequestField("Passwort", true)), 168, 1, "geheim")
         assertFalse(draft.toString().contains("geheim"))
         go { openLinks() }
         go { openNewRequest() }
@@ -381,7 +383,7 @@ class AccountViewModelTest {
         assertEquals(2, state.account.requests.size)
         assertTrue(state.message!!.startsWith("Link kopiert."))
         // With an address the steps stay until the user goes on.
-        val mailed = RequestDraft("v", "WLAN", listOf("Passwort" to true), 168, 1, "", "jo@example.net")
+        val mailed = RequestDraft("v", "WLAN", listOf(RequestField("Passwort", true)), 168, 1, "", "jo@example.net")
         go { openNewRequest() }
         b.requestError = ErrorCode.NO_MAIL
         go { createRequest(mailed) }

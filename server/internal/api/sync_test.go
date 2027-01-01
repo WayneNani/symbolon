@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -24,6 +25,12 @@ import (
 // readMethods returns the methods that the contract allows in a Read.
 func readMethods() []string {
 	fd := (&symbolonv1.Query{}).ProtoReflect().Descriptor().Fields().ByName("method")
+	return fieldRules(fd).GetString().GetIn()
+}
+
+// writeMethods returns the methods that the contract allows in a Write.
+func writeMethods() []string {
+	fd := (&symbolonv1.Command{}).ProtoReflect().Descriptor().Fields().ByName("method")
 	return fieldRules(fd).GetString().GetIn()
 }
 
@@ -102,7 +109,7 @@ func TestReadRefusals(t *testing.T) {
 		"a write":   {list, {Method: symbolonv1connect.VaultServiceCreateVaultProcedure}},
 		"a Read":    {{Method: symbolonv1connect.SyncServiceReadProcedure}},
 		"no method": {{}},
-		"too long":  {{Method: list.GetMethod(), Request: randBytes(257)}},
+		"too long":  {{Method: list.GetMethod(), Request: randBytes(4097)}},
 	} {
 		_, err := read(qs...)
 		expect(t, name, err, connect.CodeInvalidArgument)
@@ -195,4 +202,195 @@ func TestReadTogether(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// TestWriteMethods: a Write holds only methods that exist and need a write privilege of a session.
+func TestWriteMethods(t *testing.T) {
+	methods := map[string]protoreflect.MethodDescriptor{}
+	for _, md := range appMethods(t) {
+		methods["/"+string(md.Parent().FullName())+"/"+string(md.Name())] = md
+	}
+	for _, m := range writeMethods() {
+		md, ok := methods[m]
+		if !ok {
+			t.Fatalf("no method %s", m)
+		}
+		if p := auth.Privilege(md); p != store.AccountWrite && p != store.VaultWrite {
+			t.Errorf("%s needs %q", m, p)
+		}
+	}
+}
+
+func command(t *testing.T, method string, m proto.Message) *symbolonv1.Command {
+	t.Helper()
+	q := query(t, method, m)
+	return &symbolonv1.Command{Method: q.GetMethod(), Request: q.GetRequest()}
+}
+
+// vaultCommands returns the commands of a new vault with a genesis, an item and a head after prev.
+func vaultCommands(t *testing.T, prev []byte) (store.ID, []*symbolonv1.Command) {
+	vault := randID()
+	g, _ := appendEntry(0, nil)
+	return vault, []*symbolonv1.Command{
+		command(t, symbolonv1connect.VaultServiceCreateVaultProcedure, &symbolonv1.CreateVaultRequest{VaultId: vault[:]}),
+		command(t, symbolonv1connect.VaultServiceAppendVaultLogEntryProcedure, &symbolonv1.AppendVaultLogEntryRequest{VaultId: vault[:], Entry: g}),
+		command(t, symbolonv1connect.VaultServicePutItemBlobsProcedure, &symbolonv1.PutItemBlobsRequest{VaultId: vault[:],
+			Blobs: []*symbolonv1.ItemBlob{{ItemId: randBytes(16), Blob: []byte("b")}}}),
+		command(t, symbolonv1connect.VaultServicePutHeadProcedure, &symbolonv1.PutHeadRequest{VaultId: vault[:], LogSeq: new(uint64(0)),
+			PrevHash: prev, HeadHash: randBytes(32), Head: []byte("h")}),
+	}
+}
+
+// TestWrite (04 SY-12): the writes see each other, the answers show them, and a refused one undoes all.
+func TestWrite(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	c := e.signUp("alice")
+	heads := func(vault store.ID) *symbolonv1.Query {
+		return query(t, symbolonv1connect.VaultServiceGetHeadsProcedure, &symbolonv1.GetHeadsRequest{VaultId: vault[:]})
+	}
+	vault, cs := vaultCommands(t, nil)
+	res := must(c.sync.Write(ctx, &symbolonv1.WriteRequest{Commands: cs,
+		Queries: []*symbolonv1.Query{heads(vault), heads(randID())}}))
+	a := res.GetAnswers()
+	if len(res.GetResponses()) != 4 || len(a) != 2 || a[1].Response != nil {
+		t.Fatalf("%d responses, answers %v", len(res.GetResponses()), a)
+	}
+	got := &symbolonv1.GetHeadsResponse{}
+	if err := proto.Unmarshal(a[0].GetResponse(), got); err != nil || len(got.GetHeads()) != 1 {
+		t.Fatalf("heads %v, %v", got, err)
+	}
+
+	vaults := func() int { return len(must(c.share.ListVaults(ctx, &symbolonv1.ListVaultsRequest{})).GetVaults()) }
+	lost, cs := vaultCommands(t, randBytes(32))
+	_, err := c.sync.Write(ctx, &symbolonv1.WriteRequest{Commands: cs})
+	_, alone := c.vault.PutHead(ctx, &symbolonv1.PutHeadRequest{VaultId: vault[:], LogSeq: new(uint64(0)), Seq: 5,
+		PrevHash: randBytes(32), HeadHash: randBytes(32), Head: []byte("h")})
+	if code(err) == 0 || code(alone) != connect.CodeFailedPrecondition {
+		t.Fatalf("the last write is refused: %v, alone %v", err, alone)
+	}
+	if n := vaults(); n != 1 {
+		t.Fatalf("%d vaults", n)
+	}
+	if n := must(rowCount(ctx, e, "select count(*) from app.log_entries where log_id = $1", lost)); n != 0 {
+		t.Fatalf("%d entries of the lost vault", n)
+	}
+	_, err = c.sync.Write(ctx, &symbolonv1.WriteRequest{Commands: append(cs[:1:1], cs[0])})
+	expect(t, "a taken id", err, connect.CodeAlreadyExists)
+
+	// A failure in the database is no refusal of a method, and nothing of it is told.
+	if _, err := e.db.Admin.Exec(ctx, "drop table app.vault_heads cascade"); err != nil {
+		t.Fatal(err)
+	}
+	_, cs = vaultCommands(t, nil)
+	_, err = c.sync.Write(ctx, &symbolonv1.WriteRequest{Commands: cs})
+	expect(t, "a broken database", err, connect.CodeInternal)
+	if n := vaults(); n != 1 {
+		t.Fatalf("%d vaults", n)
+	}
+	e.st.Close()
+	_, err = c.sync.Write(ctx, &symbolonv1.WriteRequest{Commands: cs})
+	if err == nil {
+		t.Fatal("written without a database")
+	}
+}
+
+func rowCount(ctx context.Context, e *env, sql string, args ...any) (n int, err error) {
+	return n, e.db.Admin.QueryRow(ctx, sql, args...).Scan(&n)
+}
+
+// TestWriteRefusals: what the contract does not allow is refused before anything is done.
+func TestWriteRefusals(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	c := e.signUp("alice")
+	put := func() *symbolonv1.Command {
+		return command(t, symbolonv1connect.AccountServicePutEnvelopeProcedure,
+			&symbolonv1.PutEnvelopeRequest{EnvelopeId: randBytes(16), Recipient: []byte("r"), Payload: []byte("p")})
+	}
+	list := &symbolonv1.Query{Method: symbolonv1connect.SharingServiceListVaultsProcedure}
+	for name, m := range map[string]*symbolonv1.WriteRequest{
+		"no command":  {Queries: []*symbolonv1.Query{list}},
+		"65":          {Commands: slices.Repeat([]*symbolonv1.Command{put()}, 65)},
+		"a read":      {Commands: []*symbolonv1.Command{put(), {Method: list.GetMethod()}}},
+		"a Write":     {Commands: []*symbolonv1.Command{{Method: symbolonv1connect.SyncServiceWriteProcedure}}},
+		"65 queries":  {Commands: []*symbolonv1.Command{put()}, Queries: slices.Repeat([]*symbolonv1.Query{list}, 65)},
+		"an encoding": {Commands: []*symbolonv1.Command{put(), {Method: put().GetMethod(), Request: []byte{0xff}}}},
+	} {
+		_, err := c.sync.Write(ctx, m)
+		expect(t, name, err, connect.CodeInvalidArgument)
+	}
+	if n := must(rowCount(ctx, e, "select count(*) from app.envelopes where account_id = $1", c.account)); n != 0 {
+		t.Fatalf("%d envelopes", n)
+	}
+}
+
+// TestWriteLimits: every command and every query counts against the limit per client address.
+func TestWriteLimits(t *testing.T) {
+	limit := ratelimit.New(0, 4)
+	e := newEnvWith(t, func(cfg *api.Config) { cfg.Requests = limit })
+	c := e.signUp("alice")
+	write := func(commands, queries int) error {
+		m := &symbolonv1.WriteRequest{}
+		for range commands {
+			m.Commands = append(m.Commands, command(t, symbolonv1connect.AccountServicePutEnvelopeProcedure,
+				&symbolonv1.PutEnvelopeRequest{EnvelopeId: randBytes(16), Recipient: []byte("r"), Payload: []byte("p")}))
+		}
+		for range queries {
+			m.Queries = append(m.Queries, &symbolonv1.Query{Method: symbolonv1connect.SharingServiceListVaultsProcedure})
+		}
+		_, err := c.sync.Write(context.Background(), m)
+		return err
+	}
+	expect(t, "2 of 4", write(2, 1), 0)
+	expect(t, "3 of 2", write(1, 3), connect.CodeResourceExhausted)
+	if n := must(rowCount(context.Background(), e, "select count(*) from app.envelopes where account_id = $1", c.account)); n != 2 {
+		t.Fatalf("%d envelopes", n)
+	}
+}
+
+// TestWriteRaces: devices that write to the same vaults never get anything but done or a lost race, and a lost race leaves
+// nothing behind.
+func TestWriteRaces(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	c := e.signUp("alice")
+	var vaults []store.ID
+	for range 2 {
+		v, cs := vaultCommands(t, nil)
+		must(c.sync.Write(ctx, &symbolonv1.WriteRequest{Commands: cs}))
+		vaults = append(vaults, v)
+	}
+	var done atomic.Int64
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for i := range 10 {
+				var cs []*symbolonv1.Command
+				for _, v := range vaults {
+					heads := must(c.vault.GetHeads(ctx, &symbolonv1.GetHeadsRequest{VaultId: v[:]})).GetHeads()
+					last := heads[len(heads)-1]
+					cs = append(cs, command(t, symbolonv1connect.VaultServicePutHeadProcedure, &symbolonv1.PutHeadRequest{VaultId: v[:],
+						LogSeq: new(uint64(0)), Seq: last.GetSeq() + 1, PrevHash: last.GetHeadHash(), HeadHash: randBytes(32), Head: []byte{byte(i)}}))
+				}
+				_, err := c.sync.Write(ctx, &symbolonv1.WriteRequest{Commands: cs})
+				switch code(err) {
+				case 0:
+					done.Add(1)
+				case connect.CodeAborted, connect.CodeAlreadyExists, connect.CodeFailedPrecondition:
+				default:
+					t.Errorf("got %v", err)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	for _, v := range vaults {
+		if n := must(rowCount(ctx, e, "select count(*) from app.vault_heads where vault_id = $1", v)); int64(n) != done.Load()+1 {
+			t.Errorf("%d heads after %d writes", n, done.Load())
+		}
+	}
+	if done.Load() == 0 {
+		t.Error("nobody won")
+	}
 }

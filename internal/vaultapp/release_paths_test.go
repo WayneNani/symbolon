@@ -133,8 +133,8 @@ func TestReleasePaths(t *testing.T) {
 		"agents.go",     /* the titles in the list of agents */
 		"agentsetup.go", /* the titles and fields an agent may be allowed to ask for */
 		"attachments.go", "autotype.go" /* the sequence of an item; the run uses releasableItem */, "bindings.go",
-		"brokers.go", /* the rules of a broker */
-		"devices.go",
+		"brokers.go",             /* the rules of a broker */
+		"devices.go", "early.go", /* the view during an operation: read like the session it was taken from */
 		"history.go", "imports.go", "items.go", "restore.go", "session.go", "settings.go",
 		"signin.go",   /* the logins of a place and those of a passkey's website */
 		"sshagent.go", /* settings of a key */

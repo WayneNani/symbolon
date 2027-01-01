@@ -127,7 +127,7 @@ class AgentTextsTest {
         assertEquals(emptyList<String>(), AgentTexts.changes(tok, tok))
         assertEquals(listOf("+ Neue Adresse: a.example.org", "− Adresse entfällt: api.forgejo.example.org",
             "− Kürzer: höchstens 15 min statt 12 h", "+ Der Agent bekommt den Wert selbst und kann ihn auch anderswo benutzen."),
-            AgentTexts.changes(tok, tok.copy(hosts = listOf("a.example.org"), windowSeconds = 900, plain = true)))
+            AgentTexts.changes(tok, tok.copy(destination = "a.example.org", windowSeconds = 900, plain = true)))
         val get = listOf(AgentRule(listOf("GET"), "/a"))
         assertEquals(listOf("+ Länger: höchstens 1 h statt 5 min", "− Erlaubt sind nur noch: GET /a"),
             AgentTexts.changes(db, db.copy(windowSeconds = 3_600, allow = get)))

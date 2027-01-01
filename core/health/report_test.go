@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"pgregory.net/rapid"
@@ -436,5 +438,22 @@ func TestCheckNoBreachCheck(t *testing.T) {
 	f := findings(r)["org"]
 	if f.Exposed != 0 || !f.Weak || r.Leak != LeakChecked {
 		t.Fatalf("%+v %v", f, r.Leak)
+	}
+}
+
+// TestKeptStrength (HE-11): the caller's estimate takes the place of the computation, and only for an item with a password.
+func TestKeptStrength(t *testing.T) {
+	a, b := login(1, "a", strong, "password"), login(2, "b", "")
+	if got, want := Strength(a.Plain), Estimate("password"); got != want {
+		t.Fatalf("strength %v, want %v", got, want)
+	}
+	want := Check(context.Background(), []Input{a, b}, Options{Now: now})
+	var calls atomic.Int64
+	kept := func(x Input) Input {
+		x.Strength = func() float64 { calls.Add(1); return Strength(x.Plain) }
+		return x
+	}
+	if got := Check(context.Background(), []Input{kept(a), kept(b)}, Options{Now: now}); !reflect.DeepEqual(got, want) || calls.Load() != 1 {
+		t.Fatalf("%+v, want %+v, %d calls", got, want, calls.Load())
 	}
 }

@@ -30,6 +30,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.lifecycle.viewModelScope
@@ -712,21 +713,64 @@ class ScreensTest {
         assertTrue(b.calls.toString(), "accept aaaaaaaa01 mara" in b.calls)
     }
 
-    /** The account's agents: what each may ask for, and the revocation after a question (spec/23 AG-5). */
+    /** The account's agents (spec/23 AG-5): a new access after its question, and the revocation. */
     @Test
-    fun agentListAndRevocation() {
-        val b = FakeBackend().apply { agentList = listOf(FakeBackend.agentInfo); unlock() }
+    fun agentRightsAndRevocation() {
+        val b = FakeBackend().apply {
+            agentList = listOf(FakeBackend.agentInfo)
+            agentChoices = FakeBackend.agentChoices
+            unlock()
+        }
         show(b)
         waitForHeading("Tresor")
-        fromMenu("Sicherheit", Texts.AGENT_LIST_TITLE)
-        waitFor(Texts.AGENT_LIST_HINT)
-        compose.onNodeWithText(Texts.AGENT_SEES).assertIsDisplayed()
+        fromMenu("Sicherheit", AgentTexts.TITLE)
+        waitFor(AgentTexts.HINT)
         screen("18-agents")
-        compose.onNodeWithText("Widerrufen …").performClick()
+        compose.onNodeWithText("claude-ci").performClick()
+        waitFor(AgentTexts.EACH)
+        compose.onNodeWithText(AgentTexts.SEES).assertIsDisplayed()
+        screen("18-agent-rights")
+        compose.onNodeWithText(AgentTexts.ADD).performClick()
+        waitFor(AgentTexts.FOREIGN)
+        screen("18-agent-pick")
+        compose.onNodeWithText("Bau-Token").performClick()
+        waitForHeading("Bau-Token")
+        scrollTo(hasText("Weiter")).assertIsNotEnabled()
+        scrollTo(hasText(AgentTexts.ADD_HOST)).performTextInput("ci.example.org")
+        compose.onNodeWithContentDescription("Adresse übernehmen").performClick()
+        waitFor("ci.example.org")
+        screen("18-agent-access")
+        scrollTo(hasText("Weiter")).performClick()
+        waitFor("Zugriff erlauben?")
+        screen("18-agent-question")
+        compose.onNodeWithText("Erlauben").performClick()
+        waitFor(AgentTexts.EACH)
+        assertTrue(b.calls.toString(), "agent-set  bau-token [ci.example.org]" in b.calls)
+
+        scrollTo(hasText("${AgentTexts.revoke(FakeBackend.agentInfo)} …")).performClick()
         waitFor("„claude-ci“ widerrufen?")
         compose.onNodeWithText("Widerrufen").performClick()
-        waitFor(Texts.AGENT_LIST_EMPTY)
+        waitFor(AgentTexts.EMPTY)
         assertTrue(b.calls.toString(), "revoke v:agent" in b.calls)
+    }
+
+    /** A request the agent's record does not allow (spec/23 AG-31) is shown without a decision and leads to the rights. */
+    @Test
+    fun refusedAgentRequest() {
+        val b = FakeBackend().apply {
+            agentsRefused = listOf(FakeBackend.agentRefusal)
+            agentList = listOf(FakeBackend.agentInfo)
+            unlock()
+        }
+        show(b)
+        waitForHeading("Tresor")
+        fromMenu("Sicherheit", AppViewModel.AGENTS_MENU)
+        waitFor(AgentTexts.why(FakeBackend.agentRefusal))
+        compose.onNodeWithText("Freigeben").assertDoesNotExist()
+        screen("18-agent-refused")
+        scrollTo(hasText(AgentTexts.RIGHTS)).performClick()
+        waitFor(AgentTexts.EACH)
+        assertTrue(b.calls.toString(), b.calls.none { it.startsWith("agent") })
     }
 
     /** A new vault from the list of vaults; its name is explained when it does not work. */

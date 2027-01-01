@@ -9,8 +9,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
+import space.symbolon.android.core.AgentChoice
 import space.symbolon.android.core.AgentInfo
+import space.symbolon.android.core.AgentRefusal
 import space.symbolon.android.core.AgentRequest
+import space.symbolon.android.core.AgentRequests
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.BackendException
 import space.symbolon.android.core.Backup
@@ -98,7 +101,7 @@ sealed interface Screen {
     /** The approval of the open agent requests, one at a time (spec/23 AG-10). */
     data object Agents : Screen
 
-    /** The account's agents and their revocation (spec/23 AG-5). */
+    /** The account's agents (spec/23 AG-5); [AgentScreen] shows one. */
     data object AgentList : Screen
 
     /** Vaults whose owner the user did not accept (spec/05 SH-11), and the acceptance of the owner of one. */
@@ -252,7 +255,12 @@ data class UiState(
     val idpOrgs: List<IdpOrg> = emptyList(),
     /** The open agent requests this device checked (spec/23 AG-9), oldest first. */
     val agents: List<AgentRequest> = emptyList(),
+    /** The open requests that the agents' records do not allow (AG-31). */
+    val agentsRefused: List<AgentRefusal> = emptyList(),
     val agentList: List<AgentInfo> = emptyList(),
+    /** What the agent on screen may be allowed to ask for, and the access that is being changed. */
+    val agentChoices: List<AgentChoice> = emptyList(),
+    val agentForm: AgentForm? = null,
 
     /** The tab the user came from: back goes there. */
     val fromMenu: Screen.Group? = null,
@@ -596,6 +604,7 @@ class AppViewModel(
                 toVault()
             }
             is OrgScreen -> backFromOrg(this, s)
+            is AgentScreen -> backFromAgent(this, s)
             EmergencyScreen.Setup -> leaveTo(EmergencyScreen.Overview)
             else -> Unit
         }
@@ -630,7 +639,7 @@ class AppViewModel(
     /** Without what the pages show. */
     private fun UiState.left() = copy(trash = emptyList(), report = null, settings = null, alerts = emptyList(),
         transparency = null, confirm = null, links = emptyList(), pairRequest = null, idpOrgs = emptyList(), agentShown = null,
-        agentArmed = false, agentList = emptyList(), waiting = emptyList(), waitingNext = "", acceptProblem = null,
+        agentArmed = false, agentList = emptyList(), agentChoices = emptyList(), agentForm = null, waiting = emptyList(), waitingNext = "", acceptProblem = null,
         account = AccountState(), sharing = SharingState())
 
     fun toggleReveal(fieldId: String) = launch {
@@ -814,8 +823,8 @@ class AppViewModel(
                 reloadLinks(this)
             }
             is Confirm.RevokeAgent -> {
-                if (call { backend.revokeAgent(c.agent.id) } != null) tell(Texts.agentRevoked(c.agent))
-                reloadAgentList() // also after a failure: the server may refuse the agent already
+                if (call { backend.revokeAgent(c.agent.id) } != null) tell(AgentTexts.revoked(c.agent))
+                showAgent(this, c.agent.id) // also after a failure: the server may refuse the agent already
             }
             is Confirm.Unshare -> {
                 val items = call { backend.unshareVault(c.vaultId, c.people.map { it.id }) }
@@ -827,6 +836,7 @@ class AppViewModel(
             is OrgConfirm -> changeOrg(this, c)
             is EmergencyConfirm -> changeEmergency(this, c)
             is AccountConfirm -> changeAccount(this, c, typed)
+            is AgentConfirm -> changeAgent(this, c)
             is RequestConfirm -> changeRequest(this, c, typed)
             is RefuseRequest -> refuse(this, c.alert)
             ReuploadLost -> reupload(this)
@@ -1384,10 +1394,10 @@ class AppViewModel(
         } catch (_: BackendException) {
             return // locked or the server unreachable: the menu and the next check show them
         }
-        if (!show { it.copy(agents = list) }) return
+        if (!show { it.copy(agents = list.open, agentsRefused = list.refused) }) return
         if (state.value.screen == Screen.Agents) {
             showAgents(list)
-        } else if (open && list.isNotEmpty() && state.value.screen == Screen.Vault) {
+        } else if (open && list.open.isNotEmpty() && state.value.screen == Screen.Vault) {
             goTo(Screen.Agents)
             showAgents(list)
             startAgentPoll()
@@ -1399,10 +1409,10 @@ class AppViewModel(
      * hash (a new one, or one swapped under the shown id) is a new screen: "Freigeben" is armed only after
      * [AGENT_ARM_MS].
      */
-    private fun Action.showAgents(list: List<AgentRequest>) {
+    private fun Action.showAgents(list: AgentRequests) {
         val shown = state.value.agentShown
-        val next = list.firstOrNull { it.hash == shown?.hash } ?: list.firstOrNull()
-        if (!show { it.copy(agents = list) }) return
+        val next = list.open.firstOrNull { it.hash == shown?.hash } ?: list.open.firstOrNull()
+        if (!show { it.copy(agents = list.open, agentsRefused = list.refused) }) return
         if (next?.hash == shown?.hash) return
         agentArmJob?.cancel()
         show { it.copy(agentShown = next, agentArmed = false) }
@@ -1454,21 +1464,6 @@ class AppViewModel(
         }
         val list = call { backend.agentRequests() } ?: return@launch
         showAgents(list)
-    }
-
-    fun openAgentList() = launch {
-        val l = call { backend.agents() } ?: return@launch
-        goTo(Screen.AgentList) { it.copy(agentList = l) }
-    }
-
-    private suspend fun Action.reloadAgentList() {
-        val l = call { backend.agents() } ?: return
-        show { it.copy(agentList = l) }
-    }
-
-    fun askRevokeAgent(id: String) {
-        val a = state.value.agentList.firstOrNull { it.id == id } ?: return
-        action().show { it.copy(confirm = Confirm.RevokeAgent(a)) }
     }
 
     // Vaults, contacts and sharing (spec/05 §8, §9), as the desktop app. A result counts only for the vault or the
@@ -1727,7 +1722,7 @@ class AppViewModel(
     internal suspend fun <T> Action.call(f: () -> T): T? = call({ messageOf(it) }, f)
 
     companion object {
-        private const val SAVE_CUT_OFF =
+        internal const val SAVE_CUT_OFF =
             "Symbolon wurde beim Speichern gesperrt. Prüfe nach dem Entsperren, ob die Änderung da ist."
 
         const val MIN_TOTP_WAIT = 250L

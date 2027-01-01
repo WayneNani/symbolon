@@ -76,9 +76,12 @@ export function hostOf(text: string): string {
 function rulesOf(text: string): AgentRule[] {
   return text
     .split('\n')
-    .map(words)
-    .filter((line) => line.length > 0)
-    .map((line) => ({ methods: line.slice(0, -1).map((m) => m.toUpperCase()), path: line.at(-1) as string }));
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .map((line) => {
+      const path = line.split(/\s/).at(-1) as string; // may hold a comma
+      return { methods: words(line.slice(0, -path.length)).map((m) => m.toUpperCase()), path };
+    });
 }
 
 function words(text: string): string[] {

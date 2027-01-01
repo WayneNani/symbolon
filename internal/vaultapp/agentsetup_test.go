@@ -97,6 +97,11 @@ func TestRegisterAgent(t *testing.T) {
 	bad("no end to keep but -2", func(d *AgentDraft) { d.ExpiresDays = -2 }, CodeInvalid)
 	bad("too long", func(d *AgentDraft) { d.ExpiresDays = maxExpiresDays + 1 }, CodeInvalid)
 	bad("no vault", func(d *AgentDraft) { d.VaultID = "x" }, CodeNotFound)
+	bad("a second secret that is gone", func(d *AgentDraft) {
+		gone := d.Secrets[0]
+		gone.Handle, gone.ItemID = "gone", itemID(key{vault: x.app.s.vaults[0].id, item: logs.NewID()})
+		d.Secrets = append(d.Secrets[:1:1], gone)
+	}, CodeNotFound)
 	bad("no secrets", func(d *AgentDraft) { d.Secrets = nil }, CodeInvalid)
 	bad("no window", func(d *AgentDraft) { d.Secrets[0].WindowSeconds = 0 }, CodeInvalid)
 	bad("no item", func(d *AgentDraft) { d.Secrets[0].ItemID = "x" }, CodeInvalid)
@@ -188,8 +193,7 @@ func TestRegisterAgentAgain(t *testing.T) {
 	other, err := x.b.CreateVault("Projekt", "shared", "")
 	must(t, err)
 	elsewhere := draft
-	elsewhere.VaultID, elsewhere.Secrets = other, []AgentSecretDraft{draft.Secrets[0]}
-	elsewhere.Secrets[0].ItemID = x.token(other, "GitHub")
+	elsewhere.VaultID = other
 	wantCode(t, x.b.SaveAgent(elsewhere), CodeInvalid)
 	if len(w.net.asking) != 1 {
 		t.Fatal("the machine waits no longer")
@@ -342,4 +346,88 @@ func TestAgentChoices(t *testing.T) {
 	x.app.s.stopped = map[logs.ID]sync.Contradiction{vault: {}}
 	_, err = x.b.GetAgentChoices(vault.String())
 	wantCode(t, err, CodeNotFound)
+}
+
+// TestChangeAgentSecret: the phone changes one secret at a time and leaves the others as they are, also one whose item is
+// gone. Nothing is written over a record that changed since.
+func TestChangeAgentSecret(t *testing.T) {
+	w, x := paired(t)
+	w.agentOf(t)
+	_, err := x.b.SyncNow()
+	must(t, err)
+	m := NewMobile(x.app)
+	now := func() AgentView {
+		t.Helper()
+		list, err := x.b.GetAgents()
+		must(t, err)
+		return list[0]
+	}
+	a := now()
+	before := a.Secrets
+	item := x.token(a.VaultID, "GitHub")
+	d := &AgentSecretDraft{Handle: "github", ItemID: item, Hosts: []string{"api.github.com"}, WindowSeconds: 900}
+	must(t, m.ChangeAgentSecret(a.ID, a.Revision, "", d))
+	for _, err := range []error{m.ChangeAgentSecret(a.ID, a.Revision, "github", nil), m.SetAgentExpiry(a.ID, a.Revision, 30)} {
+		wantCode(t, err, CodeChanged)
+	}
+	a = now()
+	if len(a.Secrets) != len(before)+1 || a.Name != "claude-ci" || a.ExpiresAt != "" {
+		t.Fatalf("added %+v", a)
+	}
+	wantCode(t, m.ChangeAgentSecret(a.ID, a.Revision, "", d), CodeInvalid) // the handle is taken
+	for _, h := range []string{"a", "zz"} {                                // no such secret, sorted before and after the others
+		wantCode(t, m.ChangeAgentSecret(a.ID, a.Revision, h, nil), CodeInvalid)
+	}
+	wantCode(t, m.ChangeAgentSecret(a.ID, a.Revision, "github", &AgentSecretDraft{Handle: "github", ItemID: item, WindowSeconds: 900}),
+		CodeInvalid) // no host
+	wantCode(t, m.ChangeAgentSecret(a.ID, a.Revision, "github", &AgentSecretDraft{Handle: before[0].Handle, Broker: true}), CodeInvalid)
+	wantCode(t, m.ChangeAgentSecret("", "", "", d), CodeNotFound)
+	wantCode(t, m.SetAgentExpiry(a.ID, a.Revision, maxExpiresDays+1), CodeInvalid)
+	if now().Revision != a.Revision {
+		t.Fatal("a refused change was written")
+	}
+
+	must(t, x.b.MoveToTrash(before[0].ItemID)) // does not hold up a change of the other one
+	gone := &AgentSecretDraft{Handle: "gone", ItemID: before[0].ItemID, Hosts: []string{"example.org"}, WindowSeconds: 900}
+	if m.ChangeAgentSecret(a.ID, a.Revision, "", gone) == nil || now().Revision != a.Revision {
+		t.Fatal("a new access to an item in the trash")
+	}
+	d.Handle, d.Hosts, d.Plain = "gh", append(d.Hosts, "github.com"), true
+	must(t, m.ChangeAgentSecret(a.ID, a.Revision, "github", d))
+	a = now()
+	i := slices.IndexFunc(a.Secrets, func(s AgentSecretView) bool { return s.Handle == "gh" })
+	if len(a.Secrets) != len(before)+1 || i < 0 || a.Secrets[i].Destination != "api.github.com, github.com" || !a.Secrets[i].Plain ||
+		a.Secrets[i].WindowSeconds != 900 || slices.ContainsFunc(a.Secrets, func(s AgentSecretView) bool { return s.Handle == "github" }) {
+		t.Fatalf("changed %+v", a.Secrets)
+	}
+	must(t, m.SetAgentExpiry(a.ID, a.Revision, 30))
+	if a = now(); a.ExpiresAt == "" {
+		t.Fatal("no end")
+	}
+	for _, s := range before {
+		must(t, m.ChangeAgentSecret(a.ID, a.Revision, s.Handle, nil))
+		a = now()
+	}
+	if len(a.Secrets) != 1 || a.Secrets[0].Handle != "gh" || a.ExpiresAt == "" {
+		t.Fatalf("removed %+v", a)
+	}
+	wantCode(t, m.ChangeAgentSecret(a.ID, a.Revision, "gh", nil), CodeInvalid) // the last one
+	must(t, m.SetAgentExpiry(a.ID, a.Revision, 0))
+	if a = now(); a.ExpiresAt != "" {
+		t.Fatal("still an end")
+	}
+
+	// Another device takes rights away and this one learns it from its own refused change: the second try, over what it
+	// then shows, does not bring them back.
+	k, err := parseItemID(a.ID)
+	must(t, err)
+	rec := *x.app.s.entries[k].plain.Agent
+	rec.Secrets = slices.Clone(rec.Secrets)
+	rec.Secrets[0].Hosts, rec.Secrets[0].Plain = []string{"github.com"}, false
+	w.phone.put(k.vault, k.item, &items.Plain{Type: items.TypeAgent, Title: "neu", Agent: &rec})
+	wantCode(t, m.SetAgentExpiry(a.ID, a.Revision, 30), CodeChanged)
+	must(t, m.SetAgentExpiry(a.ID, now().Revision, 30))
+	if a = now(); a.Name != "neu" || a.ExpiresAt == "" || a.Secrets[0].Plain || a.Secrets[0].Destination != "github.com" {
+		t.Fatalf("rights came back: %+v", a)
+	}
 }

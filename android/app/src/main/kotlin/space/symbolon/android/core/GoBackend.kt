@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import space.symbolon.mobile.AgentRuleList
 import space.symbolon.mobile.App
 import space.symbolon.mobile.Clipboard
 import space.symbolon.mobile.KeyStore
@@ -521,22 +522,27 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
 
     override fun cancelIdpLogin() = call { app.cancelIdPLogin() }
 
-    override fun agentRequests(): List<AgentRequest> = call {
+    override fun agentRequests(): AgentRequests = call {
         val l = app.agentRequests()
-        (0 until l.len().toInt()).map { i ->
+        val refused = l.refused()
+        AgentRequests((0 until l.len().toInt()).map { i ->
             val r = l.get(i.toLong())
-            val rules = r.allow
             AgentRequest(
                 id = r.id, hash = r.hash, confirm = r.confirm, agent = r.agent, agentFingerprint = r.agentFingerprint,
                 secret = r.secret, field = r.field, handle = r.handle, destination = r.destination, mode = r.mode,
                 windowSeconds = r.windowSeconds.toInt(),
-                allow = (0 until rules.len().toInt()).map { j ->
-                    val rule = rules.get(j.toLong())
-                    AgentRule(strings(rule.methods), rule.path)
-                },
+                allow = rules(r.allow),
                 broker = r.broker, sshKey = r.sshKey, totp = r.totp, purpose = r.purpose, requestedAt = r.requestedAt,
             )
-        }
+        }, (0 until refused.len().toInt()).map { i ->
+            val r = refused.get(i.toLong())
+            AgentRefusal(r.agentID, r.agent, r.handle, r.secret, r.destination, r.reason, r.purpose)
+        })
+    }
+
+    private fun rules(l: AgentRuleList): List<AgentRule> = (0 until l.len().toInt()).map { i ->
+        val r = l.get(i.toLong())
+        AgentRule(strings(r.methods), r.path)
     }
 
     override fun decideAgent(id: String, hash: String, approve: Boolean) = call { app.decideAgent(id, hash, approve) }
@@ -550,10 +556,34 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
             val secrets = a.secrets
             AgentInfo(a.id, a.name, a.fingerprint, a.vault, a.state, a.expiresAt, (0 until secrets.len().toInt()).map { j ->
                 val s = secrets.get(j.toLong())
-                AgentSecretInfo(s.handle, s.secret, s.destination, s.plain, s.windowSeconds.toInt())
-            })
+                AgentSecretInfo(s.handle, s.secret, s.destination.split(", "), s.plain, s.windowSeconds.toInt(), s.itemID, s.field,
+                    s.totp, s.broker, rules(s.allow))
+            }, a.vaultID, a.revision)
         }
     }
+
+    override fun agentChoices(vaultId: String): List<AgentChoice> = call {
+        val l = app.agentChoices(vaultId)
+        (0 until l.len().toInt()).map { i ->
+            val c = l.get(i.toLong())
+            val fields = (0 until c.fieldCount().toInt()).map { j -> c.field(j.toLong()).let { AgentField(it.name, it.short) } }
+            AgentChoice(c.itemID, c.title, fields, c.totp, c.foreign)
+        }
+    }
+
+    override fun setAgentSecret(agentId: String, revision: String, handle: String, secret: AgentSecretInfo) = call {
+        val d = Mobile.newAgentSecretDraft(secret.handle, secret.itemId, secret.field, secret.totp, secret.plain,
+            secret.windowSeconds.toLong())
+        for (h in secret.hosts) d.addHost(h)
+        for (r in secret.allow) d.addRule(r.methods.joinToString(","), r.path)
+        app.setAgentSecret(agentId, revision, handle, d)
+    }
+
+    override fun removeAgentSecret(agentId: String, revision: String, handle: String) =
+        call { app.removeAgentSecret(agentId, revision, handle) }
+
+    override fun setAgentExpiry(agentId: String, revision: String, days: Int) =
+        call { app.setAgentExpiry(agentId, revision, days.toLong()) }
 
     override fun contacts(): List<Contact> = call {
         val l = app.contacts()

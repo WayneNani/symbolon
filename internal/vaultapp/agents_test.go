@@ -390,7 +390,7 @@ func TestMobileAgentRequests(t *testing.T) {
 	must(t, err)
 	none, err := m.AgentRequests()
 	must(t, err)
-	if none == nil || len(none) != 0 {
+	if none.Open == nil || len(none.Open)+len(none.Refused) != 0 {
 		t.Fatalf("no requests: %#v", none)
 	}
 	if after, err := x.b.GetSyncStatus(); err != nil || *after.LastSync != *before.LastSync {
@@ -399,10 +399,22 @@ func TestMobileAgentRequests(t *testing.T) {
 	ag := w.agentOf(t)
 	w.clock.advance(agentSyncEvery)
 	r1 := w.ask(t, ag, "api.example.org")
-	w.ask(t, ag, "evil.example.org") // refused by the record (AG-9): not listed
+	evil := w.ask(t, ag, "evil.example.org") // refused by the record (AG-9): only shown
+	w.askFor(t, ag, agent.Params{Handle: "forgejo", Hosts: []string{"api.example.org"}, Mode: agent.ModePlain, Window: 60})
 	r2 := w.askFor(t, ag, agent.Params{Handle: "forgejo", Hosts: []string{"api.example.org"}, Mode: agent.ModeProxy, Window: 60})
-	got, err := m.AgentRequests()
+	rs, err := m.AgentRequests()
 	must(t, err)
+	agents, err := x.b.GetAgents()
+	must(t, err)
+	refused := AgentRefusal{AgentID: agents[0].ID, Agent: "claude-ci", Handle: "forgejo", Secret: agents[0].Secrets[0].Secret,
+		Destination: "evil.example.org", Reason: "host", Purpose: evil.Purpose}
+	plain := refused
+	plain.Destination, plain.Reason, plain.Purpose = "api.example.org", "plain", ""
+	if refused.Secret == "" || refused.Purpose == "" || !slices.Equal(rs.Refused, []AgentRefusal{refused, plain}) {
+		t.Fatalf("refused %+v", rs.Refused)
+	}
+	wantCode(t, m.DecideAgent(evil.Request.String(), logs.Hash(evil.Hash()).String(), true), CodeUnknown)
+	got := rs.Open
 	if len(got) != 2 || got[0].ID != r1.Request.String() || got[1].ID != r2.Request.String() ||
 		got[0].Confirm != r1.ConfirmCode() || got[1].Confirm != r2.ConfirmCode() || got[1].Purpose != "" {
 		t.Fatalf("requests %+v", got)
@@ -430,7 +442,7 @@ func TestMobileAgentRequests(t *testing.T) {
 	if _, err := agent.OpenDecision(ag.Identity().Keys(), w.phone.d.Log(), r2, env); !ready || !errors.Is(err, agent.ErrDenied) {
 		t.Fatalf("denial: %v", err)
 	}
-	if left, err := m.AgentRequests(); err != nil || len(left) != 0 {
+	if left, err := m.AgentRequests(); err != nil || len(left.Open) != 0 || len(left.Refused) != 2 {
 		t.Fatalf("after the decisions: %+v %v", left, err)
 	}
 	must(t, x.b.Lock())

@@ -7,9 +7,13 @@ import space.symbolon.android.core.Account
 import space.symbolon.android.core.AccountChange
 import space.symbolon.android.core.AccountFork
 import space.symbolon.android.core.AccountHistory
+import space.symbolon.android.core.AgentChoice
+import space.symbolon.android.core.AgentField
 import space.symbolon.android.core.AgentHint
 import space.symbolon.android.core.AgentInfo
+import space.symbolon.android.core.AgentRefusal
 import space.symbolon.android.core.AgentRequest
+import space.symbolon.android.core.AgentRequests
 import space.symbolon.android.core.AgentRule
 import space.symbolon.android.core.AgentSecretInfo
 import space.symbolon.android.core.Alert
@@ -1002,6 +1006,10 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
 
     /** The open agent requests, oldest first. */
     var agents: List<AgentRequest> = emptyList()
+    var agentsRefused: List<AgentRefusal> = emptyList()
+
+    /** What the listing of them fails with. */
+    var agentsError: ErrorCode? = null
 
     /** The request the core finds under an id at the next decision instead of the listed one (AG-10). */
     var agentSwap: AgentRequest? = null
@@ -1010,10 +1018,11 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     var decideError: ErrorCode? = null
     var agentListings = 0
 
-    override fun agentRequests(): List<AgentRequest> {
+    override fun agentRequests(): AgentRequests {
         locked()
         agentListings++
-        return agents
+        agentsError?.let { throw BackendException(it) }
+        return AgentRequests(agents, agentsRefused)
     }
 
     override fun decideAgent(id: String, hash: String, approve: Boolean) {
@@ -1047,6 +1056,36 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         locked()
         return agentList
     }
+
+    var agentChoices: List<AgentChoice> = emptyList()
+
+    /** What a change of an agent fails with. */
+    var agentError: ErrorCode? = null
+
+    override fun agentChoices(vaultId: String): List<AgentChoice> {
+        locked()
+        return if (vaultId == "v") agentChoices else throw BackendException(ErrorCode.NOT_FOUND)
+    }
+
+    private fun changeAgent(id: String, revision: String, call: String, change: (AgentInfo) -> AgentInfo) {
+        locked()
+        calls += call
+        agentError?.let { throw BackendException(it) }
+        val a = agentList.firstOrNull { it.id == id } ?: throw BackendException(ErrorCode.NOT_FOUND)
+        if (a.revision != revision) throw BackendException(ErrorCode.CHANGED)
+        agentList = agentList - a + change(a).copy(revision = "$revision+")
+    }
+
+    override fun setAgentSecret(agentId: String, revision: String, handle: String, secret: AgentSecretInfo) =
+        changeAgent(agentId, revision, "agent-set $handle ${secret.handle} ${secret.hosts}") { a ->
+            a.copy(secrets = a.secrets.filter { it.handle != handle } + secret)
+        }
+
+    override fun removeAgentSecret(agentId: String, revision: String, handle: String) =
+        changeAgent(agentId, revision, "agent-remove $handle") { a -> a.copy(secrets = a.secrets.filter { it.handle != handle }) }
+
+    override fun setAgentExpiry(agentId: String, revision: String, days: Int) =
+        changeAgent(agentId, revision, "agent-expire $days") { it.copy(expiresAt = if (days == 0) "" else "in $days") }
 
     // Vaults, contacts and sharing (spec/05 §8, §9).
 
@@ -1390,10 +1429,21 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         val agentInfo = AgentInfo(
             id = "v:agent", name = "claude-ci", fingerprint = "B4NK-7Q2M-XW3C-9TJD-5ZPF-6HRA-8EGV", vault = "Privat",
             state = "active", expiresAt = "", secrets = listOf(
-                AgentSecretInfo("forgejo", "Forgejo token", "api.forgejo.example.org", false, 43_200),
-                AgentSecretInfo("db", "Datenbank", "db.example.org", true, 300),
+                AgentSecretInfo("forgejo", "Forgejo token", listOf("api.forgejo.example.org"), false, 43_200, "v:tok"),
+                AgentSecretInfo("db", "Datenbank", listOf("db.example.org"), true, 300, "v:db"),
             ),
+            vaultId = "v", revision = "r1",
         )
+
+        /** What the agent's vault offers: a token, a short password with a one-time code, and an item of somebody else. */
+        val agentChoices = listOf(
+            AgentChoice("v:build", "Bau-Token", listOf(AgentField("", false), AgentField("Name", true)), totp = false, foreign = false),
+            AgentChoice("v:db", "Datenbank", listOf(AgentField("", true)), totp = true, foreign = false),
+            AgentChoice("v:tok", "Forgejo token", listOf(AgentField("", false)), totp = false, foreign = false),
+            AgentChoice("v:web", "Web-Hosting", listOf(AgentField("", false)), totp = false, foreign = true),
+        )
+
+        val agentRefusal = AgentRefusal("v:agent", "claude-ci", "forgejo", "Forgejo token", "uploads.example.org", "host", "Release hochladen")
 
         /** A token for symbolon-proxy with two allow rules (the desktop's sample request). */
         val proxyRequest = AgentRequest(

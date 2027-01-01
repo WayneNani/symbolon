@@ -122,7 +122,7 @@ func (s *session) agentChoices(vaultID string) ([]AgentChoice, error) {
 		if k.vault != vault {
 			continue
 		}
-		c := AgentChoice{ItemID: itemID(k), Title: e.plain.Title, Fields: []AgentField{},
+		c := AgentChoice{ItemID: itemID(k), Title: s.titleOf(k), Fields: []AgentField{},
 			Foreign: logs.ID(e.rev.Header.Author.Account) != s.d.Log().Account()}
 		add := func(name string) {
 			if v, err := agent.Value(e.plain, name); err == nil {
@@ -180,73 +180,110 @@ func (s *session) agentSecret(vault logs.ID, d AgentSecretDraft, old []items.Age
 
 // agentRecord returns the record that a draft changes and its item, or an empty one of the machine compared last. Only a record
 // of this account counts (AG-6): what another member of the vault wrote is never taken over.
-func (s *session) agentRecord(d AgentDraft) (key, *items.AgentRecord, error) {
+// It is the record of the revision that the engine holds, which the index of the session can lag behind.
+func (s *session) agentRecord(d AgentDraft) (agent.Found, error) {
 	if d.AgentID != "" {
 		e, err := s.item(d.AgentID)
 		if err != nil {
-			return key{}, nil, err
+			return agent.Found{}, err
 		}
 		if !isAgent(e) {
-			return key{}, nil, CodeInvalid
+			return agent.Found{}, CodeInvalid
 		}
 		found, _, err := s.layer().AgentOf(s.agentVaults(), logs.ID(e.plain.Agent.ID))
 		if err == nil && found.Item != e.item {
 			err = CodeInvalid
 		}
-		return e.key, e.plain.Agent, err
+		return found, err
 	}
 	vault, ok := parseID(d.VaultID)
 	if !ok || s.machine == nil {
-		return key{}, nil, CodeNotFound
+		return agent.Found{}, CodeNotFound
 	}
 	found, known, err := s.layer().AgentOf(s.agentVaults(), s.machine.Machine)
 	if err != nil {
-		return key{}, nil, err
+		return agent.Found{}, err
 	}
 	if known { // a registration that broke off after the record was written
 		if found.Vault != vault {
-			return key{}, nil, CodeInvalid
+			return agent.Found{}, CodeInvalid
 		}
-		return key{vault: vault, item: found.Item}, found.Record, nil
+		return found, nil
 	}
 	kid := s.machine.Bundle.Kid()
-	return key{vault: vault, item: logs.NewID()}, &items.AgentRecord{ID: items.ID(s.machine.Machine), Kid: kid[:]}, nil
+	return agent.Found{Vault: vault, Item: logs.NewID(),
+		Record: &items.AgentRecord{ID: items.ID(s.machine.Machine), Kid: kid[:]}}, nil
 }
 
 // saveAgent writes the record of a new or an existing agent.
 func (s *session) saveAgent(ctx context.Context, d AgentDraft) error {
-	name := strings.TrimSpace(d.Name)
-	if d.ExpiresDays < -1 || d.ExpiresDays > maxExpiresDays {
+	return s.changeAgent(ctx, d, func(vault logs.ID, p *items.Plain) error {
+		p.Title = strings.TrimSpace(d.Name)
+		old := p.Agent.Secrets
+		p.Agent.Secrets = nil
+		for _, sd := range d.Secrets {
+			sec, err := s.agentSecret(vault, sd, old)
+			if err != nil {
+				return err
+			}
+			p.Agent.Secrets = append(p.Agent.Secrets, sec)
+		}
+		return s.expireAgent(p.Agent, d.ExpiresDays)
+	})
+}
+
+// expireAgent sets the end of a record as in AgentDraft.ExpiresDays.
+func (s *session) expireAgent(rec *items.AgentRecord, days int) error {
+	switch {
+	case days < -1 || days > maxExpiresDays:
 		return CodeInvalid
+	case days == 0:
+		rec.Expires = 0
+	case days > 0:
+		rec.Expires = s.app.now() + uint64(days)*24*60*60
 	}
-	k, old, err := s.agentRecord(d)
+	return nil
+}
+
+// changeSecret replaces the secret with the handle by the draft, adds the draft (no handle) or removes the secret (no
+// draft). The others stay as they are, also those that a full draft would refuse because their item is gone or was
+// changed by somebody else: they are checked at each request (AG-9).
+func (s *session) changeSecret(vault logs.ID, rec *items.AgentRecord, handle string, d *AgentSecretDraft) error {
+	if handle != "" {
+		i := slices.IndexFunc(rec.Secrets, func(x items.AgentSecret) bool { return x.Handle == handle })
+		if i < 0 {
+			return CodeInvalid
+		}
+		rec.Secrets = slices.Delete(rec.Secrets, i, i+1)
+	}
+	if d == nil {
+		return nil
+	}
+	sec, err := s.agentSecret(vault, *d, nil)
+	rec.Secrets = append(rec.Secrets, sec)
+	return err
+}
+
+// changeAgent writes the record that a draft names after change, which gets it with its vault.
+func (s *session) changeAgent(ctx context.Context, d AgentDraft, change func(logs.ID, *items.Plain) error) error {
+	f, err := s.agentRecord(d)
 	if err != nil {
 		return err
 	}
-	rec := &items.AgentRecord{ID: old.ID, Kid: old.Kid}
-	switch {
-	case d.ExpiresDays < 0:
-		rec.Expires = old.Expires
-	case d.ExpiresDays > 0:
-		rec.Expires = s.app.now() + uint64(d.ExpiresDays)*24*60*60
+	seen, _ := s.eng.VaultState(f.Vault).Lookup(items.ID(f.Item)) // zero for a new item
+	if d.AgentID != "" && logs.Hash(seen.Blob).String() != d.Revision {
+		return CodeChanged
 	}
-	for _, sd := range d.Secrets {
-		sec, err := s.agentSecret(k.vault, sd, old.Secrets)
-		if err != nil {
-			return err
-		}
-		rec.Secrets = append(rec.Secrets, sec)
+	p := &items.Plain{Type: items.TypeAgent, Title: f.Name, Agent: f.Record} // decrypted for this call: not shared
+	if err := change(f.Vault, p); err != nil {
+		return err
 	}
-	slices.SortFunc(rec.Secrets, func(a, b items.AgentSecret) int { return cmp.Compare(a.Handle, b.Handle) })
-	if !(&items.Plain{Type: items.TypeAgent, Title: name, Agent: rec}).Valid() {
+	slices.SortFunc(p.Agent.Secrets, func(a, b items.AgentSecret) int { return cmp.Compare(a.Handle, b.Handle) })
+	if !p.Valid() {
 		return CodeInvalid // before the machine is registered
 	}
-	seen, _ := s.eng.VaultState(k.vault).Lookup(items.ID(k.item)) // zero for a new item
-	write := func() error { return s.write(ctx, k.vault, k.item, devicelayer.AgentBuild(name, rec, seen)) }
+	write := func() error { return s.write(ctx, f.Vault, f.Item, devicelayer.AgentBuild(p.Title, p.Agent, seen)) }
 	if d.AgentID != "" {
-		if logs.Hash(seen.Blob).String() != d.Revision {
-			return CodeChanged
-		}
 		return write()
 	}
 	var unread devicelayer.Unread
@@ -305,4 +342,28 @@ func (b *Bindings) GetAgentChoices(vaultID string) ([]AgentChoice, error) {
 // SaveAgent registers the machine compared last as an agent, or changes the record of an existing one (23 AG-1).
 func (b *Bindings) SaveAgent(draft AgentDraft) error {
 	return b.write(func(ctx context.Context, s *session) error { return s.saveAgent(ctx, draft) })
+}
+
+// ChangeAgentSecret changes one secret of an agent of GetAgents, whose revision the app shows (CodeChanged if there is
+// another one by now): it replaces the secret with the handle, adds one (no handle) or removes it (no draft).
+func (m *Mobile) ChangeAgentSecret(agentID, revision, handle string, draft *AgentSecretDraft) error {
+	return m.changeAgent(agentID, revision, func(s *session, vault logs.ID, rec *items.AgentRecord) error {
+		return s.changeSecret(vault, rec, handle, draft)
+	})
+}
+
+// SetAgentExpiry ends an agent of GetAgents after so many days, 0 never; the revision counts as for ChangeAgentSecret.
+func (m *Mobile) SetAgentExpiry(agentID, revision string, days int) error {
+	return m.changeAgent(agentID, revision, func(s *session, _ logs.ID, rec *items.AgentRecord) error {
+		return s.expireAgent(rec, days)
+	})
+}
+
+func (m *Mobile) changeAgent(id, revision string, change func(*session, logs.ID, *items.AgentRecord) error) error {
+	// Without an id it is not found: a new agent is set up on a computer.
+	return m.b.write(func(ctx context.Context, s *session) error {
+		return s.changeAgent(ctx, AgentDraft{AgentID: id, Revision: revision}, func(vault logs.ID, p *items.Plain) error {
+			return change(s, vault, p.Agent)
+		})
+	})
 }

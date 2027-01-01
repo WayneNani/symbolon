@@ -78,8 +78,8 @@ fun MenuScreen(group: Screen.Group, state: UiState, vm: AppViewModel) {
                 }
                 item {
                     Rows {
-                        Entry(Icons.bot, Texts.AGENT_LIST_TITLE, "Zugriffe ansehen und widerrufen") { vm.openAgentList() }
-                        Entry(Icons.done, AppViewModel.AGENTS_MENU, "Freigeben oder ablehnen", state.agents.size) { vm.openAgents() }
+                        Entry(Icons.bot, AgentTexts.TITLE, "Festlegen, wonach sie fragen dürfen") { vm.openAgentList() }
+                        Entry(Icons.done, AppViewModel.AGENTS_MENU, AgentTexts.requestsHint(state.agentsRefused.size), state.agents.size) { vm.openAgents() }
                     }
                 }
                 item {

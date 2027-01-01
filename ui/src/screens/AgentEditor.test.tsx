@@ -121,7 +121,7 @@ describe('setting up an agent (spec/23 AG-1)', () => {
     await user.type(box(one, 'Nur für diese Adressen'), 'https://api.github.com/repos, uploads.github.com');
     await user.selectOptions(list(one, 'Feld'), 'Token');
     await user.selectOptions(list(one, 'Gilt je Freigabe'), '12 h');
-    await user.type(box(one, 'Erlaubte Anfragen, eine je Zeile'), 'get, POST /repos/**{Enter}{Enter}GET /user');
+    await user.type(box(one, 'Erlaubte Anfragen, eine je Zeile'), 'get, POST /repos/**{Enter}{Enter}GET /user,me');
 
     // A value the agent gets itself: at most an hour, with a warning.
     await user.type(box(two, 'Nur für diese Adressen'), 'github.com');
@@ -162,7 +162,7 @@ describe('setting up an agent (spec/23 AG-1)', () => {
             windowSeconds: 43_200,
             allow: [
               { methods: ['GET', 'POST'], path: '/repos/**' },
-              { methods: ['GET'], path: '/user' },
+              { methods: ['GET'], path: '/user,me' },
             ],
           },
           { ...shared, handle: 'github-code', field: '', totp: true, hosts: ['github.com'], plain: true, windowSeconds: 3600, allow: [] },

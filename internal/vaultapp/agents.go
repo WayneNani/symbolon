@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -54,6 +55,27 @@ type AgentApproval struct {
 	TOTP        bool   `json:"totp"`
 	Purpose     string `json:"purpose"`
 	RequestedAt string `json:"requestedAt"`
+}
+
+// AgentRefusal is an open request that the agent's record does not allow (AG-31). It is shown so that the human learns of
+// it; nothing decides it, and what the agent asked for is only its own statement.
+type AgentRefusal struct {
+	// AgentID is the item id of the agent's record, as in AgentView.
+	AgentID string
+	Agent   string
+	Handle  string
+	// Secret is the title of what the handle names in the record; empty for a handle it does not have.
+	Secret      string
+	Destination string
+	// Reason is what the record lacks: "secret" (the handle), "host" or "plain" (the value for the agent itself).
+	Reason  string
+	Purpose string
+}
+
+// AgentRequests are the open requests by the outcome of the checks (AG-9): Open may be decided, Refused only shown.
+type AgentRequests struct {
+	Open    []AgentApproval
+	Refused []AgentRefusal
 }
 
 // AgentRule is one allow rule of a secret (AG-16): methods and a path pattern.
@@ -182,43 +204,62 @@ func (s *session) agentVaults() []logs.ID {
 	return out
 }
 
-// agentRequests returns the open requests that passed the checks and that this app did not decide yet, in the
-// server's order (oldest first); none is an empty list. The desktop dialog shows the first one the user did not
-// close (GetAgentRequests), the mobile app lists them (Mobile.AgentRequests).
-func (a *App) agentRequests(ctx context.Context) ([]AgentApproval, error) {
+// agentRequests returns the open requests that this app did not decide yet, in the server's order (oldest first); none
+// is an empty list. The desktop dialog shows the first open one the user did not close (GetAgentRequests), the mobile
+// app lists them (Mobile.AgentRequests).
+func (a *App) agentRequests(ctx context.Context) (AgentRequests, error) {
 	return online(a, ctx, a.agentRequestsLocked)
 }
 
-func (a *App) agentRequestsLocked(ctx context.Context, s *session) ([]AgentApproval, error) {
+func (a *App) agentRequestsLocked(ctx context.Context, s *session) (AgentRequests, error) {
 	listed, err := s.conn.ListAgentRequests(ctx)
 	if err != nil {
-		return nil, err
+		return AgentRequests{}, err
 	}
-	out := []AgentApproval{}
+	out := AgentRequests{Open: []AgentApproval{}}
 	if len(listed) == 0 {
 		return out, nil
 	}
 	if a.cfg.Clock.Now().Sub(a.status.last) >= agentSyncEvery {
 		a.syncLocked(ctx) // at most every agentSyncEvery, so an agent's requests cannot make the app sync on every poll
 		if a.s == nil {
-			return nil, CodeLocked // completing a recovery broke off and locked (RB-4)
+			return AgentRequests{}, CodeLocked // completing a recovery broke off and locked (RB-4)
 		}
 		s = a.s // the sync may have opened the state again (stored.go)
 	}
 	vs, err := s.eng.AgentRequests(ctx, s.conn, s.d, s.agentVaults())
 	if err != nil {
-		return nil, err
+		return AgentRequests{}, err
 	}
 	for _, v := range vs {
+		if v.Refused != nil {
+			out.Refused = append(out.Refused, s.refusalOf(v))
+		}
 		if v.Err != nil {
 			continue
 		}
 		if a.decidedAgents[v.Server.ID] {
 			continue
 		}
-		out = append(out, *approvalOf(v))
+		out.Open = append(out.Open, *approvalOf(v))
 	}
 	return out, nil
+}
+
+// refusalOf converts the view of a request that the record does not allow.
+func (s *session) refusalOf(v sync.AgentRequestView) AgentRefusal {
+	r := v.Refused
+	out := AgentRefusal{AgentID: itemID(key{vault: v.Agent.Vault, item: v.Agent.Item}), Agent: v.Agent.Name, Handle: r.Handle,
+		Destination: r.Destination(), Reason: "secret", Purpose: r.Purpose}
+	sec, ok := v.Agent.Record.Secret(r.Handle)
+	if !ok {
+		return out
+	}
+	out.Secret, out.Reason = s.secretTitle(v.Agent.Vault, sec), "plain"
+	if slices.ContainsFunc(r.Hosts, func(h string) bool { return !sec.AllowsHost(h) }) {
+		out.Reason = "host"
+	}
+	return out
 }
 
 // approvalOf converts a checked view.
@@ -298,17 +339,17 @@ func hexOfLen(s string, n int) ([]byte, error) {
 	return b, nil
 }
 
-// AgentRequests returns the open agent requests that passed this device's checks (AG-9) and that the app did not
-// decide yet, oldest first, for the approval screen of the mobile app (23 §5, AG-10; OI-243). Like
+// AgentRequests returns the open agent requests that the app did not decide yet, oldest first, for the approval screen
+// of the mobile app (23 §5, AG-10, AG-31; OI-243). Like
 // Bindings.GetAgentRequest it does not count as user activity: the app asks after the sync of every ping and while the
 // screen is open, and an agent's requests must not keep the app from locking. The mobile apps have no IPC filter
 // (Config.Ready), so there is nothing to wait for.
-func (m *Mobile) AgentRequests() ([]AgentApproval, error) {
-	vs, err := m.b.app.agentRequests(context.Background())
+func (m *Mobile) AgentRequests() (AgentRequests, error) {
+	rs, err := m.b.app.agentRequests(context.Background())
 	if err != nil {
-		return nil, codeOf(err)
+		return AgentRequests{}, codeOf(err)
 	}
-	return vs, nil
+	return rs, nil
 }
 
 // AgentHints returns the encoded table that opens the hints of push pings while the app is locked (23 AG-30). It holds

@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import space.symbolon.android.core.AgentHint
-import space.symbolon.android.core.AgentRequest
+import space.symbolon.android.core.AgentRequests
 import space.symbolon.android.core.BackendException
 import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.LockState
@@ -71,7 +71,7 @@ class PushSyncTest {
                 throw BackendException(ErrorCode.UNAVAILABLE)
             }
 
-            override fun agentRequests(): List<AgentRequest> {
+            override fun agentRequests(): AgentRequests {
                 throw BackendException(ErrorCode.UNAVAILABLE)
             }
         }

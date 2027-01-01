@@ -158,6 +158,7 @@ private fun ColumnScope.Page(
         Screen.Contacts -> ContactsScreen(state, vm)
         is Screen.NewContact -> NewContactScreen(state, vm)
         is Screen.Contact -> ContactScreen(screen.id, state, vm)
+        is AgentScreen -> AgentScreens(screen, state, vm)
         is OrgScreen -> OrgScreens(screen, state, vm)
         is EmergencyScreen -> EmergencyScreens(screen, state, vm)
         is AccountScreen -> AccountScreens(screen, state, vm)
@@ -209,7 +210,8 @@ private fun ConfirmDialog(c: Confirm, confirm: (String) -> Unit, dismiss: () -> 
                 "bleibt beim Empfänger.",
             "Widerrufen",
         )
-        is Confirm.RevokeAgent -> Texts.revokeAgentQuestion(c.agent)
+        is Confirm.RevokeAgent -> AgentTexts.revokeQuestion(c.agent)
+        is AgentConfirm -> AgentTexts.question(c)
         is Confirm.Unshare -> SharingTexts.unshareQuestion(c)
         is OrgConfirm -> FamilyTexts.question(c)
         is EmergencyConfirm -> EmergencyTexts.question(c)
@@ -394,7 +396,7 @@ private fun VaultChoice(state: UiState, vm: AppViewModel) {
 }
 
 @Composable
-private fun Chip(text: String, selected: Boolean, choose: () -> Unit) = FilterChip(selected, choose, { Text(text) })
+internal fun Chip(text: String, selected: Boolean, choose: () -> Unit) = FilterChip(selected, choose, { Text(text) })
 
 /** What the user can do something about. */
 private val PUSH_TROUBLE = setOf(PushStatus.REFUSED, PushStatus.ERROR, PushStatus.ACTION_REQUIRED, PushStatus.VAPID_REQUIRED, PushStatus.UNREGISTERED)

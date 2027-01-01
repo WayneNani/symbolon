@@ -22,11 +22,6 @@ func (x *device) records(tag string) ([]devicelayer.Record, error) {
 	return devicelayer.Records(ps, tag), err
 }
 
-// addRecord writes a record into the personal vault.
-func (x *device) addRecord(ctx context.Context, tag, name string, fields map[string]string) error {
-	return x.layer().AddRecord(ctx, x.personal(), tag, name, fields)
-}
-
 // resolveOrg returns the id of an org by its local name.
 func (x *device) resolveOrg(name string) (logs.ID, error) {
 	rs, err := x.records(devicelayer.TagOrg)

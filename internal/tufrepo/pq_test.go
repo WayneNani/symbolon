@@ -279,7 +279,7 @@ func TestHybridSigningRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Without an SLH half the SSHSIG counts for the classical key of root 1 only.
-	if out, err := tufrepo.AddSignature(file, tuf.RoleRoot, armored, allowed); err != nil ||
+	if out, err := tufrepo.AddHybridSignature(file, tuf.RoleRoot, armored, nil, allowed); err != nil ||
 		bytes.Count(out, []byte(`"keyid"`)) != 1 || bytes.Contains(out, []byte(`"slh"`)) {
 		t.Fatal(err)
 	}

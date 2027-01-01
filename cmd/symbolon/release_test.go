@@ -106,7 +106,7 @@ func selfDemoteVault(t *testing.T, c *cli, vault string) {
 	en, err := logs.NewEntry(logs.Draft{Log: last.Log, Seq: l.Len(), Prev: &h, Type: logs.TypeSetRole,
 		Body: logs.VaultSetRoleBody{Principal: x.d.Log().Account(), Role: logs.RoleRead,
 			Head: harness.EndOf(c.w.srv.Heads(v), logs.NoHead())},
-		Signers: []logs.Signer{x.signer()}})
+		Signers: []logs.Signer{{Account: x.d.Log().Account(), Ref: x.d.Log().Head()}}})
 	noErr(t, err)
 	noErr(t, x.eng.AppendVault(ctx, v, []*logs.Entry{en.Sign(x.d.Identity())}))
 	noErr(t, x.save())

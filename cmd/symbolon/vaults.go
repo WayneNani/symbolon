@@ -172,12 +172,6 @@ func (x *device) storedVaultName(id logs.ID) string {
 	return id.String()
 }
 
-// signer returns the account's signer element at its account-log head (vault-log entries, 03 §5).
-func (x *device) signer() logs.Signer {
-	l := x.d.Log()
-	return logs.Signer{Account: l.Account(), Ref: l.Head()}
-}
-
 // writeItem writes a new item: it never replaces an accepted revision, which the caller has not seen (04 SY-3a). Changes
 // of an item build on the accepted revision (writeItemWith).
 func (x *device) writeItem(ctx context.Context, vault, item logs.ID, p *items.Plain) error {

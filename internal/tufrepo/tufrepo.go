@@ -261,18 +261,12 @@ func envelope(s *tuf.Signed, sigs []tuf.Signature) []byte {
 	return append(b, '\n')
 }
 
-// AddSignature adds an armored SSHSIG signature (namespace symbolon-tuf, over the canonical signed part) to a
-// metadata file of role. The signing key must be one of allowed and classical (a hybrid key needs its SLH half:
-// AddHybridSignature); a signature of the same key is replaced.
-func AddSignature(file []byte, role string, armored []byte, allowed []tuf.Key) ([]byte, error) {
-	return AddHybridSignature(file, role, armored, nil, allowed)
-}
-
-// AddHybridSignature adds the signature entries (spec/16 PQ-3) of an armored SSHSIG: one for each classical key of
-// allowed with that SSH half, and with an SLH-DSA signature slh one for the hybrid key with that SSH half whose
-// entry verifies (both halves). At the switch the classical key of the old root and the hybrid key of the new one
-// share the SSH half, across an epoch change the hybrid keys of two epochs. With slh, a hybrid entry must result;
-// without, a classical one.
+// AddHybridSignature adds the signature entries (spec/16 PQ-3) of an armored SSHSIG (namespace symbolon-tuf, over the
+// canonical signed part) to a metadata file of role; those of the same keys are replaced. It adds one for each
+// classical key of allowed with that SSH half, and with an SLH-DSA signature slh one for the hybrid key with that SSH
+// half whose entry verifies (both halves). At the switch the classical key of the old root and the hybrid key of the
+// new one share the SSH half, across an epoch change the hybrid keys of two epochs. With slh, a hybrid entry must
+// result; without, a classical one.
 func AddHybridSignature(file []byte, role string, armored, slh []byte, allowed []tuf.Key) ([]byte, error) {
 	keys, blob, err := signingKeys(armored, allowed)
 	if err != nil {

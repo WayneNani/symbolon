@@ -130,7 +130,7 @@ var parity = map[string][2]string{
 	"read":                    {forScripts, forScripts},
 	"inject":                  {forScripts, forScripts},
 	"machine init":            {onMachine, onMachine},
-	"machine approve":         {forScripts, forScripts},
+	"machine approve":         {"SaveBroker", noPhone},
 	"machine accept":          {onMachine, onMachine},
 	"machine status":          {onMachine, onMachine},
 	"broker run":              {forScripts, forScripts},

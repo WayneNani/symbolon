@@ -41,6 +41,20 @@ func (f *faulty) err(m string) error {
 	return f.fail[m]
 }
 
+func (f *faulty) SetVaultMember(ctx context.Context, v, a logs.ID, role string, seq uint64) error {
+	if err := f.err("SetVaultMember"); err != nil {
+		return err
+	}
+	return f.Transport.SetVaultMember(ctx, v, a, role, seq)
+}
+
+func (f *faulty) PutMachineEnvelope(ctx context.Context, v, m logs.ID, seq uint64, p []byte) (uint64, error) {
+	if err := f.err("PutMachineEnvelope"); err != nil {
+		return 0, err
+	}
+	return f.Transport.PutMachineEnvelope(ctx, v, m, seq, p)
+}
+
 func (f *faulty) GetHeads(ctx context.Context, v logs.ID, from uint64) (sync.HeadPage, error) {
 	if err := f.err("GetHeads"); err != nil {
 		return sync.HeadPage{}, err

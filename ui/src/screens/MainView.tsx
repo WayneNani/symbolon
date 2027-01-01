@@ -234,7 +234,7 @@ export function MainView() {
         )}
         {view.kind === 'trash' && <TrashView vaults={vaults} onChanged={refresh} />}
         {view.kind === 'ssh' && <SshAgentSection />}
-        {view.kind === 'agents' && <AgentsSection onChanged={refresh} />}
+        {view.kind === 'agents' && <AgentsSection onOpenItem={openItem} onChanged={refresh} />}
         {view.kind === 'browser' && <BrowserExtensionsSection />}
         {view.kind === 'icons' && <IconSettingsSection onChanged={itemIcons.refresh} />}
         {view.kind === 'links' && <LinksSection vaults={vaults} onChanged={refresh} />}

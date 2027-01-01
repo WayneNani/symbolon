@@ -194,7 +194,7 @@ func (x *App) Agents() (*AgentList, error) {
 		secrets := make([]AgentSecret, 0, len(v.Secrets))
 		for _, s := range v.Secrets {
 			secrets = append(secrets, AgentSecret{Handle: s.Handle, Secret: s.Secret, Destination: s.Destination, Plain: s.Plain,
-				WindowSeconds: s.WindowSeconds, ItemID: s.ItemID, Field: s.Field, TOTP: s.TOTP, Broker: s.Broker, Allow: agentRules(s.Allow)})
+				WindowSeconds: s.WindowSeconds, ItemID: s.ItemID, Field: s.Field, TOTP: s.TOTP, Broker: s.BrokerID != "", Allow: agentRules(s.Allow)})
 		}
 		out = append(out, Agent{ID: v.ID, Name: v.Name, Fingerprint: v.Fingerprint, Vault: v.Vault, VaultID: v.VaultID,
 			Revision: v.Revision, State: v.State, ExpiresAt: v.ExpiresAt, Secrets: &AgentSecretList{v: secrets}})
@@ -244,6 +244,9 @@ func (x *App) AgentChoices(vaultID string) (*AgentChoiceList, error) {
 	}
 	out := &AgentChoiceList{}
 	for _, c := range cs {
+		if c.Role != nil {
+			continue // set up on a computer
+		}
 		choice := AgentChoice{ItemID: c.ItemID, Title: c.Title, TOTP: c.TOTP, Foreign: c.Foreign}
 		for _, f := range c.Fields {
 			choice.fields = append(choice.fields, AgentField(f))

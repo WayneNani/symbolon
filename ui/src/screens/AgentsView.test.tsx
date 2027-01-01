@@ -73,7 +73,7 @@ describe('AgentsView (spec/23 AG-5)', () => {
     await renderApp({ agents: false });
     expect(nav().queryByRole('button', { name: 'KI-Agenten' })).toBeNull();
     cleanup();
-    const { container } = renderWithBackend(<AgentsSection onChanged={vi.fn()} />, new FakeBackend({ agents: false }));
+    const { container } = renderWithBackend(<AgentsSection onOpenItem={vi.fn()} onChanged={vi.fn()} />, new FakeBackend({ agents: false }));
     expect(container.textContent).toBe('');
   });
 });

@@ -137,6 +137,7 @@ Du tippst den Fingerabdruck ab, den Schritt 2 gezeigt hat. Das Format von `--sec
   Pfad abwickelt (GraphQL), kann mehr, als die Regel sagt (spec/23 L6). Im Klartext-Modus sind Regeln nur ein
   Hinweis.
 
+- Die Desktop-App bietet die Rollen eines Brokers unter „Zugang hinzufügen“ an, ohne die folgenden Schalter.
 - `--broker 'HANDLE=MASCHINE:ROLLE'` macht aus dem Secret ein **kurzlebiges Token**, das ein `symbolon-broker`
   erst nach deiner Freigabe ausstellt (docs/broker.md, Abschnitt „Tokens für KI-Agenten“). Das `--secret` nennt
   dann keinen Eintrag (`HANDLE=@HOST…`); MASCHINE ist ein ID-Präfix des Brokers, den du vorher mit

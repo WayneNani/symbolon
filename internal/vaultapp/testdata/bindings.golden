@@ -37,7 +37,7 @@ ConfirmAccount(string) (RecoveryCodesResult, error)
 ConfirmByHistory(string, string) (error)
 ConfirmGeneration(int) (error)
 ConfirmRecoveryCodes(string) (RecoveryCodesResult, error)
-CopyAgentCommand() (CopyResult, error)
+CopyAgentCommand(bool) (CopyResult, error)
 CopyBrowserSetup() (error)
 CopyField(string, string) (CopyResult, error)
 CopyInvitation(string) (CopyResult, error)
@@ -76,6 +76,8 @@ GetAlerts() ([]SecurityAlert, error)
 GetAppInfo() (AppInfo, error)
 GetAutoType() (AutoTypeStatus, error)
 GetBrokenChain() (*BrokenChain, error)
+GetBrokerVaults() ([]BrokerVault, error)
+GetBrokers() ([]BrokerView, error)
 GetBrowserPairing() (*BrowserPairingRequest, error)
 GetConfirmationRequest(string) (ConfirmRequestView, error)
 GetDiff(string, uint64, uint64) ([]DiffEntry, error)
@@ -132,7 +134,7 @@ MoveToTrash(string) (error)
 NameSetupKey(string, string) (KeySetup, error)
 NewRecoveryCodes() (RecoverySheet, error)
 OffboardMember(string, string) (OffboardResult, error)
-OpenAgentWindow() (string, error)
+OpenAgentWindow(bool) (string, error)
 OpenEmergency(string, string) (error)
 OpenUrl(string, int) (error)
 PairingQR(string) (QRCode, error)
@@ -150,6 +152,7 @@ ReleaseOrg(string) (ReleaseResult, error)
 ReleaseVault(string) (error)
 RemoveAccount(string) (error)
 RemoveAttachment(string, string) (error)
+RemoveBroker(string) (error)
 RemoveBrowserExtension(string) (error)
 RemoveDevice(string) (error)
 RemoveKeyStoreCopy(string) (error)
@@ -176,6 +179,7 @@ RevokeRequestLink(string) (error)
 RevokeShareLink(string) (error)
 SaveAgent(AgentDraft) (error)
 SaveAttachment(string, string) (bool, error)
+SaveBroker(string) (error)
 SaveSshKey(string, string) (bool, error)
 SaveToPersonal(string, ItemDraft) (string, error)
 SaveTransparencyEvidence() (bool, error)
@@ -222,12 +226,12 @@ AccountHistory {head: string, own: string, authorities: []PastAuthority}
 AccountInfo {handle: string, server: string, device: string}
 AccountRequest {server: string, handle: string, deviceName: string, rpId: string, invite: string}
 AgentApproval {id: string, hash: string, confirm: string, agent: string, agentFingerprint: string, secret: string, field: string, handle: string, destination: string, mode: string, windowSeconds: number, allow: []AgentRule, broker: string, sshKey: string, totp: bool, purpose: string, requestedAt: string}
-AgentChoice {itemId: string, title: string, fields: []AgentField, totp: bool, foreign: bool}
+AgentChoice {itemId: string, title: string, fields: []AgentField, totp: bool, foreign: bool, brokerId: string, broker: string, role: *BrokerRole}
 AgentDraft {agentId: string, revision: string, name: string, vaultId: string, expiresDays: number, secrets: []AgentSecretDraft}
 AgentField {name: string, short: bool}
 AgentRule {methods: []string, path: string}
-AgentSecretDraft {handle: string, itemId: string, field: string, totp: bool, hosts: []string, plain: bool, windowSeconds: number, allow: []AgentRule, broker: bool}
-AgentSecretView {handle: string, secret: string, destination: string, plain: bool, windowSeconds: number, itemId: string, field: string, totp: bool, broker: bool, allow: []AgentRule}
+AgentSecretDraft {handle: string, itemId: string, field: string, totp: bool, hosts: []string, plain: bool, windowSeconds: number, allow: []AgentRule, brokerId: string, role: string}
+AgentSecretView {handle: string, secret: string, destination: string, plain: bool, windowSeconds: number, itemId: string, field: string, totp: bool, brokerId: string, ssh: bool, allow: []AgentRule}
 AgentView {id: string, name: string, fingerprint: string, vault: string, vaultId: string, state: string, expiresAt: string, secrets: []AgentSecretView, revision: string}
 AppInfo {platform: string, unlockMethod: string, preview: bool}
 ApprovalResult {appended: bool, approvals: number, threshold: number}
@@ -236,6 +240,9 @@ AutoTypeResult {outcome: string, reason: string, tokens: number}
 AutoTypeStatus {enabled: bool, available: bool, reason: string, defaultSequence: string, countdownSeconds: number}
 BreachCheck {status: string, checked: number, total: number}
 BrokenChain {id: string, vault: string, change: number, hash: string, reason: string}
+BrokerRole {name: string, ssh: bool, hosts: []string, maxSeconds: number}
+BrokerVault {vaultId: string, vault: string, items: []ExposedItem}
+BrokerView {machineId: string, fingerprint: string, : BrokerVault, active: bool, policyId: string, valid: bool, roles: []BrokerRole}
 BrowserExtension {id: string, browser: string, caller: string, created: string}
 BrowserPairingAnswer {paired: bool, code: string, triesLeft: number}
 BrowserPairingRequest {id: string, browser: string, caller: string, program: string, triesLeft: number, expiresAt: string}

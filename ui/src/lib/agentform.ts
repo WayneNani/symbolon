@@ -8,15 +8,27 @@ export interface SecretForm extends Omit<AgentSecretDraft, 'hosts' | 'allow'> {
   title: string;
   hosts: string;
   allow: string;
+  ssh: boolean;
 }
 
 /** The windows offered, in seconds; a value the agent gets itself has at most an hour (spec/23 AG-2). */
-export const WINDOWS = [300, 900, 3600, 14_400, 43_200];
+const WINDOWS = [300, 900, 3600, 14_400, 43_200];
 const LONGEST_PLAIN = 3600;
 
-export function windowsOf(secret: SecretForm): number[] {
-  const all = WINDOWS.includes(secret.windowSeconds) ? WINDOWS : [...WINDOWS, secret.windowSeconds].sort((a, b) => a - b);
-  return secret.plain ? all.filter((w) => w <= LONGEST_PLAIN) : all;
+/** The windows of a secret; what a broker issues is valid for maxSeconds of its role at most, or an hour. */
+export function windowsOf(secret: SecretForm, choice: AgentChoice | undefined): number[] {
+  const most = choice?.role?.maxSeconds ?? (secret.plain || secret.brokerId !== '' ? LONGEST_PLAIN : Infinity);
+  const offered = WINDOWS.filter((w) => w < most);
+  return [...new Set([...offered, Math.min(most, 43_200), secret.windowSeconds])].sort((a, b) => a - b);
+}
+
+/** Names an item, or a role of a broker, among the choices. */
+export function sourceOf({ itemId, brokerId, role }: { itemId: string; brokerId: string; role: string }): string {
+  return brokerId === '' ? itemId : `${brokerId}/${role}`;
+}
+
+export function choiceKey(choice: AgentChoice): string {
+  return sourceOf({ ...choice, role: choice.role?.name ?? '' });
 }
 
 /** The secrets of an existing agent. */
@@ -32,19 +44,23 @@ export function formOf(agent: AgentInfo): SecretForm[] {
     plain: s.plain,
     windowSeconds: s.windowSeconds,
     allow: s.allow.map((rule) => `${rule.methods.join(', ')} ${rule.path}`).join('\n'),
-    broker: s.broker,
+    brokerId: s.brokerId,
+    role: s.brokerId === '' ? '' : s.secret,
+    ssh: s.ssh,
   }));
 }
 
-/** A new secret of an item with the safest settings that work for it. */
+/** A new secret with the safest settings that work for it. */
 export function secretOf(choice: AgentChoice, taken: SecretForm[]): SecretForm {
+  const { title, itemId, brokerId, role } = choice;
+  const handle = freeHandle(title, taken);
+  const secret = { key: handle, title, handle, itemId, field: '', totp: false, hosts: '', plain: false, windowSeconds: 3600, allow: '', brokerId, role: '', ssh: false };
+  if (role !== null) {
+    const hosts = role.hosts.length === 1 ? role.hosts.join() : ''; // of several, the user names those the agent needs
+    return { ...secret, hosts, windowSeconds: role.maxSeconds, role: role.name, ssh: role.ssh };
+  }
   const field = choice.fields.find((f) => !f.short) ?? choice.fields[0];
-  const handle = freeHandle(choice.title, taken);
-  return withField(
-    { key: handle, title: choice.title, handle, itemId: choice.itemId, field: '', totp: false, hosts: '', plain: false, windowSeconds: 3600, allow: '', broker: false },
-    choice,
-    field?.name ?? null,
-  );
+  return withField(secret, choice, field?.name ?? null);
 }
 
 /** The field of a secret, null for the one-time code. Short values only work when the agent gets them itself. */
@@ -63,8 +79,8 @@ export function withMode(secret: SecretForm, plain: boolean): SecretForm {
 
 /** What the user typed as a draft. */
 export function draftOf(form: SecretForm): AgentSecretDraft {
-  const { handle, itemId, field, totp, plain, windowSeconds, broker } = form;
-  return { handle, itemId, field, totp, hosts: words(form.hosts).map(hostOf), plain, windowSeconds, allow: rulesOf(form.allow), broker };
+  const { handle, itemId, field, totp, plain, windowSeconds, brokerId, role } = form;
+  return { handle, itemId, field, totp, hosts: words(form.hosts).map(hostOf), plain, windowSeconds, allow: rulesOf(form.allow), brokerId, role };
 }
 
 /** A pasted address as its host: "https://api.github.com/repos" is api.github.com. */

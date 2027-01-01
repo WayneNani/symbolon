@@ -262,7 +262,7 @@ func TestAgentList(t *testing.T) {
 	if old.State != "revoked" || old.ExpiresAt != "1970-01-01T00:00:01Z" || !reflect.DeepEqual(old.Secrets, []AgentSecretView{
 		{Handle: "gone", Destination: "a.example.org, b.example.org", Plain: true, WindowSeconds: 120,
 			ItemID: itemID(key{vault: w.phone.personal(), item: logs.ID{9}}), Allow: []AgentRule{}},
-		{Handle: "web", Secret: "deploy", Destination: "web.example.org", WindowSeconds: items.DefaultAgentWindow, Broker: true,
+		{Handle: "web", Secret: "deploy", Destination: "web.example.org", WindowSeconds: items.DefaultAgentWindow, BrokerID: logs.ID{8}.String(),
 			Allow: []AgentRule{}}}) {
 		t.Fatalf("old agent %+v", old)
 	}

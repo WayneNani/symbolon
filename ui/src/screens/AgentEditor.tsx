@@ -9,7 +9,7 @@ import { Button } from '../components/ui/button';
 import { Label, Select, Textarea } from '../components/ui/input';
 import { useI18n, type I18n, type MessageKey } from '../i18n';
 import { de } from '../i18n/de';
-import { draftOf, formOf, onlyPlain, secretOf, windowsOf, withField, withMode, type SecretForm } from '../lib/agentform';
+import { choiceKey, draftOf, formOf, onlyPlain, secretOf, sourceOf, windowsOf, withField, withMode, type SecretForm } from '../lib/agentform';
 import { useAsync } from '../lib/useAsync';
 import { windowText } from './AgentApprovalDialog';
 
@@ -26,13 +26,21 @@ export function NewAgentDialog({ agents, onClose, onDone }: { agents: AgentBacke
   );
 }
 
-/** The machine of the agent: the command for it, and its fingerprint, which only the user can bring over. */
-function MachineDialog({ agents, onClose, onNext }: { agents: AgentBackend; onClose: () => void; onNext: (machine: WaitingMachine) => void }) {
+interface MachineDialogProps {
+  agents: AgentBackend;
+  /** The machine becomes a broker, not an agent. */
+  broker?: boolean;
+  onClose: () => void;
+  onNext: (machine: WaitingMachine) => void;
+}
+
+/** The machine of an agent or a broker: the command for it, and its fingerprint, which only the user can bring over. */
+export function MachineDialog({ agents, broker = false, onClose, onNext }: MachineDialogProps) {
   const { t } = useI18n();
   const id = useId();
   const notify = useToast();
   const fail = useFailure();
-  const open = useCallback(() => agents.openWindow(), [agents]);
+  const open = useCallback(() => agents.openWindow(broker), [agents, broker]);
   const command = useAsync(open);
   const list = useCallback(() => agents.waiting(), [agents]);
   const { state, reload } = useAsync(list);
@@ -48,8 +56,8 @@ function MachineDialog({ agents, onClose, onNext }: { agents: AgentBackend; onCl
   const machine = machines.find((m) => m.id === chosen) ?? machines[0];
   return (
     <FormDialog
-      title={t('agents.machine.title')}
-      description={t('agents.machine.body')}
+      title={t(broker ? 'agents.broker.machine.title' : 'agents.machine.title')}
+      description={t(broker ? 'agents.broker.machine.body' : 'agents.machine.body')}
       submit={t('agents.machine.next')}
       ready={machine !== undefined && fingerprint.trim() !== ''}
       send={async () => {
@@ -74,7 +82,7 @@ function MachineDialog({ agents, onClose, onNext }: { agents: AgentBackend; onCl
             <Button
               size="sm"
               onClick={() => {
-                agents.copyCommand().then(() => {
+                agents.copyCommand(broker).then(() => {
                   notify(t('agents.machine.copied'));
                 }, fail);
               }}
@@ -149,7 +157,7 @@ export function AgentDialog({ agents, agent, machine = '', onClose, onDone }: Ag
       title={agent === null ? t('agents.form.title') : t('agents.form.edit', { agent: agent.name })}
       description={t('agents.form.body')}
       submit={t(agent === null ? 'agents.form.submit.new' : 'agents.form.submit.edit')}
-      ready={state.status === 'ok' && name.trim() !== '' && secrets.length > 0 && secrets.every((s) => s.broker || s.hosts.trim() !== '')}
+      ready={state.status === 'ok' && name.trim() !== '' && secrets.length > 0 && secrets.every((s) => s.hosts.trim() !== '')}
       send={async () => {
         const vault = (state as { data: { vault: string } }).data.vault;
         await agents.save({ agentId: agent?.id ?? '', revision: agent?.revision ?? '', name, vaultId: vault, expiresDays, secrets: secrets.map(draftOf) });
@@ -183,7 +191,7 @@ export function AgentDialog({ agents, agent, machine = '', onClose, onDone }: Ag
             <SecretFields
               key={secret.key}
               secret={secret}
-              choice={state.data.choices.find((c) => c.itemId === secret.itemId)}
+              choice={state.data.choices.find((c) => choiceKey(c) === sourceOf(secret))}
               onChange={change}
               onRemove={() => {
                 setSecrets(secrets.filter((other) => other.key !== secret.key));
@@ -192,6 +200,7 @@ export function AgentDialog({ agents, agent, machine = '', onClose, onDone }: Ag
           ))}
           <AddSecret
             choices={state.data.choices}
+            vault={state.data.vaults.find((vault) => vault.id === state.data.vault)?.name ?? agent?.vault ?? ''}
             onAdd={(choice) => {
               setSecrets([...secrets, secretOf(choice, secrets)]);
             }}
@@ -242,12 +251,17 @@ function VaultSelect({ vaults, value, onChange }: { vaults: VaultSummary[]; valu
   );
 }
 
-function AddSecret({ choices, onAdd }: { choices: AgentChoice[]; onAdd: (choice: AgentChoice) => void }) {
+function AddSecret({ choices, vault, onAdd }: { choices: AgentChoice[]; vault: string; onAdd: (choice: AgentChoice) => void }) {
   const { t } = useI18n();
   const id = useId();
   if (choices.length === 0) {
     return <p className="m-0 text-muted">{t('agents.form.add.empty')}</p>;
   }
+  const brokers = [...new Set(choices.filter((choice) => choice.role !== null).map((choice) => choice.broker))];
+  const groups = ['', ...brokers].map((broker) => ({
+    label: broker === '' ? t('agents.form.add.vault', { vault }) : t(brokers.length === 1 ? 'agents.form.add.broker' : 'agents.form.add.brokers', { broker }),
+    choices: choices.filter((choice) => choice.broker === broker),
+  }));
   return (
     <div className="flex flex-col gap-1">
       <Label htmlFor={id}>{t('agents.form.add')}</Label>
@@ -255,17 +269,23 @@ function AddSecret({ choices, onAdd }: { choices: AgentChoice[]; onAdd: (choice:
         id={id}
         value=""
         onChange={(event) => {
-          onAdd(choices.find((choice) => choice.itemId === event.target.value) as AgentChoice);
+          onAdd(choices.find((choice) => choiceKey(choice) === event.target.value) as AgentChoice);
         }}
       >
         <option value="" disabled>
           {t('agents.form.add.none')}
         </option>
-        {choices.map((choice) => (
-          <option key={choice.itemId} value={choice.itemId} disabled={choice.foreign}>
-            {choice.foreign ? t('agents.form.foreign', { title: choice.title }) : choice.title}
-          </option>
-        ))}
+        {groups
+          .filter((group) => group.choices.length > 0)
+          .map((group) => (
+            <optgroup key={group.label} label={group.label}>
+              {group.choices.map((choice) => (
+                <option key={choiceKey(choice)} value={choiceKey(choice)} disabled={choice.foreign}>
+                  {choice.foreign ? t('agents.form.foreign', { title: choice.title }) : [choice.title, ...(choice.role?.hosts ?? [])].join(' · ')}
+                </option>
+              ))}
+            </optgroup>
+          ))}
       </Select>
       {choices.some((choice) => choice.foreign) && <p className="m-0 text-xs text-muted">{t('agents.form.foreign.hint')}</p>}
     </div>
@@ -277,7 +297,7 @@ const CODE = '\n';
 
 interface SecretFieldsProps {
   secret: SecretForm;
-  /** The item; undefined if it is gone or this device cannot read it. */
+  /** The item or role; undefined if it is gone or this device cannot read it. */
   choice: AgentChoice | undefined;
   onChange: (secret: SecretForm) => void;
   onRemove: () => void;
@@ -288,106 +308,111 @@ function SecretFields({ secret, choice, onChange, onRemove }: SecretFieldsProps)
   const id = useId();
   const title = secret.title === '' ? secret.handle : secret.title;
   const field = secret.totp ? null : secret.field;
-  const fixed = onlyPlain(choice, field);
+  const broker = secret.brokerId !== '';
+  const fixed = !broker && onlyPlain(choice, field);
   return (
     <fieldset className="m-0 flex flex-col gap-2 rounded-xl border border-line px-3 py-2.5">
       <legend className="px-1 font-semibold">{title}</legend>
-      {secret.broker && <p className="m-0 text-muted">{t('agents.form.broker', { role: secret.title })}</p>}
-      {!secret.broker && choice === undefined && <p className="m-0 text-warn">{t('agents.form.gone')}</p>}
-      {!secret.broker && (
-        <>
-          {choice !== undefined && choice.fields.length + (choice.totp ? 1 : 0) > 1 && (
-            <Row id={`${id}-field`} label={t('agents.form.field')}>
-              <Select
-                id={`${id}-field`}
-                value={field ?? CODE}
-                onChange={(event) => {
-                  onChange(withField(secret, choice, event.target.value === CODE ? null : event.target.value));
-                }}
-              >
-                {choice.fields.map((f) => (
-                  <option key={f.name} value={f.name}>
-                    {fieldText(f.name, t)}
-                  </option>
-                ))}
-                {choice.totp && <option value={CODE}>{t('agents.form.field.totp')}</option>}
-              </Select>
-            </Row>
-          )}
-          <TextField
-            label={t('agents.form.hosts')}
-            value={secret.hosts}
-            onChange={(hosts) => {
-              onChange({ ...secret, hosts });
+      {broker && (
+        <p className="m-0 text-muted">
+          {t(secret.ssh ? 'agents.form.broker.ssh' : 'agents.form.broker.token')}
+          {!secret.plain && ` ${t(secret.ssh ? 'agents.form.broker.ssh.proxy' : 'agents.form.broker.token.proxy')}`}
+        </p>
+      )}
+      {choice === undefined && <p className="m-0 text-warn">{t(broker ? 'agents.form.broker.gone' : 'agents.form.gone')}</p>}
+      {choice !== undefined && choice.fields.length + (choice.totp ? 1 : 0) > 1 && (
+        <Row id={`${id}-field`} label={t('agents.form.field')}>
+          <Select
+            id={`${id}-field`}
+            value={field ?? CODE}
+            onChange={(event) => {
+              onChange(withField(secret, choice, event.target.value === CODE ? null : event.target.value));
             }}
-          />
-          <p className="m-0 text-xs text-muted">{t('agents.form.hosts.hint')}</p>
-          <div className="flex flex-wrap gap-3">
-            <Row id={`${id}-window`} label={t('agents.form.window')}>
-              <Select
-                id={`${id}-window`}
-                value={secret.windowSeconds}
+          >
+            {choice.fields.map((f) => (
+              <option key={f.name} value={f.name}>
+                {fieldText(f.name, t)}
+              </option>
+            ))}
+            {choice.totp && <option value={CODE}>{t('agents.form.field.totp')}</option>}
+          </Select>
+        </Row>
+      )}
+      <TextField
+        label={t(secret.ssh ? 'agents.form.servers' : 'agents.form.hosts')}
+        value={secret.hosts}
+        onChange={(hosts) => {
+          onChange({ ...secret, hosts });
+        }}
+      />
+      {!secret.ssh && <p className="m-0 text-xs text-muted">{t('agents.form.hosts.hint')}</p>}
+      {secret.ssh && choice?.role != null && <p className="m-0 text-xs text-muted">{t('agents.form.servers.hint', { hosts: choice.role.hosts.join(', ') })}</p>}
+      <div className="flex flex-wrap gap-3">
+        <Row id={`${id}-window`} label={t('agents.form.window')}>
+          <Select
+            id={`${id}-window`}
+            value={secret.windowSeconds}
+            onChange={(event) => {
+              onChange({ ...secret, windowSeconds: Number(event.target.value) });
+            }}
+          >
+            {windowsOf(secret, choice).map((seconds) => (
+              <option key={seconds} value={seconds}>
+                {windowText(seconds, t)}
+              </option>
+            ))}
+          </Select>
+        </Row>
+        {!broker && (
+          <Row id={`${id}-mode`} label={t('agents.form.mode')}>
+            <Select
+              id={`${id}-mode`}
+              value={secret.plain ? 'plain' : 'proxy'}
+              disabled={fixed}
+              onChange={(event) => {
+                onChange(withMode(secret, event.target.value === 'plain'));
+              }}
+            >
+              <option value="proxy">{t('agents.form.mode.proxy')}</option>
+              <option value="plain">{t('agents.form.mode.plain')}</option>
+            </Select>
+          </Row>
+        )}
+      </div>
+      {secret.plain && (
+        <p className="m-0 text-xs text-warn">
+          {fixed && `${t('agents.form.mode.short')} `}
+          {t('agents.form.mode.plain.hint')}
+        </p>
+      )}
+      <details>
+        <summary className="cursor-pointer text-muted">{t('agents.form.more')}</summary>
+        <div className="flex flex-col gap-2 pt-2">
+          {!secret.totp && !secret.ssh && (
+            <>
+              <Label htmlFor={`${id}-rules`}>{t('agents.form.rules')}</Label>
+              <Textarea
+                id={`${id}-rules`}
+                className="font-mono"
+                spellCheck={false}
+                value={secret.allow}
                 onChange={(event) => {
-                  onChange({ ...secret, windowSeconds: Number(event.target.value) });
-                }}
-              >
-                {windowsOf(secret).map((seconds) => (
-                  <option key={seconds} value={seconds}>
-                    {windowText(seconds, t)}
-                  </option>
-                ))}
-              </Select>
-            </Row>
-            <Row id={`${id}-mode`} label={t('agents.form.mode')}>
-              <Select
-                id={`${id}-mode`}
-                value={secret.plain ? 'plain' : 'proxy'}
-                disabled={fixed}
-                onChange={(event) => {
-                  onChange(withMode(secret, event.target.value === 'plain'));
-                }}
-              >
-                <option value="proxy">{t('agents.form.mode.proxy')}</option>
-                <option value="plain">{t('agents.form.mode.plain')}</option>
-              </Select>
-            </Row>
-          </div>
-          {secret.plain && (
-            <p className="m-0 text-xs text-warn">
-              {fixed && `${t('agents.form.mode.short')} `}
-              {t('agents.form.mode.plain.hint')}
-            </p>
-          )}
-          <details>
-            <summary className="cursor-pointer text-muted">{t('agents.form.more')}</summary>
-            <div className="flex flex-col gap-2 pt-2">
-              {!secret.totp && (
-                <>
-                  <Label htmlFor={`${id}-rules`}>{t('agents.form.rules')}</Label>
-                  <Textarea
-                    id={`${id}-rules`}
-                    className="font-mono"
-                    spellCheck={false}
-                    value={secret.allow}
-                    onChange={(event) => {
-                      onChange({ ...secret, allow: event.target.value });
-                    }}
-                  />
-                  <p className="m-0 text-xs text-muted">{t('agents.form.rules.hint')}</p>
-                </>
-              )}
-              <TextField
-                label={t('agents.form.handle')}
-                value={secret.handle}
-                mono
-                onChange={(handle) => {
-                  onChange({ ...secret, handle });
+                  onChange({ ...secret, allow: event.target.value });
                 }}
               />
-            </div>
-          </details>
-        </>
-      )}
+              <p className="m-0 text-xs text-muted">{t('agents.form.rules.hint')}</p>
+            </>
+          )}
+          <TextField
+            label={t('agents.form.handle')}
+            value={secret.handle}
+            mono
+            onChange={(handle) => {
+              onChange({ ...secret, handle });
+            }}
+          />
+        </div>
+      </details>
       <div>
         <Button size="sm" aria-label={t('agents.form.remove.label', { secret: title })} onClick={onRemove}>
           {t('agents.form.remove')}

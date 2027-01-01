@@ -28,6 +28,9 @@ type MachineDesk interface {
 	RegisterMachine(ctx context.Context, machine logs.ID, bundle *crypto.Bundle) error
 	// CompleteMachineRequest answers a machine request (a hint for the machine, MA-2).
 	CompleteMachineRequest(ctx context.Context, machine logs.ID, response []byte) error
+	// GrantMachine gives a machine server-side read access to a vault (MA-5). The grant in the vault log is what the machine
+	// checks; this is only the server's access control.
+	GrantMachine(ctx context.Context, vault, machine logs.ID) error
 }
 
 // ErrSecretAuthor: another account wrote the item last, so every request for it would be refused (AG-9).

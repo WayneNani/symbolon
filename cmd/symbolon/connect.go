@@ -36,11 +36,6 @@ type Conn interface {
 	devicelayer.MachineDesk
 	// AgentService (spec/23 §3.1): the account side of agent requests.
 	sync.AgentTransport
-	// GrantMachine gives a machine server-side read access to a vault (MA-5). The grant in the vault log is what
-	// the machine checks; this is only the server's access control.
-	GrantMachine(ctx context.Context, vault, machine logs.ID) error
-	// PutMachineEnvelope stores the machine's TK envelope of a vault-log entry.
-	PutMachineEnvelope(ctx context.Context, vault, machine logs.ID, logSeq uint64, envelope []byte) (uint64, error)
 	// CreateShareLink stores a share link of the account (spec/08 §5); mail is the sealed address of a link with
 	// email (spec/18 §10), nil otherwise.
 	CreateShareLink(ctx context.Context, id logs.ID, meta, blob, verifier, mail []byte) error

@@ -246,6 +246,10 @@ func (offlineConn) RegisterMachine(context.Context, logs.ID, *crypto.Bundle) err
 	return devicelayer.ErrOffline
 }
 
+func (offlineConn) GrantMachine(context.Context, logs.ID, logs.ID) error {
+	return devicelayer.ErrOffline
+}
+
 func (offlineConn) CompleteMachineRequest(context.Context, logs.ID, []byte) error {
 	return devicelayer.ErrOffline
 }

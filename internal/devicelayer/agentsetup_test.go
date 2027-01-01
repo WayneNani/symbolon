@@ -38,6 +38,7 @@ func (m *machineDesk) ListMachineRequests(context.Context) ([]client.MachineRequ
 func (m *machineDesk) RegisterMachine(context.Context, logs.ID, *crypto.Bundle) error {
 	return m.call("register")
 }
+func (m *machineDesk) GrantMachine(context.Context, logs.ID, logs.ID) error { return m.call("grant") }
 func (m *machineDesk) CompleteMachineRequest(_ context.Context, _ logs.ID, answer []byte) error {
 	return m.call("complete " + string(answer[2:7]))
 }

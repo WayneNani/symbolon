@@ -57,6 +57,7 @@ import space.symbolon.android.core.ForkFact
 import space.symbolon.android.core.KeyAccess
 import space.symbolon.android.core.OrgGroup
 import space.symbolon.android.core.OwnAccessRequest
+import space.symbolon.android.core.RequestField
 import space.symbolon.android.core.ReuploadFailure
 import space.symbolon.android.core.Reuploaded
 import space.symbolon.android.core.SignInWay
@@ -325,7 +326,7 @@ class ScreensTest {
         scrollTo(hasText("Link erstellen")).performClick()
         waitForNode("Zugang zur Kamera")
         val d = b.requestDrafts.single()
-        assertTrue(d.fields.toString(), d.fields == listOf("Passwort" to true, "Benutzername" to false))
+        assertTrue(d.fields.toString(), d.fields == listOf(RequestField("Passwort", true), RequestField("Benutzername", false)))
         scrollTo(hasText("Geteilte Links"))
         screen("62-requests")
     }

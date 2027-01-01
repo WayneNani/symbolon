@@ -101,8 +101,12 @@ func (a *App) removeAccount(ctx context.Context, id string) error {
 	if errors.Is(err, errNoDevice) {
 		return err
 	}
-	if err == nil && rec.StoreID != "" && a.cfg.Store != nil {
-		if err := a.cfg.Store.Delete(ctx, rec.StoreID); err != nil && !errors.Is(err, keystore.ErrNotFound) {
+	if err == nil && rec.StoreID != "" {
+		st, err := a.storeOf(dir, rec, "")
+		if err == nil {
+			err = st.Delete(ctx, rec.StoreID)
+		}
+		if err != nil && !errors.Is(err, keystore.ErrNotFound) && !errors.Is(err, keystore.ErrUnavailable) {
 			return err
 		}
 	}
@@ -113,7 +117,7 @@ func (a *App) removeAccount(ctx context.Context, id string) error {
 // openEmergency combines the shares of an own request and joins the owner's account as a new, unconfirmed device beside the
 // own account, which it locks. handle is the owner's name at the server. Until the shares are combined and the server named
 // the owner for the handle, nothing changes; a lock before the join ends it.
-func (a *App) openEmergency(ctx context.Context, requestID, handle string) error {
+func (a *App) openEmergency(ctx context.Context, requestID, handle string, pin *string) error {
 	var act *sync.EmergencyActivation
 	defer func() {
 		if act != nil {
@@ -132,6 +136,12 @@ func (a *App) openEmergency(ctx context.Context, requestID, handle string) error
 		}
 		if _, err := loadRecord(a.accountDir(act.Owner.String())); !errors.Is(err, errNoDevice) {
 			return 0, CodeAccountOpen
+		}
+		if pin == nil && s.rec.KeyStore == keystore.KindTPM2 {
+			return 0, CodeTPMPINRequired // never a weaker key store than the user chose (07 KS-14g)
+		}
+		if pin == nil && a.cfg.Store == nil {
+			return 0, keystore.ErrUnavailable
 		}
 		found.server, found.name, found.rp = s.rec.Server, s.rec.Name, s.eng.RPID()
 		if _, err := a.fetchRecovery(ctx, found); err != nil {
@@ -152,7 +162,7 @@ func (a *App) openEmergency(ctx context.Context, requestID, handle string) error
 		}
 		own := a.dir
 		a.enter(a.accountDir(act.Owner.String()))
-		err := a.joinOwner(ctx, act, found)
+		err := a.joinOwner(ctx, act, found, pin)
 		if err != nil {
 			a.dropOnboarding(ctx)
 		}
@@ -165,14 +175,14 @@ func (a *App) openEmergency(ctx context.Context, requestID, handle string) error
 	return err
 }
 
-func (a *App) joinOwner(ctx context.Context, act *sync.EmergencyActivation, found *onboarding) error {
+func (a *App) joinOwner(ctx context.Context, act *sync.EmergencyActivation, found *onboarding, pin *string) error {
 	o, err := a.joinTarget(ctx, found.server, found.handle, found.name, found.rp)
 	if err != nil {
 		return err
 	}
 	o.mode, o.acct, o.entries, o.envs = found.mode, found.acct, found.entries, found.envs
 	a.onboard = o
-	return a.recoverWith(ctx, o, func(opts account.Options) (*account.Device, *account.Output, error) {
+	return a.recoverWith(ctx, o, pin, func(opts account.Options) (*account.Device, *account.Output, error) {
 		return account.JoinEmergency(act.Owner, account.EmergencyJoin{Served: o.entries, Envelopes: o.envs,
 			Authority: act.Authority, Secret: act.Secret}, opts)
 	})
@@ -180,9 +190,10 @@ func (a *App) joinOwner(ctx context.Context, act *sync.EmergencyActivation, foun
 
 // OpenEmergency opens the account of an owner with the released shares of the own request (12 EA-24, EA-25) and locks the
 // own account. handle is the owner's name at the server; "not-found" when it names another account, "account-open" when this
-// installation has the account already.
-func (b *Bindings) OpenEmergency(requestID, handle string) error {
-	return do(b, func(ctx context.Context) error { return b.app.openEmergency(ctx, requestID, handle) })
+// installation has the account already. tpmPIN is the new PIN for the owner's account if the TPM is to seal its device key
+// (07 KS-25), null for the system's key store; an own device in the TPM needs one (CodeTPMPINRequired).
+func (b *Bindings) OpenEmergency(requestID, handle string, tpmPIN *string) error {
+	return do(b, func(ctx context.Context) error { return b.app.openEmergency(ctx, requestID, handle, tpmPIN) })
 }
 
 // SwitchAccount changes to another account of this installation while the app is locked; "" is the installation's own.

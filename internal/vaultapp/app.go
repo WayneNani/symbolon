@@ -46,6 +46,8 @@ type Config struct {
 	Dir string
 	// Store keeps the platform secret; nil means no usable key store (setup is refused, KS-6).
 	Store keystore.Store
+	// TPM is the key store that opens with a PIN (07 KS-25); nil means the app offers none.
+	TPM keystore.PINStore
 	// Net reaches the server.
 	Net Connector
 	// Clock is the time source; nil means SystemClock.
@@ -264,14 +266,17 @@ func (a *App) startIdle() { a.idle.start(a.cfg.IdleTimeout) }
 // Unlock reads the platform secret from the key store (the store's own prompt is the user presence, KS-2), signs
 // in, checks the account log against the persisted high-water mark, restores the device and syncs. When the server
 // is unreachable or forks, it opens read-only on the device's own validated copies (07 CS-18).
-func (a *App) Unlock(ctx context.Context) error {
+func (a *App) Unlock(ctx context.Context) error { return a.UnlockWithPIN(ctx, "") }
+
+// UnlockWithPIN is Unlock with the PIN of a device whose key the TPM seals; without it that is CodeTPMPINRequired (07 KS-25).
+func (a *App) UnlockWithPIN(ctx context.Context, pin string) error {
 	defer a.tellLock()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.s != nil {
 		return nil
 	}
-	return a.unlocking(ctx, a.unlockLocked)
+	return a.unlocking(ctx, func(ctx context.Context) error { return a.unlockLocked(ctx, pin) })
 }
 
 // unlocking runs fn, which opens a session; a.mu is held. A lock meanwhile ends it: the key store's prompt and the
@@ -287,23 +292,14 @@ func (a *App) unlocking(ctx context.Context, fn func(ctx context.Context) error)
 	return err
 }
 
-func (a *App) unlockLocked(ctx context.Context) error {
+func (a *App) unlockLocked(ctx context.Context, pin string) error {
 	rec, err := a.loadRecord()
 	if err != nil {
 		return err
 	}
-	if a.cfg.Store == nil {
-		return keystore.ErrUnavailable
-	}
-	if a.cfg.Store.Kind() != rec.KeyStore {
-		return fmt.Errorf("%w: the device uses the key store %q", keystore.ErrUnavailable, rec.KeyStore)
-	}
-	ps, err := a.cfg.Store.Load(ctx, rec.StoreID)
+	ps, err := a.storedPlatformSecret(ctx, rec, pin)
 	if err != nil {
 		return err
-	}
-	if len(ps) != keystore.SecretSize {
-		return keystore.ErrCorrupt
 	}
 	return a.finishUnlock(ctx, rec, ps)
 }
@@ -426,7 +422,7 @@ func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret, own bool)
 // restoreOptions are the options of a device restored on l: storage is the value its authority registered (02 DV-4),
 // which core/account re-registers at a fork resolution or a join; the configured one only without that authority.
 func (a *App) restoreOptions(ps crypto.Secret, rec *record, l *logs.AccountLog) account.Options {
-	o := a.options(ps, rec.Name)
+	o := a.options(ps, rec.Name, a.cfg.Storage)
 	if au, ok := l.Authority(rec.Authority); ok && au.Storage != "" {
 		o.Storage = au.Storage
 	}
@@ -435,8 +431,8 @@ func (a *App) restoreOptions(ps crypto.Secret, rec *record, l *logs.AccountLog) 
 
 // options are the account options of this device (07 KS-4: storage "software" unless the key store is hardware,
 // 07 §2.5).
-func (a *App) options(ps crypto.Secret, name string) account.Options {
-	return account.Options{Platform: ps, Storage: a.cfg.Storage, Name: name, Now: a.now}
+func (a *App) options(ps crypto.Secret, name, storage string) account.Options {
+	return account.Options{Platform: ps, Storage: storage, Name: name, Now: a.now}
 }
 
 // newSession opens the engine of a restored, paired, created or recovered device online: the engine records the

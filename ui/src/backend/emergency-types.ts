@@ -60,9 +60,10 @@ export interface EmergencyBackend {
   approveEmergency(requestId: string, hash: string): Promise<void>;
   /**
    * Opens the owner's account beside the own one, which locks; handle is the owner's name at the server ("not-found" for
-   * another account, "account-open" when it is open here already).
+   * another account, "account-open" when it is open here already). tpmPin is the new PIN if the TPM is to keep its key, as it
+   * must when it keeps the own one.
    */
-  openEmergency(requestId: string, handle: string): Promise<void>;
+  openEmergency(requestId: string, handle: string, tpmPin: string | null): Promise<void>;
   /** Changes to another account of SetupState.accounts while the app is locked. "" is the own one, also when it has to be set up. */
   switchAccount(accountId: string): Promise<void>;
   /** Removes another account than the own one from this device while the app is locked. */

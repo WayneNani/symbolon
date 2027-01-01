@@ -8,7 +8,6 @@ import (
 
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/logs"
-	"github.com/WayneNani/symbolon/internal/keystore"
 )
 
 // Deleting the account from the app (05 §15.1, OI-75), as `symbolon account delete`: the user types the account's
@@ -123,10 +122,11 @@ func (a *App) deleteSecret(ctx context.Context, rec *record) error {
 	if rec.KeyStore == keyStoreKeys {
 		return nil // only the wraps held it (07 KS-14a)
 	}
-	if a.cfg.Store == nil {
-		return keystore.ErrUnavailable // unlocked with the security key (07 KS-10) while no key store is reachable
+	st, err := a.storeOf(a.dir, rec, "")
+	if err != nil {
+		return err // unlocked with the security key (07 KS-10) while no key store is reachable
 	}
-	return a.cfg.Store.Delete(ctx, rec.StoreID)
+	return st.Delete(ctx, rec.StoreID)
 }
 
 func derefName(name *string, id logs.ID) string {

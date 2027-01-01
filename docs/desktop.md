@@ -14,7 +14,7 @@ CLI) verbunden.
 |---|---|
 | `internal/vaultapp` | Logik der App ohne Wails und ohne cgo: Gerätedatensatz, Kopplung, Entsperren und Sperren (Leerlauf mit injizierbarer Uhr), Sync, die schmalen Bindings (`Bindings`, eine Methode pro Methode von `VaultBackend`), Zwischenablage mit Ablauf, Fehlercodes, SSH-Agent im App-Prozess (`sshagent.go`). Getestet mit dem Memserver, ohne Netz |
 | `internal/sshlocal`, `internal/agentsock`, `core/sshagent` | Mit der CLI geteilt: Einstellungen und Protokoll des Agenten (verschlüsselt unter K_state), Socket, Peer-Prüfung, Annahme-Schleife, Protokoll und Regeln (spec/09) |
-| `internal/keystore` | Schlüsselspeicher für das Plattform-Secret (spec/07 KS-1…KS-7): Schnittstelle `Store`, Secret Service (gesperrte eigene Sammlung) über die kleine Schnittstelle `SecretAPI`, Datei nur auf ausdrücklichen Wunsch; der TPM2-Speicher (KS-17…KS-24, `internal/keystore/tpmstore` über `internal/tpm2` und go-tpm) ist nur in der CLI und wird in die App nicht gelinkt |
+| `internal/keystore` | Schlüsselspeicher für das Plattform-Secret (spec/07 KS-1…KS-7): Schnittstelle `Store`, Secret Service (gesperrte eigene Sammlung) über die kleine Schnittstelle `SecretAPI`, Datei nur auf ausdrücklichen Wunsch; der TPM2-Speicher (KS-17…KS-24, `internal/keystore/tpmstore` über `internal/tpm2` und go-tpm) gehört zur CLI und unter Linux zur App (KS-25) |
 | `desktop/` | Eigenes Go-Modul `github.com/WayneNani/symbolon/desktop` (Apache-2.0): Wails-Hülle (`main.go`), Wails-Runtime als Zwischenablage, Dateidialoge und Browser (`runtime.go`), Navigationssperre und IPC-Filter (`guard.go`, `guard_linux.c`, `guard_darwin.m`, cgo), alles Übrige je System in `platform_<os>.go` und `clipboard_<os>.go` |
 | `desktop/internal/dbusapi` | D-Bus: logind (Bildschirmsperre, Ruhezustand mit kurzem Aufschub bis zur Sperre); den Secret Service (`keystore.SecretAPI`) spricht `internal/keystore/secretbus` an, das auch die CLI nutzt |
 | `desktop/internal/portal`, `desktop/autotype_linux.go`, `core/autotype`, `internal/vaultapp/autotype.go` | Auto-Type (spec/25): Client des XDG-RemoteDesktop-Portals, Fenster und Fokus der App, Sequenzen und Lauf |
@@ -144,6 +144,12 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   berühren. Die App prüft, dass der Server genau die benutzte Anmeldung bestätigt und das Kontoprotokoll diesen Key
   für seinen Kontoschlüssel führt; sonst verwirft sie die Anker. Danach ist die App entsperrt, das Gerät aber
   **unbestätigt** wie nach einer Wiederherstellung. Ohne Schlüsselbund bietet die App alle vier Wege nur mit Keys an.
+- **TPM mit PIN** (Linux, spec/07 KS-25, `newkey.go`): Neues Konto, Koppeln und Wiederherstellen gehen auch „Mit dem
+  TPM-Chip dieses Computers und einer PIN“. Das TPM versiegelt den Geräteschlüssel, der Sperrbildschirm und der Export
+  fragen nach der PIN. Der Benutzer muss in der Gruppe `tss` sein
+  ([cli.md „TPM einrichten“](cli.md#tpm-einrichten---key-store-tpm2-07-ks-17ks-24), dort auch zu PIN-Länge und Sperre); sonst
+  nennt die App den Befehl. Ein bestehendes Gerät wechselt nicht, es wird neu gekoppelt. Im Flatpak reicht der
+  Geräte-Vermittler nur die Befehle durch, die der Schlüsselspeicher braucht (spec/27 HB-11).
 - **Wiederherstellen:** Server, Konto, Gerätename und die RP-ID vom Blatt. Die App zeigt den Konto-Fingerabdruck zum
   Vergleich mit dem Blatt; erst nach „Ja, er stimmt“ fragt sie den Code. Ein Code, der nicht passt, darf erneut
   eingegeben werden. Danach ist die App entsperrt, das Gerät aber **unbestätigt** und kann nur lesen.
@@ -794,9 +800,8 @@ Linux-Desktop mit GNOME-Schlüsselbund:
 
 ## Offene Punkte
 
-OI-70 (Wails v3), OI-71 (Windows: Schlüsselspeicher, Build; macOS: Signatur), OI-72 (TPM2 unter Linux: in der CLI seit
-2026-12-21; in der App erst mit einem TPM-Relay neben dem Geräte-Vermittler, weil ein roher `/dev/tpmrm0`-Deskriptor
-der Sandbox das ganze TPM gäbe, spec/07 KS-25), OI-161 (Flatpak-Verteilung), OI-78 (Filter für die
+OI-70 (Wails v3), OI-71 (Windows: Schlüsselspeicher, Build; macOS: Signatur), OI-72 (TPM2 unter Linux:
+Prüfung des EK-Zertifikats, PIN ändern), OI-161 (Flatpak-Verteilung), OI-78 (Filter für die
 Nachrichten der Wails-Runtime). Passkey-Anmeldung (AP 2.3): Entsperren mit Sicherheitsschlüssel unter Linux und
 macOS; Windows OI-230, OI-233. Brücke zur Browser-Erweiterung (AP 2.4) baut auf dieser App auf. SSH-Agent (AP 2.12): OI-120 (Windows),
 OI-122 (Bestätigung mit Plattform-Anwesenheit), OI-123 (Namensräume, Ziele in der App), OI-124

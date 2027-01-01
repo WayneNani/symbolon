@@ -14,7 +14,7 @@ func recovered(t *testing.T, w *world, i int) *desk {
 	y := w.desk()
 	_, err := y.b.StartRecovery(RecoveryRequest{Server: origin, Handle: handle, DeviceName: "tablet"})
 	must(t, err)
-	must(t, y.b.FinishRecovery(w.phone.codes[i]))
+	must(t, y.b.FinishRecovery(w.phone.codes[i], nil))
 	return y
 }
 

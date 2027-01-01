@@ -95,8 +95,8 @@ export class FakeEmergency implements EmergencyBackend {
     });
   }
 
-  openEmergency(requestId: string, handle: string): Promise<void> {
-    return this.change('openEmergency', [requestId, handle], () => {
+  openEmergency(requestId: string, handle: string, tpmPin: string | null): Promise<void> {
+    return this.change('openEmergency', [requestId, handle, ...(tpmPin === null ? [] : [tpmPin])], () => {
       this.accounts = [
         { id: '', handle: 'ich', current: false },
         { id: 'alex', handle, current: true },

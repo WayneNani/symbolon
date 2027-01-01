@@ -195,7 +195,7 @@ func (a *App) finishKeySignInLocked(ctx context.Context, o *onboarding, in *sign
 			Authority: in.authority, PRF: in.prf}, opts)
 	}
 	if !o.byKey {
-		return a.joinStored(ctx, o, join, func(d *account.Device, out *account.Output) error {
+		return a.joinStored(ctx, o, nil, join, func(d *account.Device, out *account.Output) error {
 			return a.joinWith(ctx, o, d, out, in.conn)
 		})
 	}

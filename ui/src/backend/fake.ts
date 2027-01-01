@@ -3,6 +3,7 @@ import { FakeBrowser } from './fake-browser';
 import { FakeAutoType } from './fake-autotype';
 import { FakeIcons } from './fake-icons';
 import type { AutoTypeReason } from './autotype-types';
+import { FakeTPM } from './fake-tpm';
 import { FakeSsh } from './fake-ssh';
 import { FakeAgents, sampleAgents } from './fake-agents';
 import type { AgentApproval } from './agent-types';
@@ -57,6 +58,7 @@ import {
   type SignInPlace,
   type TotpCode,
   type TrashedItem,
+  type TPMStatus,
   type VaultBackend,
   type VersionChange,
 } from './types';
@@ -98,6 +100,8 @@ export interface FakeOptions {
     | 'available'
     | 'enrolled'
     | { keys: number; keyStoreCopy?: boolean; authorities?: number };
+  /** The TPM as the key store (TPMBackend, spec/07 KS-25): what differs from a fitting chip; default absent. */
+  tpm?: Partial<TPMStatus>;
   /** Agent approvals (AgentBackend, spec/23 §5): the open requests; false leaves it out. Default none open. */
   agents?: AgentApproval[] | false;
   /** Auto-Type (AutoTypeBackend, spec/25), switched off; false leaves it out, a reason makes it unavailable. Default true. */
@@ -167,6 +171,7 @@ export class FakeBackend implements VaultBackend {
   readonly settings: FakeSettings | undefined;
   /** The security-key unlock, when the options ask for it. */
   readonly securityKey: FakeSecurityKey | undefined;
+  readonly tpm: FakeTPM | undefined;
   /** Agent approvals, unless the options leave them out. */
   readonly agents: FakeAgents | undefined;
   /** Auto-Type, off, unless the options leave it out. */
@@ -207,7 +212,7 @@ export class FakeBackend implements VaultBackend {
   private counter = 0;
   private attachmentCounter = 0;
   private setupKind: SetupKind;
-  private readonly keyStore: KeyStoreKind | null;
+  private keyStore: KeyStoreKind | null;
   private sync: SyncStatus;
   private pairingWait: { resolve: () => void; reject: (error: BackendError) => void } | null = null;
 
@@ -267,6 +272,12 @@ export class FakeBackend implements VaultBackend {
               },
             },
           );
+    this.tpm =
+      options.tpm === undefined
+        ? undefined
+        : new FakeTPM({ available: true, problem: null, minPin: 6, limited: true, attemptsLeft: 31, ...options.tpm }, () => {
+            this.setState('unlocked');
+          });
     this.autoType =
       options.autoType === false
         ? undefined
@@ -295,6 +306,10 @@ export class FakeBackend implements VaultBackend {
         : new FakeAccount({
             keys: this.securityKey,
             keyStore: () => this.keyStore !== null,
+            tpm: this.tpm !== undefined,
+            protect: (pin) => {
+              this.protect(pin);
+            },
             pairing: () => {
               this.setupKind = 'pairing';
               return FAKE_PAIRING_CODE;
@@ -427,18 +442,27 @@ export class FakeBackend implements VaultBackend {
     }));
   }
 
+  /** Keeps the key of a new device in the TPM if the user gave a PIN. */
+  private protect(pin: string | undefined): void {
+    if (pin !== undefined) {
+      this.tpm?.protect(pin);
+      this.keyStore = 'tpm2';
+    }
+  }
+
   pairingQR(): Promise<QRCode> {
     return this.call('pairingQR', false, () => ({ size: 9, path: 'M4 4h1v1h-1z' })); // one module, no code to scan
   }
   startPairing(request: PairingRequest): Promise<PairingCode> {
     return this.call('startPairing', false, () => {
-      if (this.keyStore === null) {
+      if (this.keyStore === null && request.tpmPin === undefined) {
         throw new BackendError('unavailable');
       }
       const complete = request.handle.trim() !== '' && request.deviceName.trim() !== '';
       if (!complete || !request.server.startsWith('https://') || this.setupKind !== 'new') {
         throw new BackendError('invalid');
       }
+      this.protect(request.tpmPin);
       this.setupKind = 'pairing';
       return { code: FAKE_PAIRING_CODE };
     });

@@ -8,6 +8,7 @@ import { Button } from '../components/ui/button';
 import { useI18n } from '../i18n';
 import { useAsync } from '../lib/useAsync';
 import { CreateAccountFlow, PairFlow, RecoverFlow, SignInFlow } from './AccountSetup';
+import { useTpm } from './TpmPin';
 
 type Mode = 'pair' | 'create' | 'recover' | 'signin';
 const MODES: readonly Mode[] = ['pair', 'create', 'recover'];
@@ -20,7 +21,7 @@ const KEY_MODES: readonly Mode[] = [...MODES, 'signin'];
  * the device with the key store or with security keys (07 KS-14g, 05 §1.1). Where the app reaches security keys, a
  * fourth way signs in with a key that is a passkey of the account (05 SK-7). For pairing the backend creates the device
  * key, starts the rendezvous and returns the 130-bit code; the user types it on the other device
- * (`symbolon pair --accept`). Without a key store only the ways with security keys are possible; without keys either,
+ * (`symbolon pair --accept`). Without a key store the ways with security keys and the TPM remain; without those either,
  * the setup stops.
  */
 export function SetupScreen({ initial, onPaired }: { initial: SetupState; onPaired: () => void }) {
@@ -43,6 +44,7 @@ export function SetupScreen({ initial, onPaired }: { initial: SetupState; onPair
   );
   const keys = useAsync(loadKeys).state;
   const keysReached = keys.status === 'ok' && keys.data;
+  const { tpm, loading } = useTpm();
 
   // While a code is shown, wait for the other device. A cancel (by the user or the backend's timeout) returns to the
   // form; any other failure is shown there.
@@ -64,14 +66,14 @@ export function SetupScreen({ initial, onPaired }: { initial: SetupState; onPair
     };
   }, [backend, code, onPaired]);
 
-  if (noKeyStore && keys.status === 'loading') {
+  if (noKeyStore && (keys.status === 'loading' || loading)) {
     return (
       <Frame title={t('setup.title')}>
         <LoadingState />
       </Frame>
     );
   }
-  if (noKeyStore && !keysReached) {
+  if (noKeyStore && !keysReached && tpm === null) {
     return (
       <Frame title={t('setup.title')}>
         <p role="alert" className="m-0 text-sm text-bad">
@@ -104,8 +106,8 @@ export function SetupScreen({ initial, onPaired }: { initial: SetupState; onPair
     );
   }
 
-  const keyStore = !noKeyStore;
-  const keysOnly = noKeyStore && <p className="m-0 text-sm text-muted">{t('setup.keysOnly')}</p>;
+  const protection = { securityKey, keyStore: !noKeyStore, tpm };
+  const keysOnly = noKeyStore && <p className="m-0 text-sm text-muted">{t(tpm === null ? 'setup.keysOnly' : 'setup.noSystemStore')}</p>;
   const modes =
     account === undefined ? null : (
       <div role="group" aria-label={t('setup.modes')} className="flex w-full gap-1 rounded-lg bg-page p-1">
@@ -130,7 +132,7 @@ export function SetupScreen({ initial, onPaired }: { initial: SetupState; onPair
       <Frame title={t('setup.create.title')}>
         {modes}
         {keysOnly}
-        <CreateAccountFlow account={account} securityKey={securityKey} keyStore={keyStore} onDone={onPaired} />
+        <CreateAccountFlow account={account} {...protection} onDone={onPaired} />
       </Frame>
     );
   }
@@ -139,7 +141,7 @@ export function SetupScreen({ initial, onPaired }: { initial: SetupState; onPair
       <Frame title={t('setup.recover.title')}>
         {modes}
         {keysOnly}
-        <RecoverFlow account={account} securityKey={securityKey} keyStore={keyStore} onDone={onPaired} />
+        <RecoverFlow account={account} {...protection} onDone={onPaired} />
       </Frame>
     );
   }
@@ -166,8 +168,7 @@ export function SetupScreen({ initial, onPaired }: { initial: SetupState; onPair
       <PairFlow
         backend={backend}
         account={account}
-        securityKey={securityKey}
-        keyStore={keyStore}
+        {...protection}
         failure={failure}
         onFailure={setFailure}
         onCode={setCode}

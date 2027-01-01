@@ -98,6 +98,10 @@ export interface FakeAccountHost {
   keys?: FakeSetupKeys | undefined;
   /** Whether the installation has a key store (07 §2.4); without one a recovery needs keys. */
   keyStore(): boolean;
+  /** The installation has a TPM. */
+  tpm: boolean;
+  /** Keeps the key of a new device in the TPM if the user gave a PIN. */
+  protect(pin: string | undefined): void;
   /** A pairing with keys started its rendezvous: the installation waits for the other device; returns the code. */
   pairing(): string;
   /** A setup with keys is stored but not at the server: the installation holds a device and stays locked. */
@@ -293,6 +297,7 @@ export class FakeAccount implements AccountBackend {
       if (request.invite.trim() === '') {
         throw new BackendError('invalid');
       }
+      this.host.protect(request.tpmPin);
       this.serial++;
       const codes = Array.from({ length: 8 }, (_, i) => fakeCode(this.serial * 10 + i));
       this.pending = { codes, attempts: 0 };
@@ -495,7 +500,7 @@ export class FakeAccount implements AccountBackend {
   startRecovery(request: RecoveryRequest): Promise<RecoveryCheck> {
     return new Promise((resolve) => {
       const rpId = this.checkJoin(request);
-      if (!this.host.keyStore() && this.host.keys === undefined) {
+      if (!this.host.keyStore() && this.host.keys === undefined && !this.host.tpm) {
         throw new BackendError('unavailable');
       }
       this.onboarding = 'recover';
@@ -520,14 +525,14 @@ export class FakeAccount implements AccountBackend {
     });
   }
 
-  finishRecovery(code: string): Promise<void> {
+  finishRecovery(code: string, tpmPin?: string): Promise<void> {
     return new Promise((resolve) => {
       this.failed();
       if (this.onboarding !== 'recover') {
         throw new BackendError('not-found');
       }
       const setup = this.keySetup?.purpose === 'recover' ? this.keySetup : null;
-      if (setup === null && !this.host.keyStore()) {
+      if (setup === null && tpmPin === undefined && !this.host.keyStore()) {
         throw new BackendError('unavailable');
       }
       if (setup?.keys.length === 0) {
@@ -536,6 +541,7 @@ export class FakeAccount implements AccountBackend {
       if (normalise(code) !== normalise(FAKE_RECOVERY_CODE)) {
         throw new BackendError('invalid');
       }
+      this.host.protect(tpmPin);
       this.onboarding = null;
       this.recovering = null;
       this.keySetup = null;

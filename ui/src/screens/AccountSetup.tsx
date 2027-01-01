@@ -8,13 +8,21 @@ import type {
   RecoverySheet,
 } from '../backend/account-types';
 import type { SecurityKeyBackend } from '../backend/securitykey-types';
-import { BackendError, errorCode, type BackendErrorCode, type PairingRequest, type VaultBackend } from '../backend/types';
+import {
+  BackendError,
+  errorCode,
+  type BackendErrorCode,
+  type PairingRequest,
+  type TPMStatus,
+  type VaultBackend,
+} from '../backend/types';
 import { Button } from '../components/ui/button';
 import { Input, Label } from '../components/ui/input';
 import { useI18n } from '../i18n';
 import { useAsync } from '../lib/useAsync';
 import { KeySetupStep, methodHint, type JoinMode, type Method } from './KeySetup';
 import { RecoverySheetView, TypeBackForm } from './RecoverySheet';
+import { newPin, TpmFields } from './TpmPin';
 
 /** The fields every setup asks for: server, account, device name. */
 function JoinFields({ prefix }: { prefix: string }) {
@@ -74,46 +82,66 @@ function Failure({ code }: { code: BackendErrorCode | null }) {
 
 const field = (form: HTMLFormElement, name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
 
+/** What the setup can protect the new device with (spec/07 KS-14g); securityKey undefined: the app reaches no keys. */
+interface Protection {
+  securityKey: SecurityKeyBackend | undefined;
+  /** The system has a key store. */
+  keyStore: boolean;
+  /** The TPM of this computer, null without one. */
+  tpm: TPMStatus | null;
+}
+
 /**
- * The way that protects the new device (spec/07 KS-14g): whether the app reaches security keys (securityKey undefined:
- * it does not), and the way, with the key preselected where it does; the user's choice wins.
+ * The ways that protect the new device, in the order of spec/07 KS-14g, and the chosen one: the first until the user picks
+ * another. byKey: security keys follow; ready: the form can be sent; tpmPin: the new PIN for the TPM, if that is the way.
  */
-function useMethod(securityKey: SecurityKeyBackend | undefined) {
+function useMethod({ securityKey, keyStore, tpm }: Protection) {
   const [chosen, setChosen] = useState<Method | null>(null);
+  const [pin, setPin] = useState('');
+  const [repeat, setRepeat] = useState('');
   const load = useCallback(
     () => (securityKey === undefined ? Promise.resolve(false) : securityKey.getSecurityKey().then((s) => s.available)),
     [securityKey],
   );
   const { state } = useAsync(load);
-  const keys = state.status === 'ok' && state.data;
-  const method: Method = keys ? (chosen ?? 'key') : 'system';
-  return { keys, method, setChosen };
+  const options: Method[] = state.status === 'ok' && state.data ? ['key', 'device'] : [];
+  if (keyStore) {
+    options.push('system');
+  }
+  if (tpm !== null) {
+    options.push('tpm');
+  }
+  const method = chosen ?? options[0] ?? 'system';
+  const tpmPin = tpm !== null && method === 'tpm' ? newPin(tpm, pin, repeat) : null;
+  return {
+    options,
+    method,
+    setChosen,
+    byKey: method === 'key' || method === 'device',
+    ready: options.length > 0 && (method !== 'tpm' || tpmPin !== null),
+    tpmPin: tpmPin ?? undefined,
+    tpm,
+    pin,
+    setPin,
+    repeat,
+    setRepeat,
+  };
 }
 
 /**
  * The ways to protect the new device (spec/07 KS-14g, 05 §1.1 step 1 and its last paragraph): a security key first and
  * preselected where the app reaches keys, with "protect only this device" as an equal choice next to it, then the
- * system's key store where there is one. The page names the chosen way and what it means for this way of joining.
+ * system's key store and the TPM where there is one. The page names the chosen way and what it means for this way of joining.
  */
-function MethodChoice({
-  keys,
-  system,
-  method,
-  mode,
-  onChange,
-}: {
-  keys: boolean;
-  system: boolean;
-  method: Method;
-  mode: JoinMode;
-  onChange: (method: Method) => void;
-}) {
+function MethodChoice({ way, mode }: { way: ReturnType<typeof useMethod>; mode: JoinMode }) {
   const { t } = useI18n();
-  if (!keys) {
-    // Without a key store the keys are the only way (KS-14g); until their status is known nothing is offered.
-    return system ? <p className="m-0 mt-2 text-sm text-muted">{t('setup.method.systemOnly')}</p> : null;
+  const { options, method, tpm } = way;
+  if (options.length === 0) {
+    return null; // the status of the keys is not known yet
   }
-  const options: readonly Method[] = system ? ['key', 'device', 'system'] : ['key', 'device'];
+  if (options.length === 1 && method === 'system') {
+    return <p className="m-0 mt-2 text-sm text-muted">{t('setup.method.systemOnly')}</p>;
+  }
   return (
     <fieldset className="m-0 mt-2 flex flex-col gap-1.5 border-0 p-0">
       <legend className="mb-1 p-0 text-xs font-medium text-muted">{t('setup.method')}</legend>
@@ -125,13 +153,16 @@ function MethodChoice({
             value={m}
             checked={method === m}
             onChange={() => {
-              onChange(m);
+              way.setChosen(m);
             }}
           />
           {t(`setup.method.${m}`)}
         </label>
       ))}
       <p className="m-0 text-xs text-muted">{t(methodHint(method, mode))}</p>
+      {method === 'tpm' && tpm !== null && (
+        <TpmFields tpm={tpm} pin={way.pin} onPin={way.setPin} repeat={way.repeat} onRepeat={way.setRepeat} />
+      )}
     </fieldset>
   );
 }
@@ -147,12 +178,11 @@ function MethodChoice({
 export function CreateAccountFlow({
   account,
   securityKey,
-  keyStore = true,
+  keyStore,
+  tpm,
   onDone,
-}: {
+}: Protection & {
   account: AccountBackend;
-  securityKey?: SecurityKeyBackend | undefined;
-  keyStore?: boolean;
   onDone: () => void;
 }) {
   const { t } = useI18n();
@@ -163,8 +193,8 @@ export function CreateAccountFlow({
   const [dropped, setDropped] = useState(false);
   const [keySetup, setKeySetup] = useState<KeySetup | null>(null);
   const [stored, setStored] = useState<'unavailable' | 'setup-refused' | null>(null);
-  const { keys, method, setChosen } = useMethod(securityKey);
-  const byKey = method !== 'system';
+  const way = useMethod({ securityKey, keyStore, tpm });
+  const { byKey, method, tpmPin } = way;
 
   const restart = (code: BackendErrorCode | null) => {
     setSheet(null);
@@ -185,6 +215,7 @@ export function CreateAccountFlow({
       deviceName: field(form, 'device'),
       rpId: field(form, 'rpid'),
       invite: field(form, 'invite'),
+      ...(tpmPin !== undefined && { tpmPin }),
     };
     const failed = (error: unknown) => {
       restart(errorCode(error));
@@ -289,8 +320,8 @@ export function CreateAccountFlow({
         <RpIdField prefix="create" hint={t('setup.rpId.create')} />
         <Label htmlFor="create-invite">{t('setup.invite')}</Label>
         <Input id="create-invite" name="invite" type="password" required autoComplete="off" />
-        <MethodChoice keys={keys} system={keyStore} method={method} mode="create" onChange={setChosen} />
-        <Button type="submit" variant="primary" className="mt-2 py-2.5" disabled={busy || (!keyStore && !keys)}>
+        <MethodChoice way={way} mode="create" />
+        <Button type="submit" variant="primary" className="mt-2 py-2.5" disabled={busy || !way.ready}>
           {busy ? t('setup.starting') : t(byKey ? 'setup.key.submit' : 'setup.create.submit')}
         </Button>
       </form>
@@ -317,14 +348,13 @@ export function PairFlow({
   account,
   securityKey,
   keyStore,
+  tpm,
   failure,
   onFailure,
   onCode,
-}: {
+}: Protection & {
   backend: Pick<VaultBackend, 'startPairing'>;
   account: AccountBackend | undefined;
-  securityKey: SecurityKeyBackend | undefined;
-  keyStore: boolean;
   failure: BackendErrorCode | null;
   onFailure: (code: BackendErrorCode | null) => void;
   onCode: (code: string) => void;
@@ -333,8 +363,8 @@ export function PairFlow({
   const [busy, setBusy] = useState(false);
   const [keySetup, setKeySetup] = useState<KeySetup | null>(null);
   // Keys need the account maintenance (enrollSetupKey); without it the app pairs with the key store only.
-  const { keys, method, setChosen } = useMethod(account === undefined ? undefined : securityKey);
-  const byKey = method !== 'system';
+  const way = useMethod({ securityKey: account === undefined ? undefined : securityKey, keyStore, tpm });
+  const { byKey, method, tpmPin } = way;
 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -348,6 +378,7 @@ export function PairFlow({
       handle: field(form, 'handle'),
       deviceName: field(form, 'device'),
       rpId: byKey ? field(form, 'rpid') : '',
+      ...(tpmPin !== undefined && { tpmPin }),
     };
     const failed = (error: unknown) => {
       setBusy(false);
@@ -393,8 +424,8 @@ export function PairFlow({
       <form hidden={keySetup !== null} className="flex w-full flex-col gap-2 text-left" onSubmit={submit}>
         <JoinFields prefix="setup" />
         {byKey && <RpIdField prefix="setup" hint={t('setup.rpId.pair')} />}
-        <MethodChoice keys={keys} system={keyStore} method={method} mode="pair" onChange={setChosen} />
-        <Button type="submit" variant="primary" className="mt-2 py-2.5" disabled={busy || (!keyStore && !keys)}>
+        <MethodChoice way={way} mode="pair" />
+        <Button type="submit" variant="primary" className="mt-2 py-2.5" disabled={busy || !way.ready}>
           {busy ? t('setup.starting') : t(byKey ? 'setup.key.submit' : 'setup.pair')}
         </Button>
       </form>
@@ -406,20 +437,19 @@ export function PairFlow({
 /**
  * Recovers the account with a recovery code (spec/05 §4, the CLI's `symbolon recover`): server, account, device name
  * and RP ID, and the way that protects the device (07 KS-14g); then the account fingerprint to compare with the sheet.
- * With a security key (05 §1.1 last paragraph) the keys are anchored next (KeySetupStep), then the code; with the key
- * store the code follows at once. The device joins unconfirmed (read-only until a confirmed device confirms it; its keys
+ * With a security key (05 §1.1 last paragraph) the keys are anchored next (KeySetupStep), then the code; otherwise
+ * the code follows at once. The device joins unconfirmed (read-only until a confirmed device confirms it; its keys
  * become keys to the account only then); the backend is unlocked afterwards (onDone). Without a key store (keyStore
  * false) only the ways with a security key are offered.
  */
 export function RecoverFlow({
   account,
   securityKey,
-  keyStore = true,
+  keyStore,
+  tpm,
   onDone,
-}: {
+}: Protection & {
   account: AccountBackend;
-  securityKey?: SecurityKeyBackend | undefined;
-  keyStore?: boolean;
   onDone: () => void;
 }) {
   const { t } = useI18n();
@@ -431,8 +461,8 @@ export function RecoverFlow({
   const [keySetup, setKeySetup] = useState<KeySetup | null>(null);
   // The keys are anchored; the code comes next.
   const [keysDone, setKeysDone] = useState(false);
-  const { keys, method, setChosen } = useMethod(securityKey);
-  const byKey = method !== 'system';
+  const way = useMethod({ securityKey, keyStore, tpm });
+  const { byKey, method, tpmPin } = way;
 
   const restart = () => {
     setFingerprint(null);
@@ -488,7 +518,7 @@ export function RecoverFlow({
     setFailure(null);
     const typed = code;
     setCode('');
-    account.finishRecovery(typed).then(onDone, (error: unknown) => {
+    account.finishRecovery(typed, tpmPin).then(onDone, (error: unknown) => {
       const failed = errorCode(error);
       setBusy(false);
       setFailure(failed);
@@ -566,8 +596,8 @@ export function RecoverFlow({
       <form hidden={fingerprint !== null} className="flex w-full flex-col gap-2 text-left" onSubmit={submit}>
         <JoinFields prefix="recover" />
         <RpIdField prefix="recover" hint={t('setup.rpId.recover')} />
-        <MethodChoice keys={keys} system={keyStore} method={method} mode="recover" onChange={setChosen} />
-        <Button type="submit" variant="primary" className="mt-2 py-2.5" disabled={busy || (!keyStore && !keys)}>
+        <MethodChoice way={way} mode="recover" />
+        <Button type="submit" variant="primary" className="mt-2 py-2.5" disabled={busy || !way.ready}>
           {busy ? t('setup.starting') : t('setup.recover.start')}
         </Button>
       </form>
@@ -618,8 +648,8 @@ export function SignInFlow({
   const [failure, setFailure] = useState<BackendErrorCode | null>(null);
   const [dropped, setDropped] = useState(false);
   const [keySetup, setKeySetup] = useState<KeySetup | null>(null);
-  const { keys, method, setChosen } = useMethod(securityKey);
-  const deviceOnly = method === 'device';
+  const way = useMethod({ securityKey, keyStore: false, tpm: null });
+  const deviceOnly = way.method === 'device';
 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -682,8 +712,8 @@ export function SignInFlow({
       <form hidden={keySetup !== null || noKey} className="flex w-full flex-col gap-2 text-left" onSubmit={submit}>
         <JoinFields prefix="signin" />
         <RpIdField prefix="signin" hint={t('setup.rpId.signin')} />
-        <MethodChoice keys={keys} system={false} method={method} mode="signin" onChange={setChosen} />
-        <Button type="submit" variant="primary" className="mt-2 py-2.5" disabled={busy || !keys}>
+        <MethodChoice way={way} mode="signin" />
+        <Button type="submit" variant="primary" className="mt-2 py-2.5" disabled={busy || !way.ready}>
           {busy ? t('setup.starting') : t('setup.key.submit')}
         </Button>
       </form>

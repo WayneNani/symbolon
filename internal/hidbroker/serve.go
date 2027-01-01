@@ -51,7 +51,7 @@ func run(ctx context.Context, getenv func(string) string, connect func() (*dbus.
 }
 
 // Serve exports the two methods on conn, owns the bus name and returns after idle without a call, when ctx ends or
-// when the name is taken. Before it returns it waits for running calls and for the replies of the descriptors it
+// when the name is taken. Before it returns it waits for running calls and TPM relays (at most relay.Lifetime) and for the replies of the descriptors it
 // handed over (at most handOverDelay) and closes them.
 func Serve(ctx context.Context, conn *dbus.Conn, dev Devices, log *slog.Logger, idle time.Duration) error {
 	handed := newHandOver(handOverDelay, maxHandedOver)
@@ -63,6 +63,8 @@ func Serve(ctx context.Context, conn *dbus.Conn, dev Devices, log *slog.Logger, 
 	methods := guarded(calls, s)
 	// Export fails only for an invalid object path or a connection with its own handler; neither is the case here.
 	_ = conn.ExportMethodTable(methods, Path, Interface)
+	_ = conn.ExportMethodTable(map[string]any{"OpenTPM": func() (dbus.UnixFD, *dbus.Error) { return s.relayTPM(calls) }}, Path,
+		TPMInterface)
 	reply, err := conn.RequestName(Name, dbus.NameFlagDoNotQueue)
 	if err != nil {
 		return fmt.Errorf("hidbroker: request name: %w", err)

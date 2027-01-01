@@ -72,6 +72,21 @@ describe('ExportCard (spec/05 §15.2)', () => {
     expect(exporter.calls).toHaveLength(1);
   });
 
+  it('asks for the PIN of the TPM', async () => {
+    const { user, exporter, form } = await open((e) => {
+      e.pin = 'rotes-fahrrad';
+      e.tpm = true;
+    });
+    await user.click(form.getByRole('button', { name: 'Speichern unter …' }));
+    const pin = await form.findByLabelText('PIN für den TPM-Chip');
+    expect(form.queryByRole('alert')).toBeNull();
+    await user.type(pin, 'falsch{Enter}');
+    expect((await form.findByRole('alert')).textContent).toBe('Die PIN stimmt nicht. Bitte erneut eingeben.');
+    await user.type(pin, 'rotes-fahrrad{Enter}');
+    await dialog('Sicherung gespeichert');
+    expect(exporter.calls).toHaveLength(1);
+  });
+
   it('names what the file does not have', async () => {
     const { user, exporter, form } = await open((e) => {
       e.result = {

@@ -555,7 +555,8 @@ func (a *App) RemoveKeyStoreCopy(ctx context.Context, pin string) error {
 		a.mu.Unlock()
 		return nil
 	}
-	if len(s.rec.SecurityKeys) == 0 || a.cfg.Store == nil || a.cfg.Store.Kind() != s.rec.KeyStore {
+	store, err := a.storeOf(a.dir, s.rec, "")
+	if err != nil {
 		a.mu.Unlock()
 		return CodeInvalid
 	}
@@ -564,7 +565,7 @@ func (a *App) RemoveKeyStoreCopy(ctx context.Context, pin string) error {
 		a.mu.Unlock()
 		return err
 	}
-	rec, ps, store := s.rec, bytes.Clone(s.ps), a.cfg.Store
+	rec, ps := s.rec, bytes.Clone(s.ps)
 	a.mu.Unlock()
 	got, _, err := a.unwrapWithKey(ctx, rec, pin)
 	if err == nil {

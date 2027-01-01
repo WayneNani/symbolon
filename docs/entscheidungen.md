@@ -2,6 +2,13 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2027-01-01 (TPM in der Desktop-App, spec/07 KS-25, OI-72)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Zugang im Flatpak | **Relay im Geräte-Vermittler** statt eines eigenen Flatpaks: eine Methode, die eine Seite eines Socketpaars übergibt; durch geht nur, was der Schlüsselspeicher sendet, und nur auf Handles derselben Verbindung (spec/27 HB-11) | Der Vermittler hat die nötige Berechtigung schon; ein drittes Flatpak wäre eine weitere Installation ohne Gewinn. Ein roher Deskriptor gäbe dem Prozess mit Netzwerkcode und Webview das ganze TPM | 12.4 |
+| Wahl beim Einrichten | Vierter Weg nach Sicherheitsschlüssel und Schlüsselbund, vorausgewählt nur, wenn es keinen anderen gibt; kein Wechsel eines bestehenden Geräts | Die PIN muss man sich merken, der Benutzer muss in die Gruppe `tss`; der Wechsel bräuchte ein neues Plattform-Secret (KS-19) | 12.4 |
+
 ## 2026-12-28 (Größere Schlüssel, spec/01)
 
 | Thema | Entscheidung | Begründung | Konzept |

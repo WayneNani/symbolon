@@ -5,7 +5,7 @@
 # starts the broker on demand; it exits 60 seconds after the last call.
 #
 # Sandbox (27 HB-9, exactly these permissions): every device (the broker opens only /dev/hidraw* of FIDO keys and
-# checks them, 27 HB-2), no network, no IPC namespace, no file system, its own bus name and no other bus access. The
+# checks them, 27 HB-2, and relays single commands to /dev/tpmrm0, 27 HB-11), no network, no IPC namespace, no file system, its own bus name and no other bus access. The
 # app reaches the name without --talk-name: a Flatpak may call names below its own app id.
 app-id: space.symbolon.Desktop.Hid
 runtime: org.gnome.Platform

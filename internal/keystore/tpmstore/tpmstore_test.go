@@ -72,7 +72,7 @@ func TestTPMStore(t *testing.T) {
 	p.pin = "654321"
 	_, err = st.Load(ctx, testID)
 	var wrong *WrongPINError
-	if !errors.As(err, &wrong) || wrong.Left != 2 || !errors.Is(err, ErrWrongPIN) || errors.Is(err, keystore.ErrCorrupt) ||
+	if !errors.As(err, &wrong) || wrong.Left != 2 || !errors.Is(err, keystore.ErrWrongPIN) || errors.Is(err, keystore.ErrCorrupt) ||
 		err.Error() != "keystore: wrong PIN (2 attempts left before the TPM locks out)" {
 		t.Fatalf("wrong PIN: %v", err)
 	}
@@ -108,10 +108,10 @@ func TestTPMStoreLockout(t *testing.T) {
 		}
 	}
 	asked := p.asked
-	if _, err := st.Load(ctx, testID); err != ErrLockout || p.asked != asked {
+	if _, err := st.Load(ctx, testID); err != keystore.ErrLockout || p.asked != asked {
 		t.Fatalf("%v, asked %d", err, p.asked-asked)
 	}
-	if _, err := st.Create(ctx, keystore.NewID()); err != ErrLockout || p.asked != asked {
+	if _, err := st.Create(ctx, keystore.NewID()); err != keystore.ErrLockout || p.asked != asked {
 		t.Fatalf("create: %v", err)
 	}
 	// In lockout the TPM answers TPM_RC_LOCKOUT even if the flag was not seen before (a race with another process,
@@ -126,7 +126,7 @@ func TestTPMStoreLockout(t *testing.T) {
 		}
 		return resp
 	}
-	if _, err := st.Load(ctx, testID); err != ErrLockout || p.asked != asked+1 {
+	if _, err := st.Load(ctx, testID); err != keystore.ErrLockout || p.asked != asked+1 {
 		t.Fatalf("%v, asked %d", err, p.asked-asked)
 	}
 	s.Tamper = nil
@@ -194,27 +194,27 @@ func TestTPMStoreRefusals(t *testing.T) {
 	}
 	p.err = nil
 	p.pin = "12345"
-	if _, err := st.Create(ctx, keystore.NewID()); !errors.Is(err, ErrPIN) {
+	if _, err := st.Create(ctx, keystore.NewID()); !errors.Is(err, keystore.ErrPIN) {
 		t.Fatal(err)
 	}
 	p.pin = longPIN
 	// No dictionary-attack protection.
 	s.SetDA(t, 5, 0)
-	if _, err := st.Create(ctx, keystore.NewID()); err != ErrNoDA {
+	if _, err := st.Create(ctx, keystore.NewID()); err != keystore.ErrNoDA {
 		t.Fatal(err)
 	}
 	s.SetDA(t, 5, 1000)
 	// A cleared TPM.
 	s.Clear(t)
-	if _, err := st.Load(ctx, testID); err != ErrTPMChanged {
+	if _, err := st.Load(ctx, testID); err != keystore.ErrTPMChanged {
 		t.Fatal(err)
 	}
 	// An owner password.
 	s.SetOwnerAuth(t, []byte("owner"))
-	if _, err := st.Load(ctx, testID); err != ErrOwnerPassword {
+	if _, err := st.Load(ctx, testID); err != keystore.ErrOwnerPassword {
 		t.Fatal(err)
 	}
-	if _, err := st.Create(ctx, keystore.NewID()); err != ErrOwnerPassword {
+	if _, err := st.Create(ctx, keystore.NewID()); err != keystore.ErrOwnerPassword {
 		t.Fatal(err)
 	}
 }
@@ -269,7 +269,7 @@ func TestTPMStoreFaults(t *testing.T) {
 	}
 	s.FailAt = s.Sent + (s.Sent - before) // the last command of the next Load: attemptsLeft
 	_, err = fs.Load(ctx, testID)
-	if !errors.As(err, &wrong) || wrong.Left != -1 || err.Error() != string(ErrWrongPIN) {
+	if !errors.As(err, &wrong) || wrong.Left != -1 || err.Error() != string(keystore.ErrWrongPIN) {
 		t.Fatalf("%v", err)
 	}
 	// A data directory that cannot be created.
@@ -298,7 +298,7 @@ func TestTPMStoreOffline(t *testing.T) {
 		{"äöüäöüäöüä", MinPINWeak, true}, {"äöüäöüäöü", MinPINWeak, false},
 	} {
 		err := CheckPIN([]byte(c.pin), c.minLen)
-		if (err == nil) != c.ok || (err != nil && !errors.Is(err, ErrPIN)) {
+		if (err == nil) != c.ok || (err != nil && !errors.Is(err, keystore.ErrPIN)) {
 			t.Fatalf("%q, at least %d: %v", c.pin, c.minLen, err)
 		}
 	}
@@ -306,6 +306,9 @@ func TestTPMStoreOffline(t *testing.T) {
 		MinPIN:     "keystore: the PIN needs at least 6 characters and at most 128 bytes",
 		MinPINWeak: "keystore: the PIN needs at least 10 characters on a TPM that does not limit guesses and at most 128 bytes",
 	} {
+		if err := error(&PINError{Min: minLen}); !errors.Is(err, keystore.ErrPIN) || errors.Is(err, keystore.ErrWrongPIN) {
+			t.Error("matches the wrong errors")
+		}
 		if got := (&PINError{Min: minLen}).Error(); got != want {
 			t.Fatal(got)
 		}
@@ -325,7 +328,7 @@ func TestTPMStoreOffline(t *testing.T) {
 	old := tpmDevice
 	defer func() { tpmDevice = old }()
 	tpmDevice = filepath.Join(t.TempDir(), "missing")
-	if _, err := st.Create(ctx, testID); err != ErrNoTPM {
+	if _, err := st.Create(ctx, testID); err != keystore.ErrNoTPM {
 		t.Fatal(err)
 	}
 	if os.Geteuid() != 0 {
@@ -333,7 +336,7 @@ func TestTPMStoreOffline(t *testing.T) {
 		if err := os.WriteFile(tpmDevice, nil, 0); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.Create(ctx, testID); err != ErrTPMAccess {
+		if _, err := st.Create(ctx, testID); err != keystore.ErrTPMAccess {
 			t.Fatal(err)
 		}
 	}
@@ -392,9 +395,9 @@ func TestTPMStoreOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused := Store{Dir: st.Dir, PIN: st.PIN, Open: func() (tpm2.Transport, func() error, error) {
-		return nil, nil, ErrTPMAccess
+		return nil, nil, keystore.ErrTPMAccess
 	}}
-	if _, err := refused.Load(ctx, testID); err != ErrTPMAccess {
+	if _, err := refused.Load(ctx, testID); err != keystore.ErrTPMAccess {
 		t.Fatal(err)
 	}
 }
@@ -423,4 +426,63 @@ func FuzzDecodeTPMFile(f *testing.F) {
 			t.Fatalf("accepted %x", b)
 		}
 	})
+}
+
+// TestApp (07 KS-25): the desktop app knows the PIN before the store asks, reads the chip's state first and learns what the
+// device registers.
+func TestApp(t *testing.T) {
+	ctx := context.Background()
+	s, dir := swtpm.Start(t), t.TempDir()
+	closed := 0
+	a := App{Open: func() (tpm2.Transport, func() error, error) { return s, func() error { closed++; return nil }, nil }}
+	st, err := a.Status()
+	if closed != 1 {
+		t.Fatalf("closed the TPM %d times", closed)
+	}
+	if err != nil || st != (keystore.PINStatus{MinPIN: MinPINWeak, Left: 3}) {
+		t.Fatalf("%+v %v", st, err)
+	}
+	pin := []byte(longPIN)
+	sec, err := a.With(dir, pin).Create(ctx, testID)
+	if err != nil || string(pin) != longPIN {
+		t.Fatalf("%v, PIN %q", err, pin)
+	}
+	if got, err := a.With(dir, pin).Load(ctx, testID); err != nil || !bytes.Equal(got, sec) {
+		t.Fatal(err)
+	}
+	if _, err := a.With(dir, []byte("654321")).Load(ctx, testID); !errors.Is(err, keystore.ErrWrongPIN) {
+		t.Fatal(err)
+	}
+	if st, err := a.Status(); err != nil || st.Left != 2 {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if a.Hardware(dir, testID) || a.Hardware(t.TempDir(), testID) { // a software TPM; no file
+		t.Fatal("hardware")
+	}
+	st0 := Store{Dir: dir}
+	f, err := st0.load(testID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Limited, f.Manufacturer = true, "IFX"
+	b, _ := cbor.Marshal(*f)
+	if err := st0.save(testID, b); err != nil || !a.Hardware(dir, testID) {
+		t.Fatalf("%v: not hardware", err)
+	}
+	s.SetLockoutAuth(t, []byte("lockout"))
+	if st, err := a.Status(); err != nil || !st.Limited || st.MinPIN != MinPIN {
+		t.Fatalf("%+v %v", st, err)
+	}
+	s.SetOwnerAuth(t, []byte("owner"))
+	if _, err := a.Status(); err != keystore.ErrOwnerPassword {
+		t.Fatal(err)
+	}
+	s.FailAt = s.Sent + 1
+	if _, err := a.Status(); !errors.Is(err, swtpm.ErrFault) {
+		t.Fatal(err)
+	}
+	a.Open = func() (tpm2.Transport, func() error, error) { return nil, nil, tpm2.ErrPermission }
+	if _, err := a.Status(); err != keystore.ErrTPMAccess {
+		t.Fatal(err)
+	}
 }

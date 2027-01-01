@@ -94,6 +94,10 @@ export const de = {
   'lock.unlock.windows-hello': 'Mit Windows Hello entsperren',
   'lock.unlock.polkit': 'Mit Systemanmeldung entsperren',
   'lock.unlock.security-key': 'Mit Sicherheitsschlüssel entsperren',
+  'lock.tpm.pin': 'PIN für den TPM-Chip',
+  'lock.tpm.unlock': 'Entsperren',
+  'lock.tpm.wrong.one': 'Die PIN stimmt nicht. Noch {count} Versuch, dann sperrt der TPM-Chip.',
+  'lock.tpm.wrong.other': 'Die PIN stimmt nicht. Noch {count} Versuche, dann sperrt der TPM-Chip.',
   'lock.unlocking': 'Tresor wird entsperrt …',
   'lock.newState': 'Neu beginnen …',
   'lock.newState.title': 'Mit dem Stand des Servers neu beginnen?',
@@ -132,6 +136,15 @@ export const de = {
   'error.quota': 'Ein Limit ist erreicht: zu viele Abrufe in kurzer Zeit (später erneut versuchen) oder der Speicherplatz für Anhänge auf dem Server ist aufgebraucht.',
   'error.pin-required': 'Der Sicherheitsschlüssel braucht seine PIN.',
   'error.pin-invalid': 'Die PIN stimmt nicht (mindestens 4 Zeichen). Bitte erneut eingeben.',
+  'error.tpm-pin-required': 'Dieses Gerät braucht die PIN für den TPM-Chip.',
+  'error.tpm-pin': 'Die PIN stimmt nicht. Bitte erneut eingeben.',
+  'error.tpm-pin-short': 'Die neue PIN ist zu kurz oder zu lang.',
+  'error.tpm-missing': 'Symbolon findet den TPM-Chip dieses Computers nicht.',
+  'error.tpm-access': 'Symbolon darf den TPM-Chip noch nicht benutzen. Führe das im Terminal aus und melde dich danach neu an: sudo usermod -aG tss "$USER"',
+  'error.tpm-locked': 'Zu viele falsche PINs: Der TPM-Chip nimmt gerade keine an. Warte etwas und versuche es dann noch einmal.',
+  'error.tpm-changed':
+    'Der TPM-Chip wurde gelöscht oder ist ein anderer. Dieses Gerät lässt sich mit ihm nicht mehr entsperren; richte es neu ein.',
+  'error.tpm-unfit': 'Dieser TPM-Chip kann eine PIN nicht schützen. Wähle einen anderen Weg.',
   'error.security-key':
     'Kein passender Sicherheitsschlüssel: Schlüssel anschließen (genau einen beim Einrichten), berühren, wenn er blinkt; eine gesperrte PIN setzt nur das Werkzeug des Herstellers zurück.',
   'error.security-key-unsuitable':
@@ -141,7 +154,7 @@ export const de = {
   'error.security-key-enrolled': 'Dieser Schlüssel entsperrt das Gerät schon. Schließe einen anderen an.',
   'error.security-key-last': 'Der letzte Schlüssel lässt sich nicht entfernen, weil nur noch Schlüssel dieses Gerät öffnen.',
   'error.security-key-broker':
-    'Der Vermittler für Sicherheitsschlüssel ist nicht installiert oder antwortet nicht. Installiere das Paket space.symbolon.Desktop.Hid neben der App. Notweg: flatpak override --user --device=all space.symbolon.Desktop (gibt der App alle Geräte frei).',
+    'Der Vermittler für Sicherheitsschlüssel und TPM-Chip ist nicht installiert oder antwortet nicht. Installiere das Paket space.symbolon.Desktop.Hid neben der App. Notweg: flatpak override --user --device=all space.symbolon.Desktop (gibt der App alle Geräte frei).',
   'error.security-key-unknown': 'Dieser Sicherheitsschlüssel entsperrt dieses Gerät nicht.',
   'error.security-key-busy': 'Gerade läuft schon eine Aktion mit dem Sicherheitsschlüssel. Warte, bis sie fertig ist, und versuche es dann erneut.',
   'error.changed': 'Währenddessen hat sich etwas geändert. Bitte erneut versuchen.',

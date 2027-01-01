@@ -52,7 +52,7 @@ func TestEmptyLockoutAuth(t *testing.T) {
 	// The TPM never locks out: the reset needs no secret.
 	p.pin = "000000"
 	for range 6 {
-		if _, err := st.Load(ctx, testID); err == nil || err == ErrLockout {
+		if _, err := st.Load(ctx, testID); err == nil || err == keystore.ErrLockout {
 			t.Fatal(err)
 		}
 		s.ResetDA(t)
@@ -105,7 +105,7 @@ func TestNewPINLength(t *testing.T) {
 		c.setup(s)
 		p := &pins{pin: longPIN[:c.minLen-1]}
 		st := tpmStore(t, s, p)
-		if _, err := st.Create(ctx, testID); !errors.Is(err, ErrPIN) || p.minLen != c.minLen {
+		if _, err := st.Create(ctx, testID); !errors.Is(err, keystore.ErrPIN) || p.minLen != c.minLen {
 			t.Fatalf("%s: %v, the prompt named %d", c.name, err, p.minLen)
 		}
 		if _, err := st.Info(testID); err != keystore.ErrNotFound {
@@ -162,7 +162,7 @@ func TestLoadPINRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.pin = "12345"
-	if _, err := st.Load(ctx, testID); !errors.Is(err, ErrPIN) {
+	if _, err := st.Load(ctx, testID); !errors.Is(err, keystore.ErrPIN) {
 		t.Fatal(err)
 	}
 	if props, err := tpm2.ReadProperties(s); err != nil || props.LockoutCounter != 0 {

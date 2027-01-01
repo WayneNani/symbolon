@@ -1,6 +1,6 @@
-// Package tpmstore is the TPM2 key store of the CLI (spec/07 KS-17…KS-24, OI-72): the platform secret sealed by the
-// TPM under the user's PIN. It is a package of its own so that only the CLI links the TPM client (internal/tpm2 and
-// go-tpm); the desktop app and Android do not offer the store (KS-25) and do not carry it (depguard).
+// Package tpmstore is the TPM2 key store of the CLI and the Linux desktop app (spec/07 KS-17…KS-25, OI-72): the platform
+// secret sealed by the TPM under the user's PIN. It is a package of its own so that Android, which does not offer the
+// store, does not carry the TPM client (internal/tpm2 and go-tpm; depguard).
 package tpmstore
 
 import (
@@ -27,25 +27,6 @@ const (
 	MaxPIN     = 128
 )
 
-const (
-	// ErrNoTPM: the machine has no TPM device (/dev/tpmrm0).
-	ErrNoTPM keystore.Error = "keystore: no TPM 2.0 device (/dev/tpmrm0)"
-	// ErrTPMAccess: the TPM device exists but the user may not open it (group tss).
-	ErrTPMAccess keystore.Error = "keystore: no access to the TPM (/dev/tpmrm0 belongs to group tss)"
-	// ErrWrongPIN: the PIN is wrong; the TPM counted the attempt (see WrongPINError).
-	ErrWrongPIN keystore.Error = "keystore: wrong PIN"
-	// ErrLockout: the TPM refuses PIN attempts for now (dictionary-attack lockout).
-	ErrLockout keystore.Error = "keystore: the TPM refuses PIN attempts for now (too many wrong PINs)"
-	// ErrTPMChanged: the TPM was cleared or is another one; the sealed secret is lost.
-	ErrTPMChanged keystore.Error = "keystore: the TPM was cleared or is not the one the device key was sealed with"
-	// ErrNoDA: the TPM's dictionary-attack protection is off, so it would not limit PIN guesses (KS-21).
-	ErrNoDA keystore.Error = "keystore: the TPM's dictionary-attack protection is off"
-	// ErrOwnerPassword: the TPM's owner hierarchy has a password, which the key store does not ask for (KS-18).
-	ErrOwnerPassword keystore.Error = "keystore: the TPM's owner hierarchy has a password" //nolint:gosec // G101: an error message, no credential
-	// ErrPIN: a PIN breaks the rules of KS-19 (see PINError).
-	ErrPIN keystore.Error = "keystore: the PIN breaks the length rules"
-)
-
 // PINError is ErrPIN with the minimum length that applied.
 type PINError struct{ Min int }
 
@@ -58,20 +39,20 @@ func (e *PINError) Error() string {
 }
 
 // Is matches ErrPIN.
-func (e *PINError) Is(target error) bool { return target == ErrPIN }
+func (e *PINError) Is(target error) bool { return target == keystore.ErrPIN }
 
 // WrongPINError is ErrWrongPIN with the number of attempts left before the TPM locks out (Left < 0: unknown).
 type WrongPINError struct{ Left int }
 
 func (e *WrongPINError) Error() string {
 	if e.Left < 0 {
-		return string(ErrWrongPIN)
+		return string(keystore.ErrWrongPIN)
 	}
-	return fmt.Sprintf("%s (%d attempts left before the TPM locks out)", ErrWrongPIN, e.Left)
+	return fmt.Sprintf("%s (%d attempts left before the TPM locks out)", keystore.ErrWrongPIN, e.Left)
 }
 
 // Is matches ErrWrongPIN.
-func (e *WrongPINError) Is(target error) bool { return target == ErrWrongPIN }
+func (e *WrongPINError) Is(target error) bool { return target == keystore.ErrWrongPIN }
 
 // Store keeps the platform secret as an object sealed by the TPM (07 KS-17…KS-24): the file "tpm-<id>" in Dir holds
 // the sealed object, which only this TPM opens and only with the user's PIN. The TPM's dictionary-attack protection
@@ -184,7 +165,8 @@ var tpmDevice = tpm2.DevicePath
 // open opens the TPM.
 func (t Store) open() (tpm2.Transport, func() error, error) {
 	if t.Open != nil {
-		return t.Open()
+		tr, end, err := t.Open()
+		return tr, end, mapTPM(err)
 	}
 	d, err := tpm2.OpenDevice(tpmDevice)
 	if err != nil {
@@ -268,13 +250,13 @@ func (t Store) seal(tr tpm2.Transport, p *tpm2.Properties, id string, pin, sec [
 // usable refuses a TPM that would not protect the PIN (KS-21).
 func usable(p *tpm2.Properties) error {
 	if p.OwnerAuthSet {
-		return ErrOwnerPassword
+		return keystore.ErrOwnerPassword
 	}
 	if p.InLockout {
-		return ErrLockout
+		return keystore.ErrLockout
 	}
 	if p.LockoutInterval == 0 {
-		return ErrNoDA
+		return keystore.ErrNoDA
 	}
 	return nil
 }
@@ -348,7 +330,7 @@ func (t Store) Load(ctx context.Context, id string) (crypto.Secret, error) {
 		return nil, mapTPM(err)
 	}
 	if p.InLockout {
-		return nil, ErrLockout
+		return nil, keystore.ErrLockout
 	}
 	t.warn(p, false)
 	pin, err := t.PIN(ctx, false, MinPIN)
@@ -394,8 +376,10 @@ func attemptsLeft(tr tpm2.Transport) int {
 	if err != nil {
 		return -1
 	}
-	return max(int(p.MaxAuthFail)-int(p.LockoutCounter), 0)
+	return left(p)
 }
+
+func left(p *tpm2.Properties) int { return max(int(p.MaxAuthFail)-int(p.LockoutCounter), 0) }
 
 // Delete removes the sealed object of id; a missing one is no error. The TPM keeps nothing.
 func (t Store) Delete(_ context.Context, id string) error {
@@ -435,17 +419,53 @@ var softwareTPM = map[string]bool{"IBM": true}
 func mapTPM(err error) error {
 	switch {
 	case errors.Is(err, tpm2.ErrNoDevice):
-		return ErrNoTPM
+		return keystore.ErrNoTPM
 	case errors.Is(err, tpm2.ErrPermission):
-		return ErrTPMAccess
+		return keystore.ErrTPMAccess
 	case errors.Is(err, tpm2.ErrLockout):
-		return ErrLockout
+		return keystore.ErrLockout
 	case errors.Is(err, tpm2.ErrSRKChanged):
-		return ErrTPMChanged
+		return keystore.ErrTPMChanged
 	case errors.Is(err, tpm2.ErrBadObject):
 		return keystore.ErrCorrupt
 	case errors.Is(err, tpm2.ErrOwnerAuth):
-		return ErrOwnerPassword
+		return keystore.ErrOwnerPassword
 	}
 	return err
+}
+
+// App is the store as the desktop app uses it (KS-25): the app shows the PIN field, so the PIN is there before the store.
+type App struct {
+	// Open opens the TPM (Store.Open).
+	Open func() (tpm2.Transport, func() error, error)
+}
+
+var _ keystore.PINStore = App{}
+
+// With returns the store in dir that takes pin.
+func (a App) With(dir string, pin []byte) keystore.Store {
+	return Store{Dir: dir, Open: a.Open, PIN: func(context.Context, bool, int) ([]byte, error) {
+		return append([]byte{}, pin...), nil // the store wipes its copy
+	}}
+}
+
+// Status reads the TPM's properties and refuses a TPM that Create would refuse.
+func (a App) Status() (keystore.PINStatus, error) {
+	tr, closeTPM, err := Store{Open: a.Open}.open()
+	if err != nil {
+		return keystore.PINStatus{}, err
+	}
+	defer func() { _ = closeTPM() }()
+	p, err := tpm2.ReadProperties(tr)
+	if err != nil {
+		return keystore.PINStatus{}, mapTPM(err)
+	}
+	l := limitOf(p)
+	return keystore.PINStatus{MinPIN: l.MinPIN(), Limited: l == LimitOK, Left: left(p)}, usable(p)
+}
+
+// Hardware reports what Store.Info does.
+func (a App) Hardware(dir, id string) bool {
+	info, _ := Store{Dir: dir}.Info(id) // false for a file that cannot be read
+	return info.Hardware
 }

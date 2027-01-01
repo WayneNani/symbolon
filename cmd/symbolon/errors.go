@@ -12,7 +12,6 @@ import (
 	"github.com/WayneNani/symbolon/core/tuf"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/keystore"
-	"github.com/WayneNani/symbolon/internal/keystore/tpmstore"
 	"github.com/WayneNani/symbolon/internal/update"
 )
 
@@ -87,17 +86,17 @@ var hints = []struct {
 	{keystore.ErrNotFound, "the device key is missing from its key store (the Secret Service's collection or item, " +
 		"or the sealed TPM object tpm-<id> in the data directory, was deleted): this device cannot be opened any " +
 		"more; pair or recover it again"},
-	{tpmstore.ErrNoTPM, "this machine has no TPM 2.0 device (/dev/tpmrm0); choose --key-store secret-service or file"},
-	{tpmstore.ErrTPMAccess, "the TPM device /dev/tpmrm0 belongs to the group tss: add your user to it " +
+	{keystore.ErrNoTPM, "this machine has no TPM 2.0 device (/dev/tpmrm0); choose --key-store secret-service or file"},
+	{keystore.ErrTPMAccess, "the TPM device /dev/tpmrm0 belongs to the group tss: add your user to it " +
 		"('sudo usermod -aG tss $USER', then log in again; docs/cli.md)"},
-	{tpmstore.ErrWrongPIN, "wrong TPM PIN: the TPM counts every wrong PIN and locks out after a few"},
-	{tpmstore.ErrLockout, "the TPM locks out PIN attempts after too many wrong PINs: it forgets one failure per " +
+	{keystore.ErrWrongPIN, "wrong TPM PIN: the TPM counts every wrong PIN and locks out after a few"},
+	{keystore.ErrLockout, "the TPM locks out PIN attempts after too many wrong PINs: it forgets one failure per " +
 		"lockout interval; the owner of the TPM's lockout authorization can reset it at once (docs/cli.md)"},
-	{tpmstore.ErrTPMChanged, "the TPM was cleared (for example in the firmware setup) or this is another machine: " +
+	{keystore.ErrTPMChanged, "the TPM was cleared (for example in the firmware setup) or this is another machine: " +
 		"the device key is lost; recover this device with the recovery sheet into a new data directory"},
-	{tpmstore.ErrNoDA, "the TPM would not limit PIN guesses (its lockout interval is 0): set its " +
+	{keystore.ErrNoDA, "the TPM would not limit PIN guesses (its lockout interval is 0): set its " +
 		"dictionary-attack parameters or choose another key store (docs/cli.md)"},
-	{tpmstore.ErrOwnerPassword, "the TPM's owner hierarchy has a password, which the CLI does not ask for: choose " +
+	{keystore.ErrOwnerPassword, "the TPM's owner hierarchy has a password, which the CLI does not ask for: choose " +
 		"another key store (docs/cli.md)"},
 	{account.ErrAuthorityLimit, "the account has too many active authorities for a new set of recovery codes; " +
 		"remove unused devices or passkeys first ('symbolon devices rm')"},

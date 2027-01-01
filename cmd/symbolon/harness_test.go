@@ -24,7 +24,7 @@ import (
 	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/internal/ctap/attestation"
 	"github.com/WayneNani/symbolon/internal/idpflow"
-	"github.com/WayneNani/symbolon/internal/keystore/tpmstore"
+	"github.com/WayneNani/symbolon/internal/keystore"
 	"github.com/WayneNani/symbolon/internal/tpm2"
 	"github.com/WayneNani/symbolon/internal/tpm2/swtpm"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
@@ -95,7 +95,7 @@ type world struct {
 	onPutHead                      func()                                 // called before a head is stored (a concurrent writer)
 	pwned                          *fakePwned                             // the range service of the breach check (spec/10 §5)
 	secrets                        *fakeSecrets                           // the Secret Service of the session bus (--key-store, OI-38)
-	swtpm                          *swtpm.TPM                             // the TPM of --key-store tpm2 (nil: none, tpmstore.ErrNoTPM)
+	swtpm                          *swtpm.TPM                             // the TPM of --key-store tpm2 (nil: none, keystore.ErrNoTPM)
 	clis                           []*cli                                 // the installations of this world (fork copies them)
 	treeHead                       func(tlog.Served) (tlog.Served, error) // rewrites the tree heads of account sessions
 	copies                         map[*cli]*cli                          // fork: the copy of each cli of the original world
@@ -539,7 +539,7 @@ type cli struct {
 // openTPM is env.tpm: the world's swtpm, or no TPM at all.
 func (w *world) openTPM() (tpm2.Transport, func() error, error) {
 	if w.swtpm == nil {
-		return nil, nil, tpmstore.ErrNoTPM
+		return nil, nil, keystore.ErrNoTPM
 	}
 	return w.swtpm, func() error { return nil }, nil
 }

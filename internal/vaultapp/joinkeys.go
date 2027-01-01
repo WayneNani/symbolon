@@ -72,7 +72,7 @@ func (o *onboarding) useKeys(deviceOnly bool) {
 // joinOptions are the account options of a device that joins with keys: the chosen authority id and the keys'
 // storage.
 func (a *App) joinOptions(o *onboarding) account.Options {
-	opts := a.options(o.ps, o.name)
+	opts := a.options(o.ps, o.name, a.cfg.Storage)
 	opts.Storage, opts.Authority = o.storage(), o.authority
 	return opts
 }

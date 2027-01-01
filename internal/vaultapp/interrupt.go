@@ -196,7 +196,7 @@ func (a *App) setSession(s *session) {
 func (a *App) tellLock() {
 	a.tellMu.Lock()
 	defer a.tellMu.Unlock()
-	open := a.unlocked.Load()
+	open := a.isOpen()
 	if open != a.told {
 		a.told = open
 		if open {

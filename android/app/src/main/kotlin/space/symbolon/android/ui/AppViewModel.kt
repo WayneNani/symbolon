@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -349,6 +350,7 @@ class AppViewModel(
 
     init {
         viewModelScope.launch { backend.locks.collect { onLocked() } }
+        viewModelScope.launch { backend.synced.drop(1).collect { (_, code) -> onSynced(code) } }
         viewModelScope.launch { backend.questions.collect { showBroken() } }
         viewModelScope.launch { action().begin() }
     }
@@ -490,7 +492,17 @@ class AppViewModel(
         // Locked again meanwhile (the screen went off): the lock screen stays.
         if (!show { it.says(null).copy(screen = Screen.Vault, stateMissing = false, newState = false) }) return@launch
         refreshList()
-        unlocked()
+        // During the first sync only the items answer; onSynced does the rest.
+        if (state.value.sync?.state == "syncing") refreshOverview() else unlocked()
+    }
+
+    /** The first sync after an unlock ended: shows what it brought, or why the app locked again. */
+    private fun onSynced(code: String) {
+        if (code.isNotEmpty()) return store.update { it.says(messageOf(code), Notice.Kind.ERROR) }
+        launch {
+            refreshList()
+            unlocked()
+        }
     }
 
     fun lock() = launch { withContext(io) { backend.lock() } }

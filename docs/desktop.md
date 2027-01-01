@@ -174,6 +174,10 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
 - **Entsperren**: Die App bittet den Secret Service, die Sammlung zu entsperren; der Schlüsselbund-Dienst zeigt dazu
   seinen **eigenen** Dialog (nicht die App). Danach liest die App das Plattform-Secret und sperrt die Sammlung sofort
   wieder.
+- **Sofort da** (spec/07 CS-24): Direkt danach zeigt die App die Einträge aus der eigenen, geprüften Kopie. Anmeldung und
+  Sync laufen im Hintergrund, unten in der Seitenleiste steht so lange „Synchronisiere …“. Ansehen, Kopieren, Einmalcodes und
+  Autofill gehen sofort, Speichern wartet auf den Abgleich. Vom Server lädt die App nur, was sie noch nicht hat. Lehnt
+  der Server das Gerät ab, sperrt sich die App wieder und sagt es auf dem Sperrbildschirm.
 - **Offline** (spec/07 CS-18, CS-19): Ist der Server beim Entsperren nicht erreichbar, öffnet die App **nur lesend**
   die eigene, bereits geprüfte Kopie: das Konto aus der Kopie des eigenen Zweigs im Client-Zustand, die Tresore aus
   der Offline-Kopie (`sync/offline`, unter `K_state`), die eine Engine gegen dieselben Hochwassermarken noch einmal

@@ -344,7 +344,13 @@ func TestOpenEmergency(t *testing.T) {
 	w.net.onAnonymous = nil
 	unused("a lock while the owner's keys are fetched")
 	tell := x.app.cfg.OnLock
-	lock, unlock := func() error { x.app.lockLocked(); return nil }, func() error { return x.app.unlockLocked(w.ctx, "") }
+	lock, unlock := func() error { x.app.lockLocked(); return nil }, func() error {
+		rec, err := x.app.loadRecord()
+		must(t, err)
+		ps, err := x.app.storedPlatformSecret(w.ctx, rec, "")
+		must(t, err)
+		return x.app.finishUnlock(w.ctx, rec, ps)
+	}
 	for name, steps := range map[string][]func() error{"locked": {lock}, "unlocked": {unlock}, "locked and unlocked": {lock, unlock}} {
 		x.app.cfg.OnLock = func(string) { // right after the own account was closed
 			x.app.mu.Lock()

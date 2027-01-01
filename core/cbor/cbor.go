@@ -25,7 +25,7 @@ var ErrNotCanonical = errors.New("cbor: input is not canonically encoded")
 var ErrTooLarge = errors.New("cbor: input too large")
 
 var (
-	encMode fx.EncMode
+	encMode fx.UserBufferEncMode
 	decMode fx.DecMode
 )
 
@@ -36,7 +36,7 @@ func init() {
 	eo.InfConvert = fx.InfConvertReject
 	eo.IndefLength = fx.IndefLengthForbidden
 	eo.TagsMd = fx.TagsForbidden
-	encMode = must(eo.EncMode())
+	encMode = must(eo.UserBufferEncMode())
 
 	do := fx.DecOptions{
 		DupMapKey:         fx.DupMapKeyEnforcedAPF,
@@ -100,11 +100,11 @@ func Unmarshal(data []byte, v any) error {
 	if _, err := scan(data); err != nil {
 		return err
 	}
-	re, err := encMode.Marshal(v)
-	if err != nil {
+	re := bytes.NewBuffer(make([]byte, 0, len(data))) // the canonical form has the same length
+	if err := encMode.MarshalToBuffer(v, re); err != nil {
 		return fmt.Errorf("cbor: re-encode: %w", err)
 	}
-	if !bytes.Equal(re, data) {
+	if !bytes.Equal(re.Bytes(), data) {
 		return ErrNotCanonical
 	}
 	return nil

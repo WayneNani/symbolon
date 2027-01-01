@@ -239,6 +239,7 @@ func TestStateChangedRefused(t *testing.T) {
 	must(t, os.Remove(x.dir+"/"+fileDevice))
 	refused("no record", CodeNotFound)
 	must(t, os.WriteFile(x.dir+"/"+fileDevice, rec, 0o600))
+	w.phone.put(w.phone.personal(), logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "Neu"}) // nothing here holds it
 	w.net.hide = []logs.ID{w.phone.personal()}
 	refused("withheld", CodeWithheld)
 	w.net.hide = nil

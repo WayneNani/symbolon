@@ -20,7 +20,7 @@ import type { EmergencyBackend } from './emergency-types';
 import type { ForksBackend } from './forks-types';
 import type { IdPBackend } from './idp-types';
 import { BackendError, errorCode, type TPMBackend, type VaultBackend } from './types';
-import { BROKEN_EVENT, codeOf, DESKTOP_METHODS, LOCK_EVENT, wailsBackend, WailsBackend, type Bound, type EventsOn } from './wails';
+import { BROKEN_EVENT, codeOf, DESKTOP_METHODS, LOCK_EVENT, SYNCED_EVENT, wailsBackend, WailsBackend, type Bound, type EventsOn } from './wails';
 import { BROWSER_EVENT } from './wails-browser';
 import { TOUCH_EVENT } from './wails-securitykey';
 import { SSH_EVENT } from './wails-ssh';
@@ -590,6 +590,22 @@ describe('WailsBackend', () => {
     handler('weird');
     handler();
     expect(listener.mock.calls).toEqual([['locked'], ['unlocked']]);
+    unsubscribe();
+    expect(off).toHaveBeenCalled();
+  });
+
+  it('reports how the first sync ended', () => {
+    const { bound } = fakeBound();
+    const listener = vi.fn();
+    const off = vi.fn();
+    const unsubscribe = new WailsBackend(bound, (name, cb) => {
+      expect(name).toBe(SYNCED_EVENT);
+      cb('');
+      cb('unlock-failed');
+      cb('weird');
+      return off;
+    }).onSynced(listener);
+    expect(listener.mock.calls).toEqual([[null], ['unlock-failed'], ['unknown']]);
     unsubscribe();
     expect(off).toHaveBeenCalled();
   });

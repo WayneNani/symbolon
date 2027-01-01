@@ -63,6 +63,10 @@ type Config struct {
 	// OnLock is called after every change of the lock state, including the idle lock. It must not call back into
 	// the App synchronously.
 	OnLock func(state string)
+	// OnSynced is called when the first sync of an unlock ended, whose items the app showed from the device's own copy until
+	// then (early.go): with "" when the app stays open (SyncStatus says how the sync went), or with the code of the failure
+	// that locked it again. nil: an unlock returns after its first sync. It must not call back into the App synchronously.
+	OnSynced func(code string)
 	// IdleTimeout locks the app after this long without a call from the UI; 0 means DefaultIdleTimeout.
 	IdleTimeout time.Duration
 	// ClipboardTimeout clears copied values after this long; 0 means DefaultClipboardTimeout.
@@ -130,6 +134,7 @@ type App struct {
 	// lockSeq counts the locks: a dialog that ran without mu belongs to the current session only
 	// if it did not change meanwhile.
 	lockSeq  uint64
+	early    earlyView   // what an unlock shows until its first sync ended (early.go)
 	gate     *lockGate   // lets Lock through (interrupt.go)
 	unlocked atomic.Bool // s != nil, readable without mu
 	idle     *idleTimer
@@ -224,11 +229,14 @@ func (a *App) now() uint64 { return uint64(a.cfg.Clock.Now().Unix()) } //nolint:
 
 // LockState reports the lock state; it never waits for a running operation.
 func (a *App) LockState() string {
-	if a.unlocked.Load() {
+	if a.isOpen() {
 		return Unlocked
 	}
 	return Locked
 }
+
+// isOpen reports whether the app is unlocked; a lock that was asked for counts at once.
+func (a *App) isOpen() bool { return a.unlocked.Load() && !a.gate.requested() }
 
 // Lock drops every key and decrypted value and clears a copied value (07 KS-5). It is what the idle timer, the
 // screen lock and suspend (desktop/, logind) and the user's "lock" call. It waits for no dialog, server or key store
@@ -238,6 +246,8 @@ func (a *App) Lock() {
 	if !a.gate.request() {
 		return // a device is being set up: no session is open, and the setup locks when it is done (setUp)
 	}
+	a.early.drop() // at once: the first sync holds a.mu
+	a.tellLock()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	defer a.gate.done()
@@ -281,13 +291,14 @@ func (a *App) Unlock(ctx context.Context) error { return a.UnlockWithPIN(ctx, ""
 
 // UnlockWithPIN is Unlock with the PIN of a device whose key the TPM seals; without it that is CodeTPMPINRequired (07 KS-25).
 func (a *App) UnlockWithPIN(ctx context.Context, pin string) error {
-	defer a.tellLock()
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.s != nil {
-		return nil
-	}
-	return a.unlocking(ctx, func(ctx context.Context) error { return a.unlockLocked(ctx, pin) })
+	return a.opening(ctx, func(ctx context.Context) (*record, crypto.Secret, error) {
+		rec, err := a.loadRecord()
+		if err != nil {
+			return nil, nil, err
+		}
+		ps, err := a.storedPlatformSecret(ctx, rec, pin)
+		return rec, ps, err
+	}, func() {})
 }
 
 // unlocking runs fn, which opens a session; a.mu is held. A lock meanwhile ends it: the key store's prompt and the
@@ -301,18 +312,6 @@ func (a *App) unlocking(ctx context.Context, fn func(ctx context.Context) error)
 		return CodeCancelled
 	}
 	return err
-}
-
-func (a *App) unlockLocked(ctx context.Context, pin string) error {
-	rec, err := a.loadRecord()
-	if err != nil {
-		return err
-	}
-	ps, err := a.storedPlatformSecret(ctx, rec, pin)
-	if err != nil {
-		return err
-	}
-	return a.finishUnlock(ctx, rec, ps)
 }
 
 // finishUnlock opens the device of rec with the platform secret ps (from the key store or the security key, 07
@@ -457,6 +456,7 @@ func (a *App) newSession(rec *record, k, sk crypto.Secret, d *account.Device, co
 	if err != nil {
 		return nil, err
 	}
+	a.early.handOn(s, c)
 	s.offline = c
 	return s, nil
 }
@@ -548,12 +548,12 @@ func (a *App) Sync(ctx context.Context) (SyncStatus, error) {
 
 // SyncStatus reports the last sync.
 func (a *App) SyncStatus() (SyncStatus, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.s == nil {
-		return SyncStatus{}, CodeLocked
-	}
-	return a.syncStatusLocked(), nil
+	return peek(a, func(s *session) (SyncStatus, error) {
+		if errors.Is(s.local, errEarly) {
+			return SyncStatus{State: "syncing", Device: string(s.d.Status()), FailedVaults: []string{}}, nil
+		}
+		return a.syncStatusLocked(), nil
+	})
 }
 
 func (a *App) syncStatusLocked() SyncStatus {

@@ -23,9 +23,12 @@ import { TpmUnlock } from "./TpmPin";
  */
 export function LockScreen({
   byPin,
+  refused: syncRefused,
   onUnlocked,
 }: {
   byPin: boolean;
+  /** Why the app locked again right after the last unlock. */
+  refused: BackendErrorCode | null;
   onUnlocked: () => void;
 }) {
   const { t } = useI18n();
@@ -34,7 +37,8 @@ export function LockScreen({
   const tpm = byPin ? backend.tpm : undefined;
   const { unlockMethod } = useAppInfo();
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<BackendErrorCode | null>(null);
+  const [failed, setFailure] = useState<BackendErrorCode | null>(null);
+  const failure = failed ?? syncRefused;
   const [refusedNow, setRefusedNow] = useState(false);
   const [stateMissing, setStateMissing] = useState(false);
   const [newState, setNewState] = useState(false);

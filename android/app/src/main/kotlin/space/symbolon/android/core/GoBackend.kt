@@ -18,17 +18,23 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
     override val lockState: StateFlow<LockState> = state.asStateFlow()
     private val lockCount = MutableStateFlow(0L)
     override val locks: StateFlow<Long> = lockCount.asStateFlow()
+    private val syncCount = MutableStateFlow(0L to "")
+    override val synced: StateFlow<Pair<Long, String>> = syncCount.asStateFlow()
     private val questionCount = MutableStateFlow(0L)
     override val questions: StateFlow<Long> = questionCount.asStateFlow()
 
     private val app: App = call {
-        Mobile.open(dir, keys, clipboard, urls, LockListener { s ->
-            if (s == Mobile.StateUnlocked) {
-                state.value = LockState.UNLOCKED
-            } else {
-                state.value = LockState.LOCKED // before the count: who sees the new count finds the core locked
-                lockCount.update { it + 1 }
+        Mobile.open(dir, keys, clipboard, urls, object : LockListener {
+            override fun lockChanged(s: String) {
+                if (s == Mobile.StateUnlocked) {
+                    state.value = LockState.UNLOCKED
+                } else {
+                    state.value = LockState.LOCKED // before the count: who sees the new count finds the core locked
+                    lockCount.update { it + 1 }
+                }
             }
+
+            override fun synced(code: String) = syncCount.update { (n, _) -> n + 1 to code }
         }, usb).also { a -> a.setQuestionListener { questionCount.update { n -> n + 1 } } }
     }
 

@@ -175,15 +175,36 @@ func (r *Revision) Plain() (*Plain, error) { return ParsePlain(r.plain) }
 // padding. ik_kid uniqueness (IT-5) and the anchoring rule AN-1 are checked by VaultState, which sees all
 // revisions and heads of a vault; Open alone accepts a revision whose author identity has since been superseded.
 func (r *Reader) Open(vault ID, t Triple, blob []byte) (*Revision, error) {
-	c := &blobCheck{vault: vault, raw: blob, want: t.Blob}
-	runChecks(r, []*blobCheck{c})
-	if c.err != nil {
-		return nil, c.err
+	o := r.OpenAll(vault, []Triple{t}, [][]byte{blob})[0]
+	return o.Rev, o.Err
+}
+
+// Opened is the revision of a triple, or why it does not open.
+type Opened struct {
+	Rev *Revision
+	Err error
+}
+
+// OpenAll is Open for the blobs of ts, in their order, on all cores.
+func (r *Reader) OpenAll(vault ID, ts []Triple, blobs [][]byte) []Opened {
+	checks := make([]*blobCheck, len(ts))
+	for i, t := range ts {
+		checks[i] = &blobCheck{vault: vault, raw: blobs[i], want: t.Blob}
 	}
-	if c.rev.Triple() != t {
-		return nil, ErrIntegrity
+	runChecks(r, checks)
+	out := make([]Opened, len(ts))
+	for i, t := range ts {
+		c := checks[i]
+		switch {
+		case c.err != nil:
+			out[i].Err = c.err
+		case c.rev.Triple() != t:
+			out[i].Err = ErrIntegrity
+		default:
+			out[i].Rev = c.rev
+		}
 	}
-	return c.rev, nil
+	return out
 }
 
 // key returns the vault key of a revision after the check of its epoch (IT-6).

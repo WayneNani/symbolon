@@ -24,17 +24,17 @@ func (c *clipper) setAfter(d time.Duration) {
 	c.after = d
 }
 
-// copy writes v and schedules the clearing.
-func (c *clipper) copy(v string) error {
+// copy writes v and schedules the clearing after the returned time.
+func (c *clipper) copy(v string) (time.Duration, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.stop()
 	if err := c.cb.SetText(v); err != nil {
-		return err
+		return 0, err
 	}
 	c.value, c.set = v, true
 	c.timer = c.clock.AfterFunc(c.after, c.clear)
-	return nil
+	return c.after, nil
 }
 
 // clear empties the clipboard if it still holds the copied value and forgets the value.

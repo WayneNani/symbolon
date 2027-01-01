@@ -37,7 +37,7 @@ type AutofillLogin struct {
 
 func (f *Autofill) run(fn func(s *session) error) error {
 	f.app.touch()
-	_, err := with(f.app, func(s *session) (struct{}, error) { return struct{}{}, fn(s) })
+	_, err := peek(f.app, func(s *session) (struct{}, error) { return struct{}{}, fn(s) })
 	if err != nil {
 		return codeOf(err)
 	}

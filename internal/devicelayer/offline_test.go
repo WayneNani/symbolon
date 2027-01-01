@@ -432,6 +432,69 @@ func TestOfflineCopyFlush(t *testing.T) {
 	}
 }
 
+// blobCalls counts the blobs that the server is asked for, per call.
+type blobCalls struct {
+	sync.Transport
+	calls []int
+}
+
+func (a *blobCalls) GetBlobs(ctx context.Context, vault logs.ID, refs []sync.BlobRef) ([]sync.BlobData, error) {
+	a.calls = append(a.calls, len(refs))
+	return a.Transport.GetBlobs(ctx, vault, refs)
+}
+
+// TestOfflineCopyHeld (07 CS-24): until the first flush of a session the server is asked only for the blobs that the stored
+// copy lacks, and not at all when it lacks none; after the flush, and without a copy, for every blob.
+func TestOfflineCopyHeld(t *testing.T) {
+	w := newWorld(t)
+	run := func(c *OfflineCopy, a *blobCalls) []int {
+		a.calls = nil
+		must(t, syncAll(t, w, w.eng, c.Transport(a), w.secrets, w.shared))
+		return a.calls
+	}
+	a := &blobCalls{Transport: w.tr}
+	c := w.online(a)
+	all := run(c, a)
+	if len(all) < 2 {
+		t.Fatalf("the first sync asked for %v", all)
+	}
+	c.Flush()
+	w.reopenOver(c, a)
+	if got := run(c, a); !slices.Equal(got, all) {
+		t.Fatalf("after the flush the server was asked for %v, want %v", got, all)
+	}
+	c.Flush()
+
+	c = w.online(a)
+	if got := run(c, a); len(got) != 0 {
+		t.Fatalf("the server was asked for %v, which the copy holds", got)
+	}
+	c.Flush()
+	_, err := w.bobEng.SyncVault(w.ctx, w.shared)
+	must(t, err)
+	w.putWith(w.bobEng, w.bobD, w.shared, "new")
+	c = w.online(a)
+	if got := run(c, a); !slices.Equal(got, []int{1}) {
+		t.Fatalf("the server was asked for %v, want the new blob", got)
+	}
+	if !slices.Contains(titles(t, w.eng, w.shared), "new") {
+		t.Fatal("the new item is missing")
+	}
+	c.Flush()
+	e, r := w.offline()
+	must(t, syncAll(t, w, e, r, w.secrets, w.shared))
+	if got, want := titles(t, e, w.shared), titles(t, w.eng, w.shared); !slices.Equal(got, want) {
+		t.Fatalf("the next copy holds %v, want %v", got, want)
+	}
+	// The copy that the caller opened already is not read again.
+	c = w.online(a)
+	c.Use(r)
+	must(t, w.files.Save(FileOffline, nil))
+	if got := run(c, a); len(got) != 0 {
+		t.Fatalf("the server was asked for %v, which the given copy holds", got)
+	}
+}
+
 func mustMarshal(t *testing.T, v any) []byte {
 	t.Helper()
 	b, err := cbor.Marshal(v)
@@ -494,7 +557,7 @@ func TestRecorder(t *testing.T) {
 	errs = append(errs, err)
 	_, err = r.GetHeads(ctx, id, 0)
 	errs = append(errs, err)
-	_, err = r.GetBlobs(ctx, id, nil)
+	_, err = r.GetBlobs(ctx, id, []sync.BlobRef{{}})
 	errs = append(errs, err)
 	_, err = r.GetEnvelopes(ctx, nil, 0)
 	errs = append(errs, err)

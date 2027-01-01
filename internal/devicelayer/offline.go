@@ -462,15 +462,20 @@ type OfflineCopy struct {
 	files  sync.Store
 	key    crypto.Secret
 	holder logs.ID
-	latest []byte // the state saved last
-	digest []byte // the digest of the copy on disk; nil until read or written
-	seeded bool   // the stored copy was added to the recording
+	latest []byte  // the state saved last
+	digest []byte  // the digest of the copy on disk; nil until read or written
+	seeded bool    // the stored copy was added to the recording
+	stored *Replay // the stored copy until the first Flush (held); nil until read, or without one
+	synced bool    // the first Flush was
 }
 
 // NewOfflineCopy returns the offline copy of holder in files.
 func NewOfflineCopy(files sync.Store, key crypto.Secret, holder logs.ID) *OfflineCopy {
 	return &OfflineCopy{rec: newRecording(), files: files, key: key, holder: holder}
 }
+
+// Use makes r the stored copy, which the caller opened already.
+func (c *OfflineCopy) Use(r *Replay) { c.stored = r }
 
 // Transport returns t with the recording of its answers.
 func (c *OfflineCopy) Transport(t sync.Transport) sync.Transport {
@@ -489,6 +494,7 @@ func (c *OfflineCopy) Store(s sync.Store) sync.Store { return &copyStore{Store: 
 func (c *OfflineCopy) Flush() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.stored, c.synced = nil, true // the engine holds what it accepted; anything else comes from the server
 	if c.latest == nil {
 		return
 	}
@@ -634,9 +640,37 @@ func (r *recorder) PutHead(ctx context.Context, vault logs.ID, h sync.HeadAppend
 	return nil
 }
 
-// GetBlobs implements sync.Transport.
+// held returns the blobs of refs that the stored copy holds and the other refs; after the first Flush of the session it holds
+// none. A blob is named by its hash, so the server could only serve the same bytes.
+func (c *OfflineCopy) held(ctx context.Context, vault logs.ID, refs []sync.BlobRef) (out []sync.BlobData, rest []sync.BlobRef) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.synced && c.stored == nil {
+		c.stored, _ = LoadOffline(c.files, c.key, c.holder) // one that does not open holds nothing
+	}
+	if c.stored == nil {
+		return nil, refs
+	}
+	out, _ = c.stored.GetBlobs(ctx, vault, refs) // a vault that the copy lacks has none
+	type revision struct {
+		item logs.ID
+		rev  uint64
+	}
+	have := make(map[revision]bool, len(out))
+	for _, b := range out {
+		have[revision{b.Item, b.Rev}] = true
+		c.rec.addBlob(vault, b)
+	}
+	return out, slices.DeleteFunc(slices.Clone(refs), func(r sync.BlobRef) bool { return have[revision{r.Item, r.Rev}] })
+}
+
+// GetBlobs implements sync.Transport: the server is asked only for what the device does not hold.
 func (r *recorder) GetBlobs(ctx context.Context, vault logs.ID, refs []sync.BlobRef) ([]sync.BlobData, error) {
-	got, err := r.Transport.GetBlobs(ctx, vault, refs)
+	held, rest := r.c.held(ctx, vault, refs)
+	if len(rest) == 0 {
+		return held, nil
+	}
+	got, err := r.Transport.GetBlobs(ctx, vault, rest)
 	if err != nil {
 		return nil, err
 	}
@@ -644,7 +678,7 @@ func (r *recorder) GetBlobs(ctx context.Context, vault logs.ID, refs []sync.Blob
 	for _, b := range got {
 		r.c.rec.addBlob(vault, b)
 	}
-	return got, nil
+	return append(held, got...), nil
 }
 
 // PutBlobs implements sync.Transport.

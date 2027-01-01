@@ -1,6 +1,6 @@
 import { Component, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { BackendProvider } from './backend/context';
-import type { LockState, VaultBackend } from './backend/types';
+import type { BackendErrorCode, LockState, VaultBackend } from './backend/types';
 import { ErrorState, LoadingState } from './components/common';
 import { ToastProvider } from './components/toast';
 import { Button } from './components/ui/button';
@@ -36,6 +36,8 @@ function Root({ backend }: { backend: VaultBackend }) {
   );
   const { state, reload } = useAsync(load);
   const [lockEvent, setLockEvent] = useState<LockState | null>(null);
+  /** Why the first sync after the last unlock locked the app again. */
+  const [refused, setRefused] = useState<BackendErrorCode | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const restart = useCallback(
     (text?: string) => {
@@ -46,7 +48,17 @@ function Root({ backend }: { backend: VaultBackend }) {
   );
 
   // Lock changes from the backend (auto-lock, lock from the tray or another window) win over the initial state.
-  useEffect(() => backend.onLockChange(setLockEvent), [backend]);
+  useEffect(
+    () =>
+      backend.onLockChange((state) => {
+        setLockEvent(state);
+        if (state === 'unlocked') {
+          setRefused(null);
+        }
+      }),
+    [backend],
+  );
+  useEffect(() => backend.onSynced(setRefused), [backend]);
 
   if (state.status === 'loading') {
     return (
@@ -86,6 +98,7 @@ function Root({ backend }: { backend: VaultBackend }) {
               <LockScreen
                 key={account}
                 byPin={setup.keyStore === 'tpm2'}
+                refused={refused}
                 onUnlocked={() => {
                   setLockEvent('unlocked');
                 }}

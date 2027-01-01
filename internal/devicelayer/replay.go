@@ -73,7 +73,8 @@ func (r *Replay) GetHeads(_ context.Context, vault logs.ID, from uint64) (sync.H
 }
 
 // GetBlobs implements sync.Transport: the copied blobs among refs, by content hash (a blob the copy lacks is
-// omitted, as a server omits a missing one; the engine checks item and revision of every blob, HD-7).
+// omitted, as a server omits a missing one; the engine checks item and revision of every blob, HD-7). They are not cloned:
+// nobody changes the bytes of a blob.
 func (r *Replay) GetBlobs(_ context.Context, vault logs.ID, refs []sync.BlobRef) ([]sync.BlobData, error) {
 	h, ok := r.head(vault)
 	if !ok {
@@ -86,7 +87,7 @@ func (r *Replay) GetBlobs(_ context.Context, vault logs.ID, refs []sync.BlobRef)
 	out := []sync.BlobData{}
 	for _, ref := range refs {
 		if b, ok := byHash[ref.Hash]; ok {
-			out = append(out, sync.BlobData{Item: b.Item, Rev: b.Rev, Bytes: slices.Clone(b.Bytes)})
+			out = append(out, sync.BlobData{Item: b.Item, Rev: b.Rev, Bytes: b.Bytes})
 		}
 	}
 	return out, nil

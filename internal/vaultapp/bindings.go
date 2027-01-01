@@ -145,17 +145,17 @@ func (b *Bindings) SyncNow() (SyncStatus, error) { return run(b, b.app.Sync) }
 
 // GetOverview counts vaults, favourites, trash and problems.
 func (b *Bindings) GetOverview() (Overview, error) {
-	return on(b, func(_ context.Context, s *session) (Overview, error) { return s.overview(), nil })
+	return peeks(b, func(s *session) (Overview, error) { return s.overview(), nil })
 }
 
 // ListItems lists the live items of a query (no concealed values).
 func (b *Bindings) ListItems(q ListQuery) ([]ItemSummary, error) {
-	return on(b, func(_ context.Context, s *session) ([]ItemSummary, error) { return s.list(q) })
+	return peeks(b, func(s *session) ([]ItemSummary, error) { return s.list(q) })
 }
 
 // GetItem returns one live item without concealed values.
 func (b *Bindings) GetItem(itemID string) (ItemDetail, error) {
-	return on(b, func(_ context.Context, s *session) (ItemDetail, error) {
+	return peeks(b, func(s *session) (ItemDetail, error) {
 		e, err := s.item(itemID)
 		if err != nil {
 			return ItemDetail{}, err
@@ -167,7 +167,7 @@ func (b *Bindings) GetItem(itemID string) (ItemDetail, error) {
 
 // RevealField returns the value of one field, on an explicit user action.
 func (b *Bindings) RevealField(itemID, fieldID string) (string, error) {
-	return on(b, func(_ context.Context, s *session) (string, error) {
+	return peeks(b, func(s *session) (string, error) {
 		if err := b.app.allowSecret(); err != nil {
 			return "", err
 		}
@@ -178,7 +178,7 @@ func (b *Bindings) RevealField(itemID, fieldID string) (string, error) {
 
 // CopyField writes one field value to the clipboard and clears it after the timeout.
 func (b *Bindings) CopyField(itemID, fieldID string) (CopyResult, error) {
-	return on(b, func(_ context.Context, s *session) (CopyResult, error) {
+	return peeks(b, func(s *session) (CopyResult, error) {
 		if err := b.app.allowSecret(); err != nil {
 			return CopyResult{}, err
 		}
@@ -191,22 +191,23 @@ func (b *Bindings) CopyField(itemID, fieldID string) (CopyResult, error) {
 }
 
 func (b *Bindings) copy(v string) (CopyResult, error) {
-	if err := b.app.clip.copy(v); err != nil {
+	after, err := b.app.clip.copy(v)
+	if err != nil {
 		return CopyResult{}, CodeUnavailable
 	}
-	return CopyResult{ClearsAfterSeconds: int(b.app.cfg.ClipboardTimeout / time.Second)}, nil
+	return CopyResult{ClearsAfterSeconds: int(after / time.Second)}, nil
 }
 
 // GetTotpCode returns the current TOTP code of an item (never its seed).
 func (b *Bindings) GetTotpCode(itemID string) (TotpCode, error) {
-	return on(b, func(_ context.Context, s *session) (TotpCode, error) {
+	return peeks(b, func(s *session) (TotpCode, error) {
 		return s.totp(itemID, b.app.cfg.Clock.Now())
 	})
 }
 
 // CopyTotpCode copies the current TOTP code.
 func (b *Bindings) CopyTotpCode(itemID string) (CopyResult, error) {
-	return on(b, func(_ context.Context, s *session) (CopyResult, error) {
+	return peeks(b, func(s *session) (CopyResult, error) {
 		if err := b.app.allowSecret(); err != nil {
 			return CopyResult{}, err
 		}
@@ -221,7 +222,7 @@ func (b *Bindings) CopyTotpCode(itemID string) (CopyResult, error) {
 // OpenUrl opens URL urlIndex of an item in the system browser (http and https only, IT-8).
 func (b *Bindings) OpenUrl(itemID string, urlIndex int) error { //nolint:revive // the name of the contract method
 	return do(b, func(ctx context.Context) error {
-		u, err := with(b.app, func(s *session) (string, error) { return s.openURL(itemID, urlIndex) })
+		u, err := peek(b.app, func(s *session) (string, error) { return s.openURL(itemID, urlIndex) })
 		if err != nil {
 			return err
 		}

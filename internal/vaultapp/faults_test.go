@@ -388,8 +388,12 @@ func TestHelpers(t *testing.T) {
 	clk := newFakeClock()
 	cl := &clipper{cb: cb, clock: clk, after: time.Second}
 	cl.clear() // nothing copied
-	must(t, cl.copy("v"))
-	must(t, cl.copy("w")) // the second copy restarts the timer
+	put := func(v string) {
+		_, err := cl.copy(v)
+		must(t, err)
+	}
+	put("v")
+	put("w") // the second copy restarts the timer
 	cb.getErr = errInjected
 	clk.advance(time.Second)
 	if cb.get() != "w" {

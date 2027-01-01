@@ -30,6 +30,9 @@ export function SettingsView({ settings }: { settings: SettingsBackend }) {
   const { t } = useI18n();
   const load = useCallback(() => settings.getSettings(), [settings]);
   const { state, reload } = useAsync(load);
+  const backend = useBackend();
+  // One report for the devices and the recovery codes.
+  const report = useAsync(useCallback(() => backend.getSecurityReport(), [backend]));
   return (
     <section aria-labelledby="settings-heading" className="flex min-h-0 flex-col gap-3.5 overflow-y-auto bg-page px-[22px] py-[18px]">
       <div>
@@ -42,8 +45,8 @@ export function SettingsView({ settings }: { settings: SettingsBackend }) {
       {state.status === 'error' && <ErrorState code={state.code} onRetry={reload} />}
       {state.status === 'ok' && <Form settings={settings} current={state.data} onSaved={reload} />}
       <IdPLoginSection />
-      <DevicesCard settings={settings} />
-      <RecoveryCodesSection />
+      <DevicesCard settings={settings} report={report} />
+      <RecoveryCodesSection report={report} />
       <EmergencySection />
       <ExportSection />
       <DeviceConfirmSection />

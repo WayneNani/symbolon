@@ -6,6 +6,8 @@ export type AsyncState<T> =
   | { status: 'ok'; data: T }
   | { status: 'error'; code: BackendErrorCode };
 
+export type Async<T> = { state: AsyncState<T>; reload: () => void };
+
 interface Result<T> {
   load: () => Promise<T>;
   attempt: number;
@@ -16,7 +18,7 @@ interface Result<T> {
  * Runs `load` (a stable callback) and tracks its result. While a new load runs, the previous data stays visible
  * (no flicker while typing a search); a previous error turns into "loading". Results of outdated loads are dropped.
  */
-export function useAsync<T>(load: () => Promise<T>): { state: AsyncState<T>; reload: () => void } {
+export function useAsync<T>(load: () => Promise<T>): Async<T> {
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<Result<T> | null>(null);
 

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -109,13 +110,21 @@ func (s *Store) VaultAudit(ctx context.Context, id Identity, vault ID, before in
 	return out, false, nil
 }
 
-// PurgeLogs deletes one bounded batch each of the access log and the audit log past their retention (AU-3, AU-7) and
-// returns the larger of the two counts.
-func (s *Store) PurgeLogs(ctx context.Context) (n int, err error) {
-	err = s.tx(ctx, nil, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "select app.purge_logs()").Scan(&n)
-	})
-	return n, err
+// purges are the functions of Purge, each with its batch size.
+var purges = map[string]int{"app.purge_logs": 10000, "app.purge_attachments": 100, "app.purge_agent_requests": 100}
+
+// Purge deletes one bounded batch each of what is past its time: access and audit records (AU-3, AU-7), sessions (SV-5),
+// uploads never committed (spec/04 AT-7) and agent requests (spec/23 §3.1). It reports whether a batch was full, so more
+// may follow. One that fails does not keep the others.
+func (s *Store) Purge(ctx context.Context) (more bool, err error) {
+	for fn, batch := range purges {
+		var n int
+		err = errors.Join(err, mapErr(s.pool.QueryRow(ctx, "select "+fn+"()").Scan(&n)))
+		if n == batch {
+			more = true
+		}
+	}
+	return more, err
 }
 
 // DeletionPreview is what symbolon-admin shows before it deletes an account (AD-7).

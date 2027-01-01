@@ -1375,7 +1375,8 @@ signature = Sign(authority, "account-delete", DeleteAccount)
   recorded. Updates, truncation and deletions within the retention are refused even for the owner role. Every
   deletion, also one by hand, leaves a row `PURGE` with the number of rows, the last id and the last time that went,
   so a shortened trail says so (as far as AU-6 allows: who controls the database can switch the triggers off). The server
-  deletes whole days, in the hourly run of AU-3.
+  deletes whole days, in the hourly run of AU-3. Of the long expired sessions that go in the same run (SV-5) the trail
+  records the number, not each.
 
 ## 16. Formal models and gates
 
@@ -1443,7 +1444,8 @@ header Symbolon-Proof: base64url(CBOR({ time, nonce, sig: SessionSign(sk, "serve
   `H(LABEL("invite") ‖ token)` (token as printed, UTF-8); the first device authority signs `SignIn` with its own id
   as `authority`.
 - SV-5 (session token): 32 random bytes; the server stores only `H(LABEL("session-token") ‖ token)`. A session lives
-  at most 7 days (default 24 hours) and ends earlier when its authority is revoked (`RevokeAuthority`, RV-5), its
+  at most 7 days (default 24 hours; the server deletes its record 30 days after it expired) and ends earlier when its
+  authority is revoked (`RevokeAuthority`, RV-5), its
   credential is removed (with its passkey authority by `RevokeAuthority`, a login-only one by `RevokeCredential`,
   RV-6), the account is disabled or the client signs out. Only the operator disables an account (`symbolon-admin
   account disable`, owner role; `enable` lifts it, never for a deleted account) and the erasure (AD-3); disabling ends

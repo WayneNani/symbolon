@@ -67,11 +67,3 @@ func (s *Store) PurgeItem(ctx context.Context, id Identity, vault, item ID, rev 
 		return err
 	})
 }
-
-// PurgeAttachments deletes at most 100 uploads not committed within 24 hours and returns their number.
-func (s *Store) PurgeAttachments(ctx context.Context) (n int, err error) {
-	err = s.tx(ctx, nil, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "select app.purge_attachments()").Scan(&n)
-	})
-	return n, err
-}

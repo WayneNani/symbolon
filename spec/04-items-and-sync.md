@@ -542,7 +542,8 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
   the padded total `(n − 1) · 1 MiB + class(last)`, never names, media types or exact lengths. Index `i > 0` needs
   index `i − 1`; one write per index; at most `MaxChunks` (4096) chunks; only the uploader adds chunks, only while
   the attachment is not committed. `CommitAttachment(n)` requires exactly the indexes `0 … n − 1`, all but the last
-  of full size. Uncommitted attachments are deleted 24 hours after their creation. The item id is a hint for TR-5;
+  of full size. Uncommitted attachments are deleted 24 hours after their creation (by the next upload or the
+  hourly run of 05 AU-3). The item id is a hint for TR-5;
   the server cannot check it.
 - AT-8 (quota): every stored chunk counts against a **vault quota** (all attachments of the vault) and an
   **account quota** (all chunks the account uploaded, in every vault), uncommitted chunks included. A chunk that

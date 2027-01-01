@@ -425,8 +425,12 @@ create table app.sessions (
 create index sessions_account_idx on app.sessions (account_id);
 create index sessions_expiry_idx on app.sessions (expires_at);
 comment on column app.sessions.session_key is 'Ed25519 session public key; request proofs verify under it';
-create trigger sessions_audit after insert or update or delete on app.sessions
+create trigger sessions_audit after insert or update on app.sessions
   for each row execute function app.audit('account_id', 'method', 'authority_id');
+-- app.purge_logs() records the number of long expired sessions it deletes, not each.
+create trigger sessions_audit_delete after delete on app.sessions
+  for each row when (old.expires_at >= now() - interval '30 days')
+  execute function app.audit('account_id', 'method', 'authority_id');
 alter table app.sessions enable row level security, force row level security;
 create policy owner_all on app.sessions to app_owner using (true) with check (true);
 
@@ -2468,7 +2472,8 @@ comment on column app.attachment_chunks.chunk
 alter table app.attachment_chunks enable row level security, force row level security;
 create policy owner_all on app.attachment_chunks to app_owner using (true) with check (true);
 
--- Deletes at most 100 attachments that were not committed within 24 hours (AT-7). Called by every chunk upload.
+-- Deletes at most 100 attachments that were not committed within 24 hours (AT-7). Called by every chunk upload and hourly
+-- by the server.
 create function app.purge_attachments() returns integer
 language plpgsql security definer set search_path = app, pg_temp
 as $$
@@ -2765,15 +2770,16 @@ $$;
 create trigger audit_log_purge after delete on app.audit_log
   referencing old table as gone for each statement execute function app.record_audit_purge();
 
--- Deletes at most 10 000 rows of each log older than its retention (AU-3, AU-7) and returns the larger of the two
--- counts. Called hourly by the server. The audit log loses whole days only, so it gains a PURGE row once a day and not
--- every hour.
+-- Deletes at most 10 000 rows each of the two logs past their retention (AU-3, AU-7) and of the sessions that expired
+-- more than 30 days ago (SV-5), and returns the largest of the counts. Called hourly by the server. The audit log and the
+-- sessions lose whole days only, so the audit log gains a PURGE row of each once a day and not every hour.
 create function app.purge_logs() returns integer
 language plpgsql security definer set search_path = app, pg_temp
 as $$
 declare
   v_n integer;
   v_audit integer;
+  v_sessions integer;
 begin
   delete from app.access_log
    where id in (select l.id from app.access_log l
@@ -2786,7 +2792,16 @@ begin
                               - make_interval(days => (select r.audit_log_days::integer from app.retention r))
                  order by l.at limit 10000);
   get diagnostics v_audit = row_count;
-  return greatest(v_n, v_audit);
+  delete from app.sessions
+   where token_hash in (select s.token_hash from app.sessions s
+                         where s.expires_at < date_trunc('day', now()) - interval '30 days'
+                         order by s.expires_at limit 10000);
+  get diagnostics v_sessions = row_count;
+  if v_sessions > 0 then
+    insert into app.audit_log (table_name, op, detail)
+    values ('sessions', 'PURGE', jsonb_build_object('rows', v_sessions));
+  end if;
+  return greatest(v_n, v_audit, v_sessions);
 end
 $$;
 
@@ -4330,7 +4345,8 @@ create trigger agent_requests_audit after insert or update or delete on app.agen
 alter table app.agent_requests enable row level security, force row level security;
 create policy owner_all on app.agent_requests to app_owner using (true) with check (true);
 
--- Deletes at most 100 expired requests, decided or not (spec/23 §3.1).
+-- Deletes at most 100 expired requests, decided or not (spec/23 §3.1). Called by every new request and hourly by the
+-- server.
 create function app.purge_agent_requests() returns integer
 language plpgsql security definer set search_path = app, pg_temp
 as $$

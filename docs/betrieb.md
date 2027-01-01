@@ -1072,8 +1072,10 @@ symbolon-admin account enable alice                                     # wieder
   symbolon-admin audit-retention trail 730   # Änderungen: 1 bis 3650 Tage, Standard 365
   ```
 
-  Der Server löscht abgelaufene Einträge stündlich in Stapeln von 10 000; die Laufzeitrolle kann die Frist nicht
-  ändern und sonst nichts löschen. Die Einträge sind Aussagen des Servers, kein Beweis gegenüber Nutzern (AU-6).
+  Der Server löscht abgelaufene Einträge stündlich in Stapeln von 10 000, ebenso Sitzungen, die seit mehr als
+  30 Tagen abgelaufen sind (sie stehen im Protokoll der Änderungen nur als Anzahl), nie abgeschlossene Uploads und
+  abgelaufene Anfragen von Agenten; die Laufzeitrolle kann die Fristen nicht ändern und sonst nichts löschen. Die
+  Einträge sind Aussagen des Servers, kein Beweis gegenüber Nutzern (AU-6).
 - **Protokoll der Änderungen (AU-7):** `app.audit_log` hält jede Änderung an den Tabellen des Servers fest (Tabelle,
   Operation, Zeilenschlüssel, handelndes Konto, nie Werte), auch nach dem Löschen eines Kontos mit dessen ID. Nach der
   Frist löscht der Server ganze Tage. Jede Löschung, auch eine von Hand, hinterlässt eine Zeile `PURGE` mit Anzahl,

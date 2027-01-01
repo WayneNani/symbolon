@@ -163,14 +163,17 @@ func TestExportAndAudit(t *testing.T) {
 		       from generate_series(1, 2)`, access, audit); err != nil {
 			t.Fatal(err)
 		}
-		if n, err := w.st.PurgeLogs(w.ctx); err != nil || n != want {
-			t.Errorf("%s: purged %d, want %d, %v", what, n, want, err)
+		logs := "select (select count(*) from app.access_log) + (select count(*) from app.audit_log where op <> 'PURGE')"
+		n := w.count(logs)
+		w.purge()
+		if n -= w.count(logs); n != want {
+			t.Errorf("%s: purged %d, want %d", what, n, want)
 		}
 	}
-	purge("audit rows", 100, 367, 2)
+	purge("both", 100, 367, 3)
 	purge("access record only", 100, 364, 1)
 	is(t, "retention 1", a.SetRetention(w.ctx, store.Retention{AccessLog: 1, AuditLog: 3}), nil)
-	purge("after the change", 2, 5, 4) // with the two of 364 days
+	purge("after the change", 2, 5, 5) // with the two of 364 days
 	if n := w.count("select sum((detail ->> 'rows')::int) from app.audit_log where op = 'PURGE'"); n != 6 {
 		t.Errorf("recorded deletions: %d rows, want 6", n)
 	}
@@ -179,7 +182,7 @@ func TestExportAndAudit(t *testing.T) {
 		t.Errorf("%d records of deletions, want 2: a purge that deletes nothing leaves none", n)
 	}
 	st := w.closed()
-	_, err = st.PurgeLogs(w.ctx)
+	_, err = st.Purge(w.ctx)
 	fails(t, "purge on a closed store", err)
 	_, _, err = st.VaultAudit(w.ctx, alice.full, v, 0, 1)
 	fails(t, "audit on a closed store", err)
@@ -188,6 +191,49 @@ func TestExportAndAudit(t *testing.T) {
 	_ = a.Close(w.ctx)
 	_, err = a.PreviewDeletion(context.Background(), "alice")
 	fails(t, "preview on a closed connection", err)
+}
+
+// purge runs one purge in which no batch is full.
+func (w *world) purge() {
+	w.t.Helper()
+	if more, err := w.st.Purge(w.ctx); err != nil || more {
+		w.t.Fatalf("purge: %v %v", more, err)
+	}
+}
+
+// TestPurge: sessions go 30 days after their expiry and leave one audit row together; a purge that fails does not keep the
+// others, and a full batch asks for another run.
+func TestPurge(t *testing.T) {
+	w := newWorld(t)
+	alice := w.signUp("alice")
+	sessions := func(n, days int) {
+		w.exec(`insert into app.sessions (token_hash, account_id, method, session_key, privileges, expires_at)
+		        select sha256(uuid_send(gen_random_uuid())), $1, 'account', sha256(''), '{}',
+		               date_trunc('day', now()) - make_interval(days => $2) from generate_series(1, $3)`, alice.id, days, n)
+	}
+	sessions(3, 31)
+	sessions(2, 29)
+	deleted := "select count(*) from app.audit_log where table_name = 'sessions' and op = 'DELETE'"
+	purged := "select coalesce(sum((detail ->> 'rows')::int), 0) from app.audit_log where table_name = 'sessions' and op = 'PURGE'"
+	w.purge()
+	w.purge() // nothing left: no second row
+	if n, gone, rows := w.count("select count(*) from app.sessions"), w.count(purged), w.count(deleted); n != 3 || gone != 3 || rows != 0 {
+		t.Errorf("%d sessions left, %d recorded as purged, %d one by one", n, gone, rows)
+	}
+	if n := w.count("select count(*) from app.audit_log where op = 'PURGE'"); n != 1 {
+		t.Errorf("%d audit rows of the purge", n)
+	}
+	sessions(10001, 40)
+	w.exec("revoke execute on function app.purge_attachments() from app_rw")
+	more, err := w.st.Purge(w.ctx)
+	is(t, "without the purge of uploads", err, store.ErrForbidden)
+	if n := w.count("select count(*) from app.sessions"); !more || n != 4 {
+		t.Errorf("more %v, %d sessions", more, n)
+	}
+	is(t, "erase", w.st.DeleteAccount(w.ctx, alice.full, alice.authority), nil)
+	if n := w.count(deleted); n != 3 {
+		t.Errorf("%d sessions of the erased account recorded, want 3", n)
+	}
 }
 
 // closed returns a second store on the same database, already closed.

@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"path/filepath"
+	"strings"
 
 	"github.com/WayneNani/symbolon/core/autofill"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -159,9 +160,9 @@ func (x *App) CopyTotpCode(itemID string) (int, error) {
 // OpenURL opens URL index of an item in the browser (http and https only, IT-8).
 func (x *App) OpenURL(itemID string, index int) error { return x.b.OpenUrl(itemID, index) }
 
-// SetFavorite marks or unmarks a favourite (device-local, 07 KS-8).
-func (x *App) SetFavorite(itemID string, favorite bool) error {
-	return x.b.SetFavorite(itemID, favorite)
+// SetFavorites marks or unmarks live items (ids separated by spaces) as favourites, on every device of the account (04 IT-17).
+func (x *App) SetFavorites(itemIDs string, favorite bool) error {
+	return x.b.SetFavorites(strings.Fields(itemIDs), favorite)
 }
 
 // AutofillCandidates returns the logins that match the target of an autofill request (spec 04 §1.2): exactly one

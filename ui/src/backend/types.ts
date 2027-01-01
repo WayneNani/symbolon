@@ -696,7 +696,8 @@ export interface VaultBackend {
   getTotpCode(itemId: string): Promise<TotpCode>;
   copyTotpCode(itemId: string): Promise<CopyResult>;
   openUrl(itemId: string, urlIndex: number): Promise<void>;
-  setFavorite(itemId: string, favorite: boolean): Promise<void>;
+  /** On every device of the account (spec 04 IT-17); "invalid": there are as many as one can have. */
+  setFavorites(itemIds: string[], favorite: boolean): Promise<void>;
 
   generatePassword(): Promise<string>;
   createItem(vaultId: string, draft: ItemDraft): Promise<string>;

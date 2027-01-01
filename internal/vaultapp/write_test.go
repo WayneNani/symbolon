@@ -2,10 +2,7 @@ package vaultapp
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -152,17 +149,11 @@ func TestTrashRestorePurgeFavorite(t *testing.T) {
 	list, err := x.b.ListItems(ListQuery{Scope: ListScope{Kind: "all"}})
 	must(t, err)
 	id := list[0].ID
-	must(t, x.b.SetFavorite(id, true))
+	must(t, x.b.SetFavorites([]string{id}, true))
 	fav, err := x.b.ListItems(ListQuery{Scope: ListScope{Kind: "favorites"}})
 	must(t, err)
 	if len(fav) != 1 || !fav[0].Favorite {
 		t.Fatalf("favorites %+v", fav)
-	}
-	// Favourites are sealed under K_state and survive a lock.
-	raw, err := os.ReadFile(filepath.Join(x.dir, "favorites"))
-	must(t, err)
-	if strings.Contains(string(raw), id[33:]) {
-		t.Fatal("favourites in clear")
 	}
 	x.app.Lock()
 	must(t, x.b.Unlock())
@@ -195,7 +186,7 @@ func TestTrashRestorePurgeFavorite(t *testing.T) {
 	wantCode(t, x.b.RestoreItem(id), CodeNotFound)
 	wantCode(t, x.b.PurgeItem(id), CodeNotFound) // only trashed items are purged
 	must(t, x.b.MoveToTrash(id))
-	wantCode(t, x.b.SetFavorite(id, false), CodeNotFound)
+	wantCode(t, x.b.SetFavorites([]string{id}, false), CodeNotFound)
 	must(t, x.b.PurgeItem(id))
 	trash, err = x.b.ListTrash()
 	must(t, err)
@@ -203,7 +194,7 @@ func TestTrashRestorePurgeFavorite(t *testing.T) {
 		t.Fatal("purged item in the trash")
 	}
 	wantCode(t, x.b.PurgeItem(id), CodeNotFound)
-	wantCode(t, x.b.SetFavorite("bad", true), CodeNotFound)
+	wantCode(t, x.b.SetFavorites([]string{id, "bad"}, true), CodeNotFound)
 }
 
 func TestHistoryAndDiff(t *testing.T) {

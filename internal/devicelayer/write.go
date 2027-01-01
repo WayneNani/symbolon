@@ -78,6 +78,21 @@ func (s *Session) WriteItem(ctx context.Context, vault, item logs.ID, build Buil
 	return s.write(ctx, vault, func() error { return s.put(ctx, vault, []change{{item, build}}) })
 }
 
+// WriteRecord writes the next revision of a record of the personal vault (04 IT-15). next looks the record up in the accepted
+// state, anew in every attempt, and returns its item id (a fresh one without a record) and its plaintext, nil if it is right as
+// it is: then nothing is written.
+func (s *Session) WriteRecord(ctx context.Context, next func() (logs.ID, *items.Plain, error)) error {
+	return s.write(ctx, s.Personal(), func() error {
+		item, p, err := next()
+		if p == nil {
+			return err
+		}
+		return s.put(ctx, s.Personal(), []change{{item, func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
+			return p, nil
+		}}})
+	})
+}
+
 // WriteImport writes the items of an import (11 IE-19): each item with attachments through a head of its own, after their
 // upload over conn (AT-6), the others in batches of importBatch. Every attempt takes fresh item ids.
 func (s *Session) WriteImport(ctx context.Context, conn sync.AttachmentTransport, vault logs.ID, list []importer.Item,

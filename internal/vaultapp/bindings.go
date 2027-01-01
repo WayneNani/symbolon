@@ -230,12 +230,13 @@ func (b *Bindings) OpenUrl(itemID string, urlIndex int) error { //nolint:revive 
 	})
 }
 
-// SetFavorite marks or unmarks a favourite (device-local).
-func (b *Bindings) SetFavorite(itemID string, favorite bool) error {
-	return do(b, func(context.Context) error {
-		_, err := with(b.app, func(s *session) (struct{}, error) { return struct{}{}, s.setFavorite(itemID, favorite) })
-		return err
+// SetFavorites marks or unmarks live items as favourites, on every device of the account (04 IT-17). CodeInvalid: there are as
+// many as one can have.
+func (b *Bindings) SetFavorites(itemIDs []string, favorite bool) error {
+	_, err := on(b, func(ctx context.Context, s *session) (struct{}, error) {
+		return struct{}{}, s.setFavorites(ctx, itemIDs, favorite)
 	})
+	return err
 }
 
 // GeneratePassword returns a random password of 20 characters.

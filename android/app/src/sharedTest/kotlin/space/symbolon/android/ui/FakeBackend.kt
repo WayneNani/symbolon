@@ -324,12 +324,12 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     /** The vaults of the account; the only item is in "v". */
     var vaults = listOf(Vault("v", "Persönlich", "personal", true))
 
-    override fun listItems(text: String, vaultId: String, tag: String): List<ItemSummary> {
+    override fun listItems(text: String, vaultId: String, tag: String, favorites: Boolean): List<ItemSummary> {
         gate?.await()
         locked()
         if (vaultId.isNotEmpty() && vaults.none { it.id == vaultId }) throw BackendException(ErrorCode.NOT_FOUND)
-        if (mailTrashed || vaultId !in setOf("", mail.vaultId) || tag !in mail.tags + "") return emptyList()
-        val all = listOf(ItemSummary("v:1", mail.title, "alice", "login", emptyList(), "0.1"))
+        if (mailTrashed || vaultId !in setOf("", mail.vaultId) || tag !in mail.tags + "" || favorites && !mail.favorite) return emptyList()
+        val all = listOf(ItemSummary("v:1", mail.title, "alice", "login", emptyList(), "0.1", mail.favorite))
         return all.filter { it.title.contains(text, ignoreCase = true) }
     }
 
@@ -337,6 +337,17 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         locked()
         if (id != mail.id || mailTrashed) throw BackendException(ErrorCode.NOT_FOUND)
         return mail
+    }
+
+    /** What the next changes of the favourites fail with. */
+    var favoritesFail: ErrorCode? = null
+
+    override fun setFavorites(itemIds: List<String>, favorite: Boolean) {
+        gate?.await()
+        locked()
+        favoritesFail?.let { throw BackendException(it) }
+        calls += "favorite $itemIds $favorite"
+        mail = mail.copy(favorite = favorite)
     }
 
     override fun revealField(itemId: String, fieldId: String): String {

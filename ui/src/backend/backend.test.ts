@@ -207,7 +207,7 @@ describe('FakeBackend', () => {
     await fake.openUrl('forgejo', 0);
     expect(fake.opened).toEqual([{ itemId: 'forgejo', urlIndex: 0 }]);
     await expect(fake.openUrl('forgejo', 1)).rejects.toMatchObject({ code: 'not-found' });
-    await fake.setFavorite('netflix', true);
+    await fake.setFavorites(['netflix'], true);
     expect((await fake.getItem('netflix')).favorite).toBe(true);
   });
 

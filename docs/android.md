@@ -36,7 +36,7 @@ urls, listener, securityKeys)`), das die schmalen Methoden der Desktop-Bindings 
 | Fehlender Zustand, Bestätigung (spec/07 CS-23) | `startNewState()` nach dem Code `state-missing` und der Zustimmung des Nutzers; `startConfirmation()` → Code, `awaitConfirmation()`, `cancelConfirmation()` |
 | Wartende Tresore (spec/05 SH-11) | `waitingVaults(after)` seitenweise mit Besitzer, Sicherheitsnummer und Rolle, `acceptVaultOwner(vaultId, name)`; `overview().waiting`/`moreWaiting` |
 | Sync | `syncStatus()`, `syncNow()` |
-| Einträge | `overview()`, `listItems(scope, vaultId, text, filter)`, `item(id)`, `revealField(itemId, fieldId)`, `copyField(…)`, `totpCode(itemId)`, `copyTotpCode(itemId)`, `openURL(itemId, i)`, `setFavorite(…)` |
+| Einträge | `overview()`, `listItems(scope, vaultId, text, filter)`, `item(id)`, `revealField(itemId, fieldId)`, `copyField(…)`, `totpCode(itemId)`, `copyTotpCode(itemId)`, `openURL(itemId, i)`, `setFavorites(itemIds, favorite)` |
 | Schreiben | `generatePassword()`; der Entwurf ist JSON (ein Feld mit `id` und `value: null` behält seinen verdeckten Wert, `totpSecret: null` den Schlüssel): `createItem(vaultId, draft)`, `updateItem(itemId, draft)`, `saveToPersonal(itemId, draft)` nach `write-lost`; nach `saved-unread` ist die Änderung gespeichert, der Editor schließt |
 | Papierkorb, Verlauf | `moveToTrash`, `restoreItem`, `purgeItem`, `listTrash()`, `history(itemId)`, `diff(itemId, from, to)` (ohne geheime Werte), `revealDiffValue(itemId, from, to, entryId, newer)` (**ein** Wert je Aufruf), `restoreVersion(itemId, rev)` |
 | Einstellungen, Bericht | `settings()`, `setSettings(idleMinutes, clipboardSeconds)`, `securityReport()` (Zahlen, Befunde, Geräte, Recovery-Codes; ohne Leak-Prüfung) |
@@ -303,11 +303,12 @@ Rotation ein Gerät braucht, das schreiben darf (`maintenancePending`). Zeiten z
 Geräts („23.11.2026 10:00“). Fehlercodes des Kerns haben einen Text; einen Code, den die App nicht kennt, nennt sie in
 einer allgemeinen Meldung.
 
-Unten stehen vier Reiter mit der Zahl dessen, was wartet: „Tresor“ (die Liste, „Neu“, Tresore und Tags als Leiste, „Neuer
+Unten stehen vier Reiter mit der Zahl dessen, was wartet: „Tresor“ (die Liste, „Neu“, Favoriten, Tresore und Tags als Leiste, „Neuer
 Tresor“), „Teilen“ (Kontakte, Familie & Organisation, Links und Anfragen, Wartende Tresore), „Sicherheit“ (Meldungen,
 Sicherheitsbericht, KI-Agenten, Anfragen von Agenten, Notfallzugang, Transparenzprotokoll) und „Konto“ (Geräte und Konto,
 Papierkorb, Anmeldung bei Organisationen, Einstellungen). „Sperren“ steht auf jeder Ansicht, unterhalb der Reiter auch
-„Zurück“; die Zurück-Geste geht eine Ebene hoch. Der Eintrag hat „Bearbeiten“ (nur in schreibbaren Tresoren und für die
+„Zurück“; die Zurück-Geste geht eine Ebene hoch. Der Eintrag hat den Stern für die Favoriten, die auf allen Geräten gleich sind
+(spec/04 IT-17; ohne Server oder auf einem unbestätigten Gerät grau), „Bearbeiten“ (nur in schreibbaren Tresoren und für die
 Typen der Desktop-App außer Dateien) und unter „Weitere Aktionen“ den Verlauf, „Per Link teilen“ und „In den Papierkorb“.
 
 Aussehen: die Farben der Desktop-App (`ui/Theme.kt`, hell und dunkel nach der Einstellung des Handys), eigene Symbole

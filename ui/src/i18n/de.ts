@@ -279,6 +279,8 @@ export const de = {
   'detail.edit': 'Bearbeiten',
   'detail.favorite': 'Zu Favoriten hinzufügen',
   'detail.unfavorite': 'Aus Favoriten entfernen',
+  'detail.favoriteBlocked': 'Geht nur online und mit bestätigtem Gerät',
+  'detail.favoritesFull': 'Mehr als 1000 Favoriten gehen nicht.',
   'detail.unsupported.title': 'Eintragstyp nicht unterstützt',
   'detail.unsupported.body':
     'Dieser Eintrag wurde mit einer neueren Version angelegt. Aktualisiere Symbolon, um ihn anzuzeigen.',

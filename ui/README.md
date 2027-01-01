@@ -54,7 +54,7 @@ CI runs the same steps in the job `ui` of `.github/workflows/ci.yml`, plus `npm 
 ## The backend contract
 
 `VaultBackend` is deliberately narrow, in the spirit of "schmale Bindings" (konzept 9.3): list and search items, get
-one item, reveal one field, copy one field, TOTP code, open a URL, favourite, generate a password, create and update
+one item, reveal one field, copy one field, TOTP code, open a URL, favourites, generate a password, create and update
 an item, overview of vaults, security report and alert decisions, lock state, unlock and lock. AP 2.6 adds
 attachments (`addAttachment`, `saveAttachment`, `removeAttachment`), the trash (`listTrash`, `moveToTrash`,
 `restoreItem`, `purgeItem`, `Overview.trashCount`) and history with diff (`getHistory`, `getDiff`, `revealDiffValue`;

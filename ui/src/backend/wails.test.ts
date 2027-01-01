@@ -59,7 +59,7 @@ const methodsOfVault: Cases<Omit<VaultBackend, Area>> = {
   getTotpCode: ['GetTotpCode', ['i']],
   copyTotpCode: ['CopyTotpCode', ['i']],
   openUrl: ['OpenUrl', ['i', 2]],
-  setFavorite: ['SetFavorite', ['i', true]],
+  setFavorites: ['SetFavorites', [['i'], true]],
   generatePassword: ['GeneratePassword', []],
   createItem: ['CreateItem', ['v', { type: 'note' }]],
   updateItem: ['UpdateItem', ['i', { type: 'note' }]],

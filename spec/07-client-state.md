@@ -284,9 +284,7 @@ at setup (KS-14g); the app never picks a weaker store on its own;
   login or gives it an empty password, the presence check is gone; `docs/desktop.md` says so. The TPM2 store of
   Linux is §2.4a, the Secure Enclave store of macOS §2.4b; Windows (a TPM key with Windows Hello) implements the same
   interface later (OI-71).
-- KS-8 (local preferences): favourites are a device-local preference, not part of the item (no format change): a
-  file `favorites` of the data directory holds `CAEAD(K_state, "client-state", {holder, file: "favorites",
-  counter: 0}, CBOR [item id, …])` (CS-2), the ids sorted, at most 4096.
+- KS-8: moved to 04 IT-17 (the favourites are a record of the personal vault, not a file of the device).
 - KS-9 (security-key wraps, Linux and macOS, AP 2.3, OI-233): the platform secret can be wrapped under FIDO2 security
   keys. The device record holds `security_keys = [SecurityKeyWrap]` with 1…4 entries:
   `SecurityKeyWrap = {credential: bytes, wrap: Wrap(K_unlock, "platform-secret", {authority, credential:
@@ -305,7 +303,7 @@ at setup (KS-14g); the app never picks a weaker store on its own;
   server never learns of it. For every entry, with `unlock_input = LABEL("unlock") ‖ authority_id` (the device
   authority), the app evaluates `hmac-secret` with the salt of 02 PK-2 over `unlock_input` and derives `K_unlock =
   HKDF(ikm = prf_out, salt = authority_id, info = LABEL("security-key-unlock"), L = 32)`. The sealed copy is the file
-  `security-keys` beside the favourites (KS-8), sealed under `K_state`: `[{credential: H(credential_id), check, ?anchor:
+  `security-keys` of the data directory, sealed under `K_state`: `[{credential: H(credential_id), check, ?anchor:
   H(credential_id), ?device_only: true, ?name: text}]`, at most 8 entries; `anchor` is set on an authority entry and names the anchor
   of the same key (KS-14f), `device_only` marks a key the user keeps a lock of this device only (05 §1.1 step 1; the app
   does not offer step 7 for it), `name` is the user's name of a key that is no authority (05 SH-8a), read only while unlocked.
@@ -710,7 +708,7 @@ OfflineCopy = { v: 1,
   - Read-only: the replay answers only reads of the copy and refuses everything else (`ErrOffline`, code
     `unavailable`); the engine's state writes are dropped; the device record, the copy and the journal are not
     written; no maintenance step (05 RV-5, AL-5, SH-9, PN-4, AN-2) and no gossip runs; every vault is read-only.
-    Device-local preferences (favourites, settings) stay writable. Attachments, older versions, links and
+    The device-local settings stay writable. Attachments, older versions, links and
     everything else the copy does not hold need the server.
   - Status: the bindings report `localCopy: true`, with `state: "offline"` and problem `unavailable` for (a) and
     `state: "error"` and problem `integrity` or `withheld` for (b) to (d). A server that falls silent after it
@@ -754,7 +752,7 @@ OfflineCopy = { v: 1,
 - CS-2: the state file and every local cache file (log entries, signed heads, item blobs, envelopes, the decrypted
   search index) are encrypted as `CAEAD(K_state, "client-state", {holder, file: text, counter: uint}, content)`.
   `file` names the file ("state", "log/<kind>/<id>", "blobs/<vault>", "index", "health" for the
-  health-check cache of 10 HE-22, "favorites" for the desktop app's favourites of KS-8, "offline",
+  health-check cache of 10 HE-22, "offline",
   "offline-00" … "offline-3f" and "offline-digest" for the apps' offline copy of CS-18, "emergency-setup" for an unfinished
   setup of 12 EA-7; these are written with counter 0); `counter` is the state's write counter at the time of writing. The own account log is not a separate file: its copy is part of the state (CS-13).
 - CS-3: `K_state` is independent of AK, so the state survives AK rotations and is readable before the server is

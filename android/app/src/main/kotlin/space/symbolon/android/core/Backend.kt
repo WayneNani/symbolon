@@ -77,16 +77,19 @@ interface VaultBackend {
     fun syncNow(): SyncStatus
 
     /**
-     * The items that match [text], all or only those of [vaultId] or with [tag]; [ErrorCode.NOT_FOUND]: the account does not hold
-     * the vault.
+     * The items that match [text], all or only those of [vaultId], with [tag] or the [favorites]; [ErrorCode.NOT_FOUND]: the
+     * account does not hold the vault.
      */
-    fun listItems(text: String, vaultId: String = "", tag: String = ""): List<ItemSummary>
+    fun listItems(text: String, vaultId: String = "", tag: String = "", favorites: Boolean = false): List<ItemSummary>
     fun item(id: String): ItemDetail
     fun revealField(itemId: String, fieldId: String): String
     fun copyField(itemId: String, fieldId: String): Int
     fun totpCode(itemId: String): TotpCode
     fun copyTotpCode(itemId: String): Int
     fun openUrl(itemId: String, index: Int)
+
+    /** On every device of the account (spec/04 IT-17); [ErrorCode.INVALID]: there are as many as one can have. */
+    fun setFavorites(itemIds: List<String>, favorite: Boolean)
     fun autofillCandidates(target: AutofillTarget): List<Candidate>
     fun autofillLogin(itemId: String, target: AutofillTarget): Login
 
@@ -1555,6 +1558,7 @@ data class ItemSummary(
     val type: String = "",
     val badges: List<String> = emptyList(),
     val copyFieldId: String = "",
+    val favorite: Boolean = false,
 )
 
 @Serializable
@@ -1592,6 +1596,7 @@ data class ItemDetail(
     val vaultId: String = "",
     val attachments: List<AttachmentInfo> = emptyList(),
     val signIn: List<SignInWay> = emptyList(),
+    val favorite: Boolean = false,
 )
 
 @Serializable

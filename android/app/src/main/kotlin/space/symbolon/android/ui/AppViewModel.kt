@@ -225,6 +225,8 @@ data class UiState(
     val vaultId: String = "",
     /** The tag whose items are listed instead of those of a vault, "" for none. */
     val tag: String = "",
+    /** The list shows the favourites instead. */
+    val favorites: Boolean = false,
     val items: List<ItemSummary> = emptyList(),
     /** [items] are loaded, so that an empty list means that there are none. */
     val listed: Boolean = false,
@@ -300,6 +302,13 @@ data class UiState(
     val confirmCode: String? = null,
 ) {
     val writableVaults: List<Vault> get() = overview?.vaults.orEmpty().filter { it.writable }
+
+    /** Favourites are a record of the personal vault (spec/04 IT-17); before the counts are there, the core decides. */
+    val favoritesWritable: Boolean get() = overview == null || writableVaults.any { it.section == "personal" }
+
+    /** With another choice of what the list shows, whose items are still to come. */
+    fun lists(vaultId: String = "", tag: String = "", favorites: Boolean = false) =
+        copy(vaultId = vaultId, tag = tag, favorites = favorites, items = emptyList(), listed = false)
 
     val message: String? get() = notice?.text
 
@@ -519,13 +528,18 @@ class AppViewModel(
 
     /** Lists the items of one vault, or of all for "". */
     fun showVault(id: String) {
-        action().show { it.copy(vaultId = id, tag = "", items = emptyList(), listed = false) }
+        action().show { it.lists(vaultId = id) }
+        launch { refreshList() }
+    }
+
+    fun showFavorites() {
+        action().show { it.lists(favorites = true) }
         launch { refreshList() }
     }
 
     /** Lists all items with a tag, also from the screen of an item. */
     fun showTag(tag: String) = launch {
-        val list = { s: UiState -> s.left().copy(fromMenu = null, query = "", tag = tag, vaultId = "", items = emptyList(), listed = false) }
+        val list = { s: UiState -> s.left().lists(tag = tag).copy(fromMenu = null, query = "") }
         if (!goTo(Screen.Vault, list)) return@launch
         refreshList()
         refreshOverview()
@@ -535,8 +549,9 @@ class AppViewModel(
         val q = state.value.query
         val vault = state.value.vaultId
         val tag = state.value.tag
+        val favorites = state.value.favorites
         val items = try {
-            withContext(io) { backend.listItems(q, vault, tag) }
+            withContext(io) { backend.listItems(q, vault, tag, favorites) }
         } catch (e: BackendException) {
             if (vault.isEmpty() || e.code != ErrorCode.NOT_FOUND) return failed(e)
             show { if (it.vaultId == vault) it.copy(vaultId = "") else it } // the account lost the vault
@@ -546,7 +561,7 @@ class AppViewModel(
         // Not the items of another vault or search than the one chosen by now, whose own call follows.
         show {
             val now = it.copy(sync = sync)
-            if (it.vaultId == vault && it.tag == tag && it.query == q) now.copy(items = items, listed = true) else now
+            if (it.vaultId == vault && it.tag == tag && it.favorites == favorites && it.query == q) now.copy(items = items, listed = true) else now
         }
     }
 
@@ -783,6 +798,19 @@ class AppViewModel(
         show { it.copy(editor = null) }
         refreshOverview()
         if (!showItem(id)) toVault()
+    }
+
+    /** Turns the star of the item shown: at once, and back if that fails. Meanwhile "busy" keeps the next tap away. */
+    fun toggleFavorite() {
+        if (!state.value.favoritesWritable) return action().say(Texts.FAVORITES_BLOCKED, Notice.Kind.ERROR)
+        launch {
+            val item = state.value.item ?: return@launch
+            val turn = { on: Boolean -> show { if (it.item?.id == item.id) it.copy(item = it.item.copy(favorite = on)) else it } }
+            turn(!item.favorite)
+            call({ if (it.code == ErrorCode.INVALID) Texts.FAVORITES_FULL else messageOf(it) }) {
+                backend.setFavorites(listOf(item.id), !item.favorite)
+            } ?: turn(item.favorite)
+        }
     }
 
     // Trash.
@@ -1504,7 +1532,7 @@ class AppViewModel(
         } ?: return@launch
         tell("Tresor „$title“ ist angelegt.")
         if (state.value.screen == Screen.NewVault) {
-            show { it.copy(vaultId = id, tag = "", items = emptyList(), listed = false) }
+            show { it.lists(vaultId = id) }
             toVault()
         } else {
             refreshOverview()

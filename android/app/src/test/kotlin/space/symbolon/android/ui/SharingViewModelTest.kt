@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -113,6 +114,53 @@ class SharingViewModelTest {
         go { showTag("Arbeit") }
         assertEquals("leer", vm.state.value.tag)
         assertTrue(vm.state.value.items.isEmpty())
+    }
+
+    @Test
+    fun theFavorites() = test {
+        go { showFavorites() }
+        assertTrue(vm.state.value.favorites && vm.state.value.listed && vm.state.value.items.isEmpty())
+        b.setFavorites(listOf("v:1"), true)
+        go { syncNow() }
+        assertTrue(vm.state.value.items.single().favorite)
+        go { showTag("leer") }
+        assertFalse(vm.state.value.favorites)
+        meanwhile { showFavorites() } // the late list of all is dropped
+        go { showVault("h") }
+        assertTrue(vm.state.value.favorites)
+        assertEquals("", vm.state.value.vaultId)
+        assertEquals(1, vm.state.value.items.size)
+    }
+
+    /** The star turns before the core answers, and back when that fails. */
+    @Test
+    fun theStarOfAnItem() = test {
+        fun star() = vm.state.value.item!!.favorite
+        go { toggleFavorite() } // no item is shown
+        go { open("v:1") }
+        b.duringCall = {
+            b.duringCall = {}
+            assertTrue(star() && vm.state.value.busy)
+        }
+        go { toggleFavorite() }
+        assertTrue(star())
+        assertNull(vm.state.value.message)
+        for ((code, text) in listOf(ErrorCode.INVALID to Texts.FAVORITES_FULL, ErrorCode.UNAVAILABLE to AppViewModel.messageOf(ErrorCode.UNAVAILABLE))) {
+            b.favoritesFail = code
+            go { toggleFavorite() }
+            assertTrue(star())
+            assertEquals(text, vm.state.value.message)
+        }
+        b.favoritesFail = null
+        go { toggleFavorite() }
+        assertFalse(star())
+        // Without a personal vault that can be written it only says why.
+        b.vaults = b.vaults.map { it.copy(writable = it.section != "personal") }
+        go { syncNow() }
+        go { toggleFavorite() }
+        assertFalse(star())
+        assertEquals(Texts.FAVORITES_BLOCKED, vm.state.value.message)
+        assertEquals(listOf("favorite [v:1] true", "favorite [v:1] false"), b.calls.filter { it.startsWith("favorite") })
     }
 
     /** Two choices in a row: the items of the first never stand under the second. */

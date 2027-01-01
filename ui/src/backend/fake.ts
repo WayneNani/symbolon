@@ -634,9 +634,11 @@ export class FakeBackend implements VaultBackend {
     });
   }
 
-  setFavorite(itemId: string, favorite: boolean): Promise<void> {
-    return this.call('setFavorite', true, () => {
-      this.find(itemId).detail.favorite = favorite;
+  setFavorites(itemIds: string[], favorite: boolean): Promise<void> {
+    return this.call('setFavorites', true, () => {
+      for (const id of itemIds) {
+        this.find(id).detail.favorite = favorite;
+      }
     });
   }
 

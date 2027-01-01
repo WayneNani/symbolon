@@ -93,7 +93,7 @@ AgentSecret   = { handle: text, item: id, ?field: text, hosts: [text], ?plain: t
   the ciphertext, so the server does not learn when passwords change (G10). Items without it have an unknown age.
   `Diff` (HI-6) does not list it: it changes only together with a password field, which the diff shows.
 - IT-15 (reserved tags): tags that begin with `symbolon:` mark the clients' own records (directory of vaults, vault
-  names, orgs, groups, contacts, names of the own devices and keys, offboarding). Lists and exports hide such items, and clients read them as records. No
+  names, orgs, groups, contacts, names of the own devices and keys, offboarding, favourites). Lists and exports hide such items, and clients read them as records. No
   input of a user sets such a tag: the CLI (`--tag`), the app and the import (11 IE-9) refuse it.
 - IT-16 (ways to sign in): `signin` documents how the user signs in to the account beyond what the item holds: the kind of
   the way and `where`, the user's name for the place ("YubiKey A", "phone"). A TOTP secret or passkey in the item itself is
@@ -101,6 +101,13 @@ AgentSecret   = { handle: text, item: id, ?field: text, hosts: [text], ?plain: t
   or send it, and never treat it as proof. What depends on a key is the set of items that name its place, there is no
   second list: clients offer the places in use where the user enters one, compare names without case, and find items by them. The server learns nothing of it (it is inside the ciphertext); the members
   of a shared vault read it like the rest of the item, and clients say so where the user types.
+- IT-17 (favourites): the favourites of an account are one record of its personal vault with the tag `symbolon:favorites` and a text
+  field per vault: the vault id as the label, the item ids in hex, sorted and separated by a space, as the value; at most 1000 items
+  in 256 vaults. At a limit, ids in vaults that the account no longer has go first. A change adds or removes ids on the
+  record of the accepted state, looked up again in every attempt (SY-3a), and writes nothing if it changes nothing. Of several
+  records the one with the lowest item id counts. Ids of purged items go with the next change; other ids that the client cannot read
+  stay and are not shown, ids in the trash stay as well. A record with this tag in any other vault is ignored. So every device of the
+  account has the favourites, no other member of a shared vault sees them, and marking one needs no right in its vault.
 - Still missing (OI-21 remainder): the pin item type (PN-1) and `state-checkpoint` (07 CS-7, MAY, after 1.0, OI-3);
   until they are added they are unsupported items.
 

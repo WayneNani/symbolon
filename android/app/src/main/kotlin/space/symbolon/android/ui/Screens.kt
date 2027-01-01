@@ -39,6 +39,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -345,6 +347,8 @@ private fun ColumnScope.VaultScreen(state: UiState, vm: AppViewModel) {
             state.items.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                 items(state.items, key = { it.id }) { ItemRow(it, vm) }
             }
+            state.listed && state.favorites && state.query.isEmpty() -> Text(Texts.NO_FAVORITES, Modifier.padding(top = 32.dp),
+                MaterialTheme.colorScheme.onSurfaceVariant)
             state.listed -> NoItems(state.query.isNotEmpty() || state.tag.isNotEmpty())
             state.busy -> Skeleton()
         }
@@ -375,13 +379,14 @@ private fun NoItems(filtered: Boolean) = Column(Modifier.fillMaxWidth().vertical
     if (!filtered) Text("Lege mit „Neu“ dein erstes Passwort an.", color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** What the list shows: all items, a vault or a tag. A vault that others can hold has the way to its access. */
+/** What the list shows: all items, the favourites, a vault or a tag. A vault that others can hold has the way to its access. */
 @Composable
 private fun VaultChoice(state: UiState, vm: AppViewModel) {
     val vaults = state.overview?.vaults.orEmpty()
     val vault = vaults.firstOrNull { it.id == state.vaultId }
     Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-        Chip(SharingTexts.ALL_ITEMS, vault == null && state.tag.isEmpty()) { vm.showVault("") }
+        Chip(SharingTexts.ALL_ITEMS, vault == null && state.tag.isEmpty() && !state.favorites) { vm.showVault("") }
+        FilterChip(state.favorites, vm::showFavorites, { Text("Favoriten") }, leadingIcon = { Icon(Icons.starred, null, Modifier.size(18.dp)) })
         if (state.tag.isNotEmpty()) Chip("# ${state.tag}", true) { vm.showVault("") } // first, so that it is in sight; a tap lifts the filter
         for (v in vaults) Chip(v.name, v == vault) { vm.showVault(v.id) }
         AssistChip(onClick = { vm.openNewVault() }, label = { Text("Neuer Tresor …") }, leadingIcon = { Icon(Icons.plus, null, Modifier.size(18.dp)) })
@@ -432,7 +437,11 @@ private fun ItemRow(item: ItemSummary, vm: AppViewModel) {
     ) {
         Initial(item.title)
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+                if (item.favorite) Icon(Icons.starred, "Favorit", Modifier.size(16.dp), MaterialTheme.colorScheme.primary)
+            }
             if (item.subtitle.isNotEmpty()) Small(item.subtitle)
         }
         if (item.copyFieldId.isNotEmpty()) IconAction(Icons.copy, "Passwort von $title kopieren") { vm.copy(item.id, item.copyFieldId) }
@@ -445,6 +454,12 @@ private fun ItemScreen(item: ItemDetail, state: UiState, vm: AppViewModel, platf
     val vault = state.overview?.vaults?.firstOrNull { it.id == item.vaultId }
     val writable = vault?.writable ?: true
     TopBar(vm) {
+        // Blocked it is grey and still says why at a tap.
+        IconButton(vm::toggleFavorite, enabled = !state.busy) {
+            val tint = LocalContentColor.current
+            Icon(if (item.favorite) Icons.starred else Icons.star, Texts.favorite(item.favorite),
+                tint = if (state.favoritesWritable) tint else tint.copy(alpha = 0.38f))
+        }
         if (writable && item.type in Schemas.types) IconAction(Icons.edit, "Bearbeiten", !state.busy, vm::editItem)
         MoreActions(listOfNotNull(
             "Verlauf" to { vm.openHistory() },

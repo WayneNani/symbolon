@@ -363,24 +363,6 @@ func (s *session) purge(ctx context.Context, id string) error {
 	if stored(err) != nil {
 		return err
 	}
-	delete(s.favorites, e.key)
 	dropped := s.conn.PurgeItem(ctx, e.vault, e.item, rev)
 	return cmp.Or(err, dropped)
-}
-
-// setFavorite marks or unmarks a live item as favourite (device-local, 07 KS-8).
-func (s *session) setFavorite(id string, on bool) error {
-	e, err := s.item(id)
-	if err != nil {
-		return err
-	}
-	if on {
-		if len(s.favorites) >= maxFavorites {
-			return CodeInvalid
-		}
-		s.favorites[e.key] = true
-	} else {
-		delete(s.favorites, e.key)
-	}
-	return s.saveFavorites()
 }

@@ -181,7 +181,8 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
 - **Offline** (spec/07 CS-18, CS-19): Ist der Server beim Entsperren nicht erreichbar, öffnet die App **nur lesend**
   die eigene, bereits geprüfte Kopie: das Konto aus der Kopie des eigenen Zweigs im Client-Zustand, die Tresore aus
   der Offline-Kopie (`sync/offline`, unter `K_state`), die eine Engine gegen dieselben Hochwassermarken noch einmal
-  prüft. Die Statusleiste zeigt „offline – lokale Kopie“ (`localCopy`); nichts lässt sich schreiben, Anhänge, ältere
+  prüft. Die Statusleiste zeigt „offline – lokale Kopie“ (`localCopy`); nichts lässt sich schreiben (auch die Favoriten
+  nicht, die im persönlichen Tresor stehen und auf allen Geräten gleich sind, spec/04 IT-17), Anhänge, ältere
   Versionen und Links brauchen den Server. Jeder Sync versucht es wieder; erst wenn der Server antwortet, das
   Konto-Log die gespeicherte Marke enthält und der ganze Sync gelingt, ersetzt die Online-Sitzung die lokale. Ein
   Server, der mit älterem Stand zurückkommt, fällt wie beim normalen Entsperren auf (Rollback), die lokale Ansicht
@@ -673,7 +674,7 @@ und an den Einträgen und gibt nur diese frei.
   `production`); nur GET und HEAD am Asset-Server. URLs öffnet Go nach Prüfung des Schemas (http, https) im
   System-Browser.
 - **Schlüssel**: KEK_dev = HKDF(Plattform-Secret, Autoritäts-Id) wie in der CLI; Gerätedatensatz mit versiegeltem
-  gespeichertem Gerät (CS-12), Client-Zustand und Favoriten unter K_state (CS-2, KS-8). Als Speicherart steht
+  gespeichertem Gerät (CS-12), Client-Zustand und Einstellungen unter K_state (CS-2). Als Speicherart steht
   `"software"` im Konto-Log (DV-2).
 - **Was die App nicht schützt** (KS-7): Schadcode desselben Nutzers kann den Entsperr-Dialog auslösen (der Nutzer sieht
   ihn), das Secret in den Millisekunden lesen, in denen die Sammlung offen ist, oder den Speicher der entsperrten App

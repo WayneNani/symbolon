@@ -3,17 +3,20 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { FakeBackend } from '../backend/fake';
 import { sampleData, type FakeData } from '../backend/sample';
-import type { VaultSummary } from '../backend/types';
+import { BackendError, type VaultSummary } from '../backend/types';
 import { REVEAL_TIMEOUT_MS } from '../lib/useReveal';
 import { expectAccessible, findInDom, pending, renderApp, renderWithBackend } from '../test/helpers';
 import { ItemDetailView } from './ItemDetail';
 
 const PASSWORD = 'Tanne-Fluss-Kompass-81'; // gitleaks:allow (example data)
 
-async function renderDetail(itemId: string, options: { data?: FakeData; prepare?: (backend: FakeBackend) => void } = {}) {
+async function renderDetail(itemId: string, options: { data?: FakeData; prepare?: (backend: FakeBackend) => void; readOnly?: boolean } = {}) {
   const backend = new FakeBackend({ locked: false, ...(options.data === undefined ? {} : { data: options.data }) });
   options.prepare?.(backend);
-  const vaults: VaultSummary[] = (await new FakeBackend({ locked: false }).getOverview()).vaults;
+  const vaults: VaultSummary[] = (await new FakeBackend({ locked: false }).getOverview()).vaults.map((vault) => ({
+    ...vault,
+    writable: vault.writable && options.readOnly !== true,
+  }));
   const onEdit = vi.fn();
   const onChanged = vi.fn();
   const onTrashed = vi.fn();
@@ -461,18 +464,53 @@ describe('ItemDetail', () => {
     expect(screen.queryByRole('region', { name: 'Anhänge' })).toBeNull();
   });
 
-  it('toggles the favourite and reports failures', async () => {
+  it('turns the star at once, once, and back when that fails', async () => {
     const user = userEvent.setup();
     const { backend, onChanged } = await renderDetail('netflix');
+    const set = vi.spyOn(backend, 'setFavorites');
     await user.click(await screen.findByRole('button', { name: 'Zu Favoriten hinzufügen' }));
-    const unfavorite = await screen.findByRole('button', { name: 'Aus Favoriten entfernen' });
-    expect(unfavorite.getAttribute('aria-pressed')).toBe('true');
-    expect(onChanged).toHaveBeenCalled();
-    backend.setFailure('setFavorite', 'unavailable');
-    await user.click(unfavorite);
     await waitFor(() => {
-      expect(toast()).toBe('Der Dienst ist gerade nicht erreichbar.');
+      expect(onChanged).toHaveBeenCalledTimes(1);
     });
+    const star = screen.getByRole('button', { name: 'Aus Favoriten entfernen' });
+    expect(star.getAttribute('aria-pressed')).toBe('true');
+    await waitFor(() => {
+      expect(star.getAttribute('aria-disabled')).toBe('false');
+    });
+
+    let refuse: (error: BackendError) => void = () => undefined;
+    for (const [code, message] of [
+      ['unavailable', 'Der Dienst ist gerade nicht erreichbar.'],
+      ['invalid', 'Mehr als 1000 Favoriten gehen nicht.'],
+    ] as const) {
+      set.mockReset().mockReturnValueOnce(
+        new Promise((_, reject) => {
+          refuse = reject;
+        }),
+      );
+      await user.click(star);
+      expect(star.getAttribute('aria-pressed')).toBe('false');
+      await user.click(star);
+      expect(set.mock.calls).toEqual([[['netflix'], false]]);
+      act(() => {
+        refuse(new BackendError(code));
+      });
+      await waitFor(() => {
+        expect(toast()).toBe(message);
+      });
+      expect(star.getAttribute('aria-pressed')).toBe('true');
+    }
+  });
+
+  it('says why the star is blocked without a writable personal vault', async () => {
+    const user = userEvent.setup();
+    const { backend } = await renderDetail('forgejo', { readOnly: true });
+    const set = vi.spyOn(backend, 'setFavorites');
+    const star = await screen.findByRole('button', { name: 'Aus Favoriten entfernen' });
+    await user.click(star);
+    expect(set).not.toHaveBeenCalled();
+    expect(star.getAttribute('data-tip')).toBe('Geht nur online und mit bestätigtem Gerät');
+    await expectAccessible();
   });
 
   it('shows loading and error states', async () => {

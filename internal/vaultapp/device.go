@@ -23,16 +23,14 @@ import (
 //
 //	device      the device record (record): server, account, key store and store id, wrapped state key, sealed
 //	            saved device (07 CS-11, CS-12)
-//	favorites   the favourites, sealed under K_state (07 KS-8)
 //	sync/state  the client state of core/sync under K_state (07 §3)
 //	ssh-agent   the SSH agent's key settings of this device, sealed under K_state (07 CS-11, 09 SA-7)
 //	ssh-log     the local signature log, sealed under K_state (07 CS-11, 09 SA-20)
 //
 // The platform secret is not in the directory: the key store keeps it (internal/keystore).
 const (
-	fileDevice    = devicelayer.FileDevice
-	fileFavorites = "favorites"
-	dirSync       = "sync"
+	fileDevice = devicelayer.FileDevice
+	dirSync    = "sync"
 	// recordVersion is the format version of the device record; no other one is read.
 	recordVersion = 2
 )
@@ -73,11 +71,11 @@ func (a *App) createDirs() error {
 
 // dataFiles are the files and directories of the data directory beside the device record.
 func dataFiles() []string {
-	return []string{dirSync, fileFavorites, fileKeyChecks, fileSettings, devicelayer.FileJournal, sshlocal.FileSettings,
+	return []string{dirSync, fileKeyChecks, fileSettings, devicelayer.FileJournal, sshlocal.FileSettings,
 		sshlocal.FileLog, filePairings, fileReleases, icons.CacheFile, fileAutoType, fileAlerts}
 }
 
-// resetDirs creates the data directory tree of a new device and removes the client state and favourites a failed
+// resetDirs creates the data directory tree of a new device and removes the client state a failed
 // pairing left behind (there is no device record yet, so nothing of value is lost).
 func (a *App) resetDirs() error {
 	var errs []error

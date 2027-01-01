@@ -400,6 +400,27 @@ class ScreensTest {
         compose.onNodeWithText("Mail").assertDoesNotExist()
     }
 
+    /** The star of an item, and the list of the favourites. */
+    @Test
+    fun favorites() {
+        show(FakeBackend().apply { unlock() })
+        waitFor("Mail")
+        compose.onNodeWithText("Favoriten").performClick()
+        waitFor(Texts.NO_FAVORITES)
+        compose.onNodeWithText(SharingTexts.ALL_ITEMS).performClick()
+        waitFor("Mail")
+        compose.onNodeWithText("Mail").performClick()
+        waitForAction("Zu Favoriten hinzufügen")
+        compose.onNodeWithContentDescription("Zu Favoriten hinzufügen").performClick()
+        waitForAction("Aus Favoriten entfernen")
+        screen("05a-favorite")
+        compose.onNodeWithContentDescription("Zurück").performClick()
+        waitForAction("Favorit")
+        compose.onNodeWithText("Favoriten").performClick()
+        waitFor("Mail")
+        screen("04a-favorites")
+    }
+
     /** What the user waits for is seen: the unlock, the list and a new account; a success goes by itself, an error stays. */
     @Test
     fun waitsAndMessages() {

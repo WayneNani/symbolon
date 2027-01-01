@@ -16,9 +16,6 @@ import (
 // localFiles are local files (07 CS-2) as an earlier build wrote them, under the key 32 × 07 for the holder 16 × 09: a
 // changed name, associated data or encoding would lock a device out of its own files.
 var localFiles = map[string]string{
-	"favorites": "01df4fc8c71a2b44cf91f7913363f495e031dbf49ce50c22fd9f2f04756ce460f733b413e3910a67670fe12a" +
-		"3a9c7a472958e24d0416ea05bcde583db7e3922514cac78b54a9a87613ed118c65cdf8a9d4ba21a9fac45c5b" +
-		"4502f1a58dd4c69e2c04eea8d378f94a17a5189672",
 	"settings": "01c79d2d67cf1a1408dfdeeea42b7040f61baf94c28b09ad4187ba5f338aedc17f1822e2a9e9ff507d30c67a" +
 		"9329209eab76aa665240ad5b4e6033c313c10b5ceb675c195bf70ae9ef16a7b770141bdb923a93734c9dfa1e" +
 		"093142575a2c5111d0e9b3237b10b06e52061525e070d19af0a14d3d5adb96a401763212",
@@ -58,9 +55,6 @@ func TestLocalFilesOfEarlierBuilds(t *testing.T) {
 		raw[name] = b
 		must(t, s.app.files().Save(name, b))
 	}
-	if must(t, s.loadFavorites()); !s.favorites[key{vault: logs.ID{1}, item: logs.ID{2}}] {
-		t.Error("favourites")
-	}
 	if must(t, s.loadSettings()); s.settings.IdleLockMinutes != 7 || s.settings.ClipboardSeconds != 21 {
 		t.Errorf("settings %+v", s.settings)
 	}
@@ -97,15 +91,15 @@ func TestLocalFilesOfEarlierBuilds(t *testing.T) {
 func TestLocalFileLimit(t *testing.T) {
 	_, x := paired(t)
 	s := x.app.s
-	must(t, s.saveFile(fileFavorites, "content"))
-	raw, err := s.app.files().Load(fileFavorites)
+	must(t, s.saveFile(fileSettings, "content"))
+	raw, err := s.app.files().Load(fileSettings)
 	must(t, err)
 	var got string
-	if must(t, s.loadFile(fileFavorites, len(raw), &got)); got != "content" {
+	if must(t, s.loadFile(fileSettings, len(raw), &got)); got != "content" {
 		t.Errorf("content %q", got)
 	}
 	got = ""
-	if err := s.loadFile(fileFavorites, len(raw)-1, &got); !errors.Is(err, sync.ErrState) || got != "" {
+	if err := s.loadFile(fileSettings, len(raw)-1, &got); !errors.Is(err, sync.ErrState) || got != "" {
 		t.Errorf("a file over the limit: %q, %v", got, err)
 	}
 }

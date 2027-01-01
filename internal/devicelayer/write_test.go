@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -282,6 +283,36 @@ func TestWriteItem(t *testing.T) {
 	must(t, err)
 	if err := w.session().put(w.ctx, pv, []change{{item, note("three")}}); err == nil {
 		t.Error("written on a revision that does not open")
+	}
+}
+
+// TestWriteRecord (04 IT-15, SY-3a): the record is looked up again in every attempt, so a change is applied to what another
+// device wrote meanwhile; nothing to change or an error writes nothing.
+func TestWriteRecord(t *testing.T) {
+	w := newWorld(t)
+	s, p := w.sleepy()
+	pv := w.personal()
+	item, n := logs.NewID(), 0
+	must(t, s.WriteRecord(w.ctx, func() (logs.ID, *items.Plain, error) {
+		n++
+		delete(w.tr.fail, "PutHead")
+		if n == 1 {
+			w.tr.fail["PutHead"] = sync.ErrConflict
+		}
+		return item, NewRecord(TagFavorites, strconv.Itoa(n), nil), nil
+	}))
+	rev, err := w.eng.Open(pv, item)
+	must(t, err)
+	if got, err := rev.Plain(); err != nil || got.Title != "2" || n != 2 || len(p.waits) != 1 {
+		t.Fatalf("record %+v, %v after %d attempts", got, err, n)
+	}
+	before := headSeq(w, pv)
+	must(t, s.WriteRecord(w.ctx, func() (logs.ID, *items.Plain, error) { return item, nil, nil }))
+	if err := s.WriteRecord(w.ctx, func() (logs.ID, *items.Plain, error) { return item, nil, errInjected }); !errors.Is(err, errInjected) {
+		t.Fatalf("got %v", err)
+	}
+	if headSeq(w, pv) != before {
+		t.Fatal("a head for no change")
 	}
 }
 

@@ -21,8 +21,6 @@ import (
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
-const maxFavorites = 4096
-
 // key names an item: vault and item id.
 type key struct{ vault, item logs.ID }
 
@@ -60,7 +58,7 @@ type session struct {
 	vaults    []*vaultInfo
 	unsynced  []logs.ID // granted or listed vaults that the last sync could not read (anchorVaults)
 	entries   map[key]*entry
-	favorites map[key]bool
+	favorites map[key]bool // replaced, never changed (favorites.go)
 	// checks are the sealed checks of the security keys in the record (07 KS-9), loaded by checkKeys.
 	checks map[logs.Hash]keyCheck
 	// anchors maps an authority entry to the anchor of the same key, deviceOnly marks the anchors the user keeps a
@@ -478,6 +476,7 @@ func (s *session) rebuild(vaults []*vaultInfo) {
 	maps.DeleteFunc(s.stopped, func(v logs.ID, _ sync.Contradiction) bool { return !known(vaults, v) })
 	s.report, s.findings = nil, nil
 	s.gen++
+	s.favorites = favoritesIn(s.favoritesRecord())
 }
 
 // plains returns the plaintexts of entries.
@@ -506,40 +505,6 @@ func (s *session) vault(id logs.ID) (*vaultInfo, bool) {
 		}
 	}
 	return nil, false
-}
-
-// loadFavorites reads the favourites; a missing file is an empty set.
-func (s *session) loadFavorites() error {
-	var list [][2]logs.ID
-	err := s.loadFile(fileFavorites, maxLocalFile, &list)
-	if errors.Is(err, sync.ErrNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if len(list) > maxFavorites {
-		return sync.ErrState
-	}
-	for _, k := range list {
-		s.favorites[key{vault: k[0], item: k[1]}] = true
-	}
-	return nil
-}
-
-// saveFavorites writes the favourites, sorted.
-func (s *session) saveFavorites() error {
-	list := make([][2]logs.ID, 0, len(s.favorites))
-	for k := range s.favorites {
-		list = append(list, [2]logs.ID{k.vault, k.item})
-	}
-	slices.SortFunc(list, func(a, b [2]logs.ID) int {
-		if c := slices.Compare(a[0][:], b[0][:]); c != 0 {
-			return c
-		}
-		return slices.Compare(a[1][:], b[1][:])
-	})
-	return s.saveFile(fileFavorites, list)
 }
 
 // healthReport returns the health findings of the index without network (spec/10) for the badges and the security

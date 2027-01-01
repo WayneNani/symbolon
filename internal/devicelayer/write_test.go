@@ -276,8 +276,12 @@ func TestWriteItem(t *testing.T) {
 	}
 	// An accepted revision whose blob this device does not hold (restored from the state, not synced in this run).
 	w.reopen()
-	if err := w.session().put(w.ctx, pv, []change{{logs.NewID(), note("no key")}}); !errors.Is(err, sync.ErrNoKey) {
-		t.Errorf("written without the vault key: %v", err)
+	upload := func(*items.RevisionKey, *items.Revision) (*items.Plain, error) { return nil, errInjected }
+	if err := w.session().put(w.ctx, pv, []change{{logs.NewID(), upload}}); !errors.Is(err, sync.ErrNoKey) {
+		t.Errorf("built without the vault key: %v", err)
+	}
+	if _, err := w.session().seal(w.ctx, pv, nil); !errors.Is(err, sync.ErrNoKey) {
+		t.Errorf("sealed without the vault key: %v", err)
 	}
 	_, err := w.eng.LoadKeyring(w.ctx, w.d)
 	must(t, err)

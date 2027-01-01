@@ -245,7 +245,8 @@ at setup (KS-14g); the app never picks a weaker store on its own;
   password and the daemon's lock, not by hardware.
 - KS-5 (lock): the platform secret, `KEK_dev`, the device keys, AK, the TKs, `K_state` and every decrypted item
   exist in memory only while the app is unlocked; it drops them (and overwrites the buffers it owns) when it locks:
-  after an idle time without a call from the UI (default 5 minutes), when the session is locked or the system
+  after an idle time without a call from the UI (default 5 minutes; while a call copies attachments to another vault, 04 MV-5,
+  each chunk counts as one, for 30 minutes at most, so that a slow server does not keep the app open), when the session is locked or the system
   prepares to sleep (logind `Lock`, `LockedHint`, `PrepareForSleep`; macOS: `com.apple.screenIsLocked`,
   `NSWorkspaceWillSleepNotification`, and a switch to another user), or on the user's request. Unlocking repeats
   KS-2 (Secret Service) or KS-10 (security keys). The only thing that survives a lock is the memory-only

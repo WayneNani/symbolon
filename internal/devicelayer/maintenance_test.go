@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/testing/harness"
@@ -548,23 +549,28 @@ func TestRotateOnce(t *testing.T) {
 	}
 }
 
+// entry returns the next entry of vault v by the account of e and d.
+func (w *world) entry(e *sync.Engine, d *account.Device, v logs.ID, typ string, body any) *logs.Entry {
+	w.t.Helper()
+	l := e.VaultLog(v)
+	last, _ := l.Entry(l.Len() - 1)
+	h := last.Hash()
+	en, err := logs.NewEntry(logs.Draft{Log: last.Log, Seq: l.Len(), Prev: &h, OrgRef: last.OrgRef, Type: typ, Body: body,
+		Signers: []logs.Signer{{Account: d.Log().Account(), Ref: d.Log().Head()}}})
+	must(w.t, err)
+	return en.Sign(d.Identity())
+}
+
 // bobSetsRole appends bob's set-role entry for principal to vault v.
 func (w *world) bobSetsRole(v, principal logs.ID, r logs.Role) {
 	w.t.Helper()
 	_, err := w.bobEng.SyncVault(w.ctx, v)
 	must(w.t, err)
-	l := w.bobEng.VaultLog(v)
-	last, _ := l.Entry(l.Len() - 1)
-	h := last.Hash()
 	body := logs.VaultSetRoleBody{Principal: principal, Role: r}
 	if r == logs.RoleRead {
 		body.Head = harness.EndOf(w.srv.Heads(v), logs.NoHead())
 	}
-	en, err := logs.NewEntry(logs.Draft{Log: last.Log, Seq: l.Len(), Prev: &h, Type: logs.TypeSetRole,
-		Body:    body,
-		Signers: []logs.Signer{{Account: w.bob, Ref: w.bobD.Log().Head()}}})
-	must(w.t, err)
-	must(w.t, w.bobEng.AppendVault(w.ctx, v, []*logs.Entry{en.Sign(w.bobD.Identity())}))
+	must(w.t, w.bobEng.AppendVault(w.ctx, v, []*logs.Entry{w.entry(w.bobEng, w.bobD, v, logs.TypeSetRole, body)}))
 }
 
 // bobVault returns a vault of bob with an item of his that the phone reads with role r.

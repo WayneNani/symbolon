@@ -88,7 +88,8 @@ AgentSecret   = { handle: text, item: id, ?field: text, hosts: [text], ?plain: t
 - IT-14 (password change time, AP 2.8): `pw_changed` is the writer's clock in Unix seconds (≥ 1) when the value of a
   `password` field of the item last changed: a writer sets it to its clock when it creates an item with a password
   field or changes the value of one (including adding or removing one), and carries the previous value over
-  otherwise (moving to the trash, restoring, editing other fields). Like `trashed` it is informational: readers use
+  otherwise (moving to the trash, restoring, editing other fields). A copy to another vault (MV-1) carries the value over.
+  Like `trashed` it is informational: readers use
   it only for the "old password" hint of the health check (10 HE-26) and never for validation (EN-5). It is inside
   the ciphertext, so the server does not learn when passwords change (G10). Items without it have an unknown age.
   `Diff` (HI-6) does not list it: it changes only together with a password field, which the diff shows.
@@ -633,6 +634,57 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
 - TR-8 (readers): a tombstone is shown in no list; a revision with `trashed` only in the trash view. A reader that
   accepts heads after a purge copes with the dropped revisions through HD-5a.
 
+### 5.1 Moving and copying items to another vault
+
+Implemented in `internal/devicelayer/transfer.go` as steps of at most 100 items each (MV-9). Whatever breaks off, the content
+is live in the source or in the target, except for the gap that MV-2 names.
+
+- MV-1 (copy): a copy is a new item of the target vault: a fresh item id, revision 0 and a fresh `IK` (IT-1). Its plaintext is
+  that of the accepted source revision, `pw_changed` included (IT-14), except for the attachments (MV-5). The history is not
+  copied.
+- MV-2 (order): every step first syncs the target and the source. If the sync of the source fails and the error stops the vault
+  (HD-11), MV-6 decides; any other error ends the step. Moving is copying, then moving the source to the trash (TR-1), never
+  purging it. The source is trashed only if the state of the target that the server served **in this step** holds the copy, as a
+  live item at the revision that was written or found; that its head is in the chain (SY-9) is not enough. A copy that is saved
+  but not read back, or whose answer is missing, leaves the source as it is.
+  After the source went to the trash the client syncs the target **once more**: meanwhile somebody can have put the copy in the
+  trash, most of all by moving it back, and then the content would be in two trashes until TR-3 purges both. If the copy is not
+  live there any more, or the sync fails, the client writes the source live again (TR-2), only on top of its own revision, and
+  asks the user again or reports the failure. Of two such moves the one that gets to its source last sees what the other did;
+  if both do, both items stay. The gap: if the app ends, or loses the connection, between the trash of the source and this
+  check, nobody makes it. Both items can then be restored by hand for 30 days.
+- MV-3 (only what was copied): the source is trashed only at the revision that was copied, by its blob hash, checked again in
+  every attempt. If the accepted revision is a later live one, the source stays and the user is told where the newer one is. A
+  source that is trashed or purged by then needs nothing.
+- MV-4 (repeating): in every attempt, a live item of the accepted target state with the same plaintext counts as the copy, and no
+  other is written. It counts for at most one source item of the step. An item with attachments never counts: the same names
+  and sizes prove no equal content. Nothing is remembered: repeating a move resumes it. Of two equal items that are moved in
+  different steps one can therefore take the copy of the other for its own; then one of them is left, the other is in the trash.
+  Two devices that move an item to and fro take each other's item for the copy in the same way; MV-2 keeps one of them.
+- MV-5 (attachments): each attachment becomes a new one (fresh id and `K_att`, AT-1) in a head of the item's own. The client
+  verifies every chunk of the source, an empty last one included, holds a few chunks in memory and writes no plaintext to disk.
+  The upload can take minutes: after it the client syncs both vaults again, completes a rotation it owes (05 RV-7), repeats every
+  check of MV-3, MV-6 and MV-8 and only then takes the position and the key it seals with.
+- MV-6 (who may): moving needs the right to write in both vaults, copying the right to read the source and to write the target.
+  Items of an org vault whose policy forbids `export` go only to a vault of the same org (13 PO-6). Items of a stopped vault
+  (HD-11) are only copied, from the accepted state, and only to a vault that no other account and no machine reads; if the user
+  did not know that it is stopped, the client asks again. Checked in every attempt, right before sealing.
+- MV-7 (what): records (IT-15), agent records (23 AG-5, AG-6), items that the client does not read (IT-9) and items in the trash
+  are neither moved nor copied. A step that is given one of the first three writes nothing, and the client asks again.
+- MV-8 (consent): before a move or copy the client names the accounts and the machines that read the target, including those
+  that were removed while the key is still the old one (05 RV-7). For a move it also names who loses the items, whose vault the
+  target is if not the user's, what has to be set up again, and that older revisions stay in the source's trash. Consent covers
+  the readers that were shown: if the accepted log of the target names another one in any attempt, nothing is written and the
+  client asks again. A `grant` names no head (03 VL-11), so the server does not refuse a head for a position before it: a grant
+  that arrives within the request that writes the copy counts as one right after it. A server that withholds a grant can hide a
+  reader until the log is served (as in G7). If others can let themselves into the target in an emergency, the client names them as
+  well (15 BG-1); they are no readers, so a new one does not stop a step. The user's own trusted persons (12) get the whole
+  account, whichever of its vaults holds the item; the client does not repeat that.
+- MV-9 (requests): one head carries at most 100 copies or 100 trashed items of one vault. The sync of a step is one request
+  (SY-11) whose answers are used for nothing later, and so is the last check of MV-2. A copy takes two requests and a move four,
+  if nothing is new and the contents fit (SY-6, SY-12). The server can link the two writes of a move by time, number and size
+  class, and conclude from a step that writes only to the source that the target held the same content already (G10).
+
 ## 6. History and diff (AP 2.6)
 
 - HI-2 (history): the history of an item is the chain of revisions reached from its accepted revision through
@@ -704,3 +756,4 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
 - OI-62: `PurgeItem` is unchecked by the server (T8); no automatic retry after a failed purge.
 - OI-79: unreferenced item blobs (SY-6; only where blob and head went alone, SY-12) and committed attachments that no
   revision references (a lost race after the upload, AT-6) stay until the item is purged; both count against a quota (IQ-1, AT-8).
+  A copy that breaks off after its upload (MV-5) leaves them under the id of an item that never existed, which nobody purges.

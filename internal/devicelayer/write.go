@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/importer"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -99,7 +100,7 @@ func (s *Session) WriteRecord(ctx context.Context, next func() (logs.ID, *items.
 func (s *Session) WriteImport(ctx context.Context, conn sync.AttachmentTransport, vault logs.ID, list []importer.Item,
 	now uint64) error {
 	var unread Unread
-	for _, batch := range heads(list, func(it importer.Item) bool { return len(it.Attachments) > 0 }) {
+	for _, batch := range Heads(list, func(it importer.Item) bool { return len(it.Attachments) > 0 }) {
 		if err := unread.Next(s.write(ctx, vault, func() error {
 			changes := make([]change, 0, len(batch))
 			for _, it := range batch {
@@ -113,9 +114,9 @@ func (s *Session) WriteImport(ctx context.Context, conn sync.AttachmentTransport
 	return unread.Err
 }
 
-// heads splits new items into those that one head holds each: an item with attachments has a head of its own, after their
+// Heads splits new items into those that one head holds each: an item with attachments has a head of its own, after their
 // upload (AT-6), the others follow in batches of headItems.
-func heads[T any](list []T, attached func(T) bool) [][]T {
+func Heads[T any](list []T, attached func(T) bool) [][]T {
 	var out [][]T
 	var plain []T
 	for _, it := range list {
@@ -171,45 +172,85 @@ func (s *Session) put(ctx context.Context, vault logs.ID, changes []change) erro
 	if err := s.PrepareWrite(ctx, vault); err != nil { // 05 RV-7: no new revision under the old key
 		return err
 	}
-	pos, epoch := s.Eng.Position(vault)
-	tk, err := s.Eng.Keys().TK(items.ID(vault), epoch)
+	return s.send(ctx, vault, changes)
+}
+
+// send is put in a vault for which PrepareWrite ran.
+func (s *Session) send(ctx context.Context, vault logs.ID, changes []change) error {
+	list, err := s.build(vault, changes)
 	if err != nil {
-		return err // a server that withholds the TK envelope of a new epoch (sync.ErrNoKey)
+		return err
 	}
-	sealed := make([]*items.Sealed, 0, len(changes))
+	_, err = s.seal(ctx, vault, list)
+	return err
+}
+
+// built is a change with its plaintext.
+type built struct {
+	key   *items.RevisionKey
+	plain *items.Plain
+}
+
+// build returns the plaintexts of the changes on top of the accepted state, with their attachments uploaded.
+func (s *Session) build(vault logs.ID, changes []change) ([]built, error) {
+	if _, _, _, err := s.position(vault); err != nil {
+		return nil, err // before an upload that could not be sealed
+	}
+	list := make([]built, 0, len(changes))
 	for _, c := range changes {
 		k := s.Eng.VaultState(vault).NextRevisionKey(items.ID(c.item))
 		var cur *items.Revision
 		if k.Rev() > 0 {
+			var err error
 			if cur, err = s.Eng.Open(vault, c.item); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		p, err := c.build(k, cur)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		x, err := items.Seal(k, tk, s.D.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos, Author: s.Eng.Author()}, p)
+		list = append(list, built{k, p})
+	}
+	return list, nil
+}
+
+// position returns what new revisions of the vault are sealed with. A server that withholds the TK envelope of a new epoch
+// makes it fail (sync.ErrNoKey).
+func (s *Session) position(vault logs.ID) (items.LogRef, uint64, crypto.Secret, error) {
+	pos, epoch := s.Eng.Position(vault)
+	tk, err := s.Eng.Keys().TK(items.ID(vault), epoch)
+	return pos, epoch, tk, err
+}
+
+// seal seals what build returned at the position the vault has now and writes the next head. Revisions that come with an error
+// are those of a head that was sent or refused; without them nothing was sent.
+func (s *Session) seal(ctx context.Context, vault logs.ID, list []built) ([]*items.Sealed, error) {
+	pos, epoch, tk, err := s.position(vault)
+	if err != nil {
+		return nil, err
+	}
+	sealed := make([]*items.Sealed, 0, len(list))
+	for _, b := range list {
+		x, err := items.Seal(b.key, tk, s.D.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos, Author: s.Eng.Author()}, b.plain)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		sealed = append(sealed, x)
 	}
 	step, err := s.Eng.NextHead(vault, s.D.Identity(), sealed)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	_, err = s.Eng.WriteHead(ctx, vault, step, sealed)
-	return err
+	return sealed, err
 }
 
-// write runs attempt, which seals and uploads a change of the vault, until it does not fail for a passing reason, at most
-// once more than there are writePauses. attempt is called only while the log lets the account write. Before each repetition
-// the vault is synced with its keys. A change that the server took is never repeated (ErrSavedUnread). Cancelling ctx ends
-// the wait.
+// write runs attempt, which seals and uploads a change of the vault, until it does not fail for a passing reason (repeat).
+// attempt is called only while the log lets the account write. Before each repetition the vault is synced with its keys.
 func (s *Session) write(ctx context.Context, vault logs.ID, attempt func() error) error {
-	try := func(fetch bool) error {
-		if fetch {
+	return s.repeat(ctx, func(again bool) error {
+		if again {
 			if err := s.SyncVault(ctx, vault); err != nil {
 				return refusedAs(err)
 			}
@@ -217,9 +258,14 @@ func (s *Session) write(ctx context.Context, vault logs.ID, attempt func() error
 		if !s.writes(vault) {
 			return ErrWriteLost
 		}
-		return sentAs(attempt())
-	}
-	err := try(false)
+		return attempt()
+	})
+}
+
+// repeat runs try until it does not fail for a passing reason, at most once more than there are writePauses. A change that
+// the server took is never repeated (ErrSavedUnread). Cancelling ctx ends the wait.
+func (s *Session) repeat(ctx context.Context, try func(again bool) error) error {
+	err := sentAs(try(false))
 	for _, pause := range writePauses {
 		if passing(err) == nil {
 			return err
@@ -227,7 +273,7 @@ func (s *Session) write(ctx context.Context, vault logs.ID, attempt func() error
 		if err := s.Sleep(ctx, pause); err != nil {
 			return err
 		}
-		err = try(true)
+		err = sentAs(try(true))
 	}
 	return lasting(err)
 }
@@ -259,9 +305,14 @@ func refusedAs(err error) error {
 }
 
 // passing returns what a failed write means if its reason does not pass, or nil for an error that waiting does not change:
-// a change that the server took, and a rotation before the write that lost its own races (sync.RaceError).
+// a change that the server took, a rotation before the write that lost its own races (sync.RaceError), and a failure at the
+// vault that an item comes from (SourceError).
 func passing(err error) error {
 	if errors.Is(err, ErrSavedUnread) {
+		return nil
+	}
+	var source *SourceError
+	if errors.As(err, &source) {
 		return nil
 	}
 	var race *sync.RaceError

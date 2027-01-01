@@ -70,7 +70,7 @@ func run() int {
 	rt := &runtimeShell{}
 	store, storage := keyStore(dir)
 	cfg := vaultapp.Config{Dir: dir, Store: store, Storage: storage, TPM: tpmStore(), Net: vaultapp.NewClientConnector(nil),
-		Clipboard: rt, Desktop: rt, Dialogs: rt, OnLock: rt.emitLock, Platform: platform, OnSSH: rt.emitSSH,
+		Clipboard: rt, Desktop: rt, Dialogs: rt, OnLock: rt.emitLock, OnSynced: rt.emitSynced, Platform: platform, OnSSH: rt.emitSSH,
 		OnAgentRequest: rt.emitAgent, OnBrokenChain: rt.emitBroken, OnTouch: rt.emitTouch, Breach: pwned.New(nil, nil), SecurityKeys: hidbroker.Desktop(os.Getenv),
 		AutoType: newAutoTyper(rt), AgentSocket: agentSocket(), BrowserSetup: browserSetup(), ImportWorker: importWorker(),
 		Ready: guardReady}

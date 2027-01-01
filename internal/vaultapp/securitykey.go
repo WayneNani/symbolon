@@ -619,26 +619,20 @@ func (a *App) UnlockWithSecurityKey(ctx context.Context, pin string) error {
 	if err != nil {
 		return err
 	}
-	defer a.tellLock()
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.s != nil {
-		ps.Wipe()
-		return nil
-	}
-	// The record may have changed while the key waited (an unlock, a change of the keys, a lock): open the current
-	// one only if it is the one the key opened.
-	if cur, err := a.loadRecord(); err != nil || !sameRecord(cur, rec) {
-		ps.Wipe()
-		return CodeChanged
-	}
-	return a.unlocking(ctx, func(ctx context.Context) error {
-		if err := a.finishUnlock(ctx, rec, ps); err != nil {
-			return err
+	taken := false
+	err = a.opening(ctx, func(context.Context) (*record, crypto.Secret, error) {
+		// The record may have changed while the key waited (an unlock, a change of the keys, a lock): open the current
+		// one only if it is the one the key opened.
+		if cur, err := a.loadRecord(); err != nil || !sameRecord(cur, rec) {
+			return nil, nil, CodeChanged
 		}
-		a.s.dropAnchor(used)
-		return nil
-	})
+		taken = true
+		return rec, ps, nil
+	}, func() { a.s.dropAnchor(used) })
+	if !taken {
+		ps.Wipe()
+	}
+	return err
 }
 
 // dropAnchor removes the anchor entry of the key whose authority entry just unlocked the device (07 KS-14f): only

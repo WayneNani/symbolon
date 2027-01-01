@@ -9,10 +9,11 @@ import (
 	"github.com/WayneNani/symbolon/desktop/internal/shell"
 )
 
-// Events the UI's WailsBackend listens to: lock changes (onLockChange) and the SSH agent (onSshRequest: a
+// Events the UI's WailsBackend listens to: lock changes (onLockChange), the end of an unlock's first sync (onSynced) and the SSH agent (onSshRequest: a
 // confirmation dialog opened or closed, or a sign request waits for the unlock).
 const (
 	lockEvent    = "symbolon:lock"
+	syncedEvent  = "symbolon:synced"
 	sshEvent     = "symbolon:ssh"
 	browserEvent = "symbolon:browser"
 	touchEvent   = "symbolon:touch"
@@ -78,6 +79,13 @@ func (r *runtimeShell) emitLock(state string) {
 	r.notify("ssh", false) // it may have waited for the unlock
 	if ctx := r.context(); ctx != nil {
 		runtime.EventsEmit(ctx, lockEvent, state)
+	}
+}
+
+// emitSynced tells the UI how the first sync after an unlock ended (vaultapp.Config.OnSynced).
+func (r *runtimeShell) emitSynced(code string) {
+	if ctx := r.context(); ctx != nil {
+		runtime.EventsEmit(ctx, syncedEvent, code)
 	}
 }
 

@@ -43,8 +43,8 @@ class AppViewModelTest {
 
     private val models = mutableListOf<AppViewModel>()
 
-    private fun TestScope.model(b: FakeBackend) =
-        AppViewModel(b, dispatcher, now = { testScheduler.currentTime }).also {
+    private fun TestScope.model(b: FakeBackend, onUnlocked: () -> Unit = {}) =
+        AppViewModel(b, dispatcher, now = { testScheduler.currentTime }, onUnlocked = onUnlocked).also {
             models += it
             advanceUntilIdle()
         }
@@ -235,6 +235,38 @@ class AppViewModelTest {
         vm.unlock()
         advanceUntilIdle()
         assertEquals(Screen.Vault, vm.state.value.screen)
+    }
+
+    @Test
+    fun itemsShowWhileTheFirstSyncRuns() = test {
+        val b = FakeBackend().apply { syncing = true }
+        var unlocked = 0
+        val vm = model(b, onUnlocked = { unlocked++ })
+        vm.unlock()
+        advanceUntilIdle()
+        assertEquals(Screen.Vault, vm.state.value.screen)
+        assertTrue(vm.state.value.items.isNotEmpty())
+        assertNotNull(vm.state.value.overview)
+        assertFalse(vm.state.value.busy)
+        assertEquals(listOf("Synchronisiere …"), Texts.syncLines(vm.state.value.sync!!))
+        assertEquals(0, unlocked)
+        b.endFirstSync()
+        advanceUntilIdle()
+        assertEquals("ok", vm.state.value.sync!!.state)
+        assertEquals(1, unlocked)
+    }
+
+    @Test
+    fun aFirstSyncThatLocksSaysWhy() = test {
+        val b = FakeBackend().apply { syncing = true }
+        val vm = model(b)
+        vm.unlock()
+        advanceUntilIdle()
+        b.endFirstSync("unlock-failed")
+        advanceUntilIdle()
+        assertEquals(Screen.Locked, vm.state.value.screen)
+        assertTrue(vm.state.value.items.isEmpty())
+        assertEquals(AppViewModel.messageOf("unlock-failed"), vm.state.value.message)
     }
 
     @Test

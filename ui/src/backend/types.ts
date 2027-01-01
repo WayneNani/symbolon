@@ -158,7 +158,8 @@ export interface QRCode {
 
 export interface SyncStatus {
   /** "offline": the server could not be reached; "error": a sync was refused (see problem). */
-  state: 'ok' | 'offline' | 'error';
+  /** "syncing": the first sync after the unlock runs; until onSynced the items come from this device's own copy. */
+  state: 'ok' | 'offline' | 'error' | 'syncing';
   /** ISO 8601 time of the last complete sync, null before the first. */
   lastSync: string | null;
   problem: BackendErrorCode | null;
@@ -681,6 +682,11 @@ export interface VaultBackend {
   lock(): Promise<void>;
   /** Called on every lock state change, including auto-lock by the backend. Returns an unsubscribe function. */
   onLockChange(listener: (state: LockState) => void): () => void;
+  /**
+   * Called when the first sync after an unlock ended: with null when the app stays open, else with the failure for which
+   * it locked again. Returns an unsubscribe function.
+   */
+  onSynced(listener: (failure: BackendErrorCode | null) => void): () => void;
 
   getOverview(): Promise<Overview>;
   listItems(query: ListQuery): Promise<ItemSummary[]>;

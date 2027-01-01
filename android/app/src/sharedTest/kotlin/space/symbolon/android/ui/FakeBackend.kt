@@ -108,6 +108,7 @@ import space.symbolon.android.core.Witness
 class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : VaultBackend {
     override val lockState = MutableStateFlow(LockState.LOCKED)
     override val locks = MutableStateFlow(0L)
+    override val synced = MutableStateFlow(0L to "")
     override val questions = MutableStateFlow(0L)
     private var broken: BrokenChain? = null
     var unlockError: ErrorCode? = null
@@ -297,8 +298,18 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     var failedVaults = 0
     var maintenancePending = false
 
-    override fun syncStatus() = SyncStatus("ok", lastSync, "", if (confirmed) "confirmed" else "unconfirmed",
-        failedVaults, maintenancePending)
+    /** The first sync after the unlock runs until [endFirstSync]. */
+    var syncing = false
+
+    /** Ends it; with a [failure] the core locked again. */
+    fun endFirstSync(failure: String = "") {
+        syncing = false
+        if (failure.isNotEmpty()) lock()
+        synced.value = synced.value.first + 1 to failure
+    }
+
+    override fun syncStatus() = SyncStatus(if (syncing) "syncing" else "ok", if (syncing) "" else lastSync, "",
+        if (confirmed) "confirmed" else "unconfirmed", failedVaults, maintenancePending)
     override fun syncNow(): SyncStatus {
         lastSync = "2026-11-23T11:00:00Z"
         return syncStatus()

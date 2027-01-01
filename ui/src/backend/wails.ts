@@ -57,6 +57,8 @@ export type EventsOn = (name: string, callback: (...data: unknown[]) => void) =>
 
 /** The event the Go side emits on every lock change (desktop/runtime.go). */
 export const LOCK_EVENT = 'symbolon:lock';
+/** The event it emits when the first sync after an unlock ended, with the error code for which the app locked again or "". */
+export const SYNCED_EVENT = 'symbolon:synced';
 /** The event it emits when a question about damaged changes opens or closes. */
 export const BROKEN_EVENT = 'symbolon:broken-chain';
 
@@ -197,6 +199,11 @@ export class WailsBackend implements VaultBackend {
       if (state === 'locked' || state === 'unlocked') {
         listener(state);
       }
+    });
+  }
+  onSynced(listener: (failure: BackendErrorCode | null) => void): () => void {
+    return this.events(SYNCED_EVENT, (code) => {
+      listener(code === '' ? null : codeOf(code));
     });
   }
   getOverview(): Promise<Overview> {

@@ -52,7 +52,7 @@ func open(dir string, keys KeyStore, clip Clipboard, urls URLOpener, listener Lo
 		cfg.SecurityKeys = keyOpener(usb)
 	}
 	if listener != nil {
-		cfg.OnLock = listener.LockChanged
+		cfg.OnLock, cfg.OnSynced = listener.LockChanged, listener.Synced
 	}
 	q := &questions{}
 	cfg.OnBrokenChain = q.changed

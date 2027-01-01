@@ -283,16 +283,28 @@ func (e *Engine) AddTK(vault ID, epoch uint64, tk crypto.Secret) error {
 // Open opens the accepted revision of an item from the blobs of the last sync (IT-1…IT-6). An unknown item is
 // ErrNotFound; a blob that is not held is ErrMissing.
 func (e *Engine) Open(vault, item ID) (*items.Revision, error) {
-	v := e.vault(vault)
-	t, ok := v.state.Lookup(items.ID(item))
+	t, ok := e.vault(vault).state.Lookup(items.ID(item))
 	if !ok {
 		return nil, ErrNotFound
 	}
-	b, ok := v.blobs[t.Blob]
-	if !ok {
-		return nil, ErrMissing
+	o := e.OpenAll(vault, []items.Triple{t})[0]
+	return o.Rev, o.Err
+}
+
+// OpenAll is Open for the accepted triples ts of a vault, in their order, on all cores.
+func (e *Engine) OpenAll(vault ID, ts []items.Triple) []items.Opened {
+	held := e.vault(vault).blobs
+	blobs := make([][]byte, len(ts))
+	for i, t := range ts {
+		blobs[i] = held[t.Blob]
 	}
-	return e.Reader().Open(items.ID(vault), t, b)
+	out := e.Reader().OpenAll(items.ID(vault), ts, blobs)
+	for i, b := range blobs {
+		if b == nil {
+			out[i].Err = ErrMissing
+		}
+	}
+	return out
 }
 
 // SetStatus records the holder's confirmation status (07 §4) and persists it.

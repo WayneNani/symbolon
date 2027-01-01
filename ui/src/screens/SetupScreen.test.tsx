@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { FAKE_PAIRING_CODE, FakeBackend } from '../backend/fake';
 import { BackendError } from '../backend/types';
+import { de } from '../i18n';
 import { expectAccessible, renderApp } from '../test/helpers';
 
 async function fillAndStart(user: ReturnType<typeof userEvent.setup>, server = 'https://vault.example.org') {
@@ -208,6 +209,36 @@ describe('SyncStatusLine', () => {
       backend.setFailure('getSyncStatus', 'unavailable');
     });
     expect(sidebar().queryByRole('status')).toBeNull();
+  });
+
+  it('shows the items of this device while the first sync runs, then what it brought', async () => {
+    const { backend } = await renderApp({ sync: { state: 'syncing', lastSync: null } });
+    const overview = vi.spyOn(backend, 'getOverview');
+    const list = vi.spyOn(backend, 'listItems');
+    const button = await sidebar().findByRole('button', { name: 'Synchronisiere …' });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(sidebar().getByRole('status').textContent).toBe('Synchronisiere …');
+    await expectAccessible();
+    act(() => {
+      backend.endFirstSync(null);
+    });
+    expect(await sidebar().findByRole('button', { name: 'Jetzt synchronisieren' })).toBeTruthy();
+    expect(overview).toHaveBeenCalled();
+    expect(list).toHaveBeenCalled();
+  });
+
+  it('says on the lock screen why the first sync locked the app again, until the next unlock', async () => {
+    const { backend, user } = await renderApp({ sync: { state: 'syncing' } });
+    await sidebar().findByRole('button', { name: 'Synchronisiere …' });
+    act(() => {
+      backend.endFirstSync('unlock-failed');
+    });
+    expect((await screen.findByRole('alert')).textContent).toBe(de['error.unlock-failed']);
+    await user.click(screen.getByRole('button', { name: 'Mit Systemanmeldung entsperren' }));
+    await sidebar().findByRole('button', { name: 'Jetzt synchronisieren' });
+    await act(() => backend.lock());
+    await screen.findByRole('button', { name: 'Mit Systemanmeldung entsperren' });
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('shows a running sync', async () => {

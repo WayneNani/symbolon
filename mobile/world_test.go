@@ -441,6 +441,13 @@ func (o *fakeOpener) OpenURL(u string) error {
 type fakeListener struct {
 	mu     stdsync.Mutex
 	states []string
+	synced chan string // the calls of Synced; nil: not recorded
+}
+
+func (l *fakeListener) Synced(code string) {
+	if l.synced != nil {
+		l.synced <- code
+	}
 }
 
 func (l *fakeListener) LockChanged(s string) {

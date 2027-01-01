@@ -60,6 +60,11 @@ Werte, TOTP-Seeds und Passkey-Schlüssel nie. Die App implementiert fünf Schnit
 (Plattform-Secret), `Clipboard`, `URLOpener`, `LockListener`, `SecurityKeys` (HID-Berichte eines Sicherheitsschlüssels am
 USB-Anschluss; CTAP2 und PIN macht derselbe Go-Code wie auf dem Desktop, spec/05 §2.1).
 
+Entsperren: `unlock()` kehrt zurück, sobald die Einträge aus der eigenen, geprüften Kopie zu sehen sind (spec/07 CS-24);
+Anmeldung und Sync laufen danach, `syncStatus()` meldet so lange `syncing`. `LockListener.synced` sagt, wann sie fertig sind, oder
+mit welchem Fehler sich die App wieder gesperrt hat. Bis dahin antworten nur Liste, Übersicht, Eintrag, Kopieren, Einmalcode
+und Autofill; alles andere wartet.
+
 Offline und Wartung: Die App nutzt dieselbe Logik wie die Desktop-App. Ist der Server beim Entsperren nicht
 erreichbar (oder liefert er eine Gabelung des Konto-Logs), öffnet sie nur lesend die eigene, bereits geprüfte Kopie
 (spec/07 CS-18, CS-19); `syncStatus()` meldet dann `localCopy`, jeder Sync (auch ein Ping) versucht den Server
@@ -79,17 +84,21 @@ amd64; Budgets als Test-Grenzen):
 
 | Größe | Gemessen | Budget |
 |---|---|---|
-| Go-Heap, den die entsperrte App hält (entschlüsselter Index, Engine, Client-Zustand, Aufzeichnung für die Offline-Kopie) | ≈ 12,5 MiB | 32 MiB |
+| Go-Heap, den die entsperrte App hält (entschlüsselter Index, Engine, Client-Zustand, Aufzeichnung für die Offline-Kopie) | ≈ 17 MiB | 32 MiB |
 | Nach dem Sperren | zurück auf den Stand vor dem Entsperren | – |
-| Allokationen eines Entsperrens (Sync ohne neue Einträge, Index, Prüfung der Offline-Kopie), Müll eingeschlossen | ≈ 85 MiB (vor OI-85 ≈ 300 MiB) | 128 MiB |
-| Heap-Fußabdruck nach dem Entsperren (`HeapSys − HeapReleased`, mit Memserver und zweitem Gerät) | ≈ 62 MiB | – |
+| Allokationen eines Entsperrens (Ansicht aus der Offline-Kopie, danach Sync ohne neue Einträge), Müll eingeschlossen | ≈ 185 MiB (ohne die Ansicht vorab ≈ 110 MiB, vor OI-85 ≈ 300 MiB) | 224 MiB |
+| Heap-Fußabdruck nach dem Entsperren (`HeapSys − HeapReleased`, mit Memserver und zweitem Gerät) | ≈ 105 MiB (ohne die Ansicht vorab ≈ 90 MiB) | – |
 | Eine Autofill-Suche (Abgleich aller URLs) | ≈ 313 KiB, ≈ 4000 Allokationen, < 1 ms | 1 MiB |
+
+Zeit, bis die Einträge zu sehen sind (spec/07 CS-24, nur Rechenzeit auf einem PC mit 16 Threads, kurze Einträge, ohne den Dialog des
+Keystores): 100 Einträge 20 ms, 500 Einträge 50 ms, 2000 Einträge 160 ms. Der Server kommt darin nicht vor, der Abgleich läuft danach. Auf
+einem Handy ist es noch nicht gemessen.
 
 Bewertung: Für Android ist das unkritisch. Der Autofill-Dienst läuft im Prozess der App (es gibt keine eigene
 Speichergrenze wie bei der iOS-Erweiterung), und eine Suche kostet weniger als eine Millisekunde. Seit OI-85
 (2026-12-21) läuft die Gesundheitsprüfung erst, wenn eine Ansicht sie braucht (Abzeichen, Übersicht,
 Sicherheitsbericht), die Stärkeschätzung allokiert je Passwort statt je Teilstück, und ein Sync dekodiert jeden Eintrag
-nur einmal; ein Entsperren, das nur dem Autofill dient, allokiert damit etwa 85 statt 300 MiB. Der größte Posten ist
+nur einmal. Der größte Posten ist
 jetzt das Dekodieren aller Einträge (strenges CBOR mit Prüfung der kanonischen Form). Das Risiko „gomobile zu schwach für Autofill-Erweiterungen“ ist
 damit für Android ausgeräumt, für iOS bleibt die Messung in der Erweiterung offen.
 

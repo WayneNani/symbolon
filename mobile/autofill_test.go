@@ -74,15 +74,16 @@ func TestAutofill(t *testing.T) {
 // Memory budget of an autofill lookup (AP 3.1). The vault has autofillItems logins; the app keeps the decrypted
 // index in memory while it is unlocked (07 CS-6), the lookup scans it (one URL parse per item URL). Budgets: the
 // unlocked app retains at most maxRetained bytes of Go heap beyond the locked app, an unlock allocates at most
-// maxUnlock bytes in all (garbage included; about 300 MiB before OI-85, about 90 MiB since: the health check runs on
-// first use and allocates per password, not per segment, and a refresh decodes every blob once), a
+// maxUnlock bytes in all until its first sync ended (garbage included; about 300 MiB before OI-85; since then the health check
+// runs on first use and allocates per password, not per segment, and a refresh decodes every blob once. Of about
+// 185 MiB some 65 MiB show the device's own copy first, 07 CS-24; the download it saves does not show here), a
 // lookup at most maxLookup bytes. HeapSys after the unlock bounds the Go heap's footprint in the process. Measured values are logged
 // (go test -run TestAutofillMemory -v ./mobile) and written down in docs/android.md. Under the race detector an unlock
 // allocates half as much again, and not always the same: maxUnlock holds only without it.
 const (
 	autofillItems = 2000
 	maxRetained   = 32 << 20
-	maxUnlock     = 128 << 20
+	maxUnlock     = 224 << 20
 	maxLookup     = 1 << 20
 )
 
@@ -103,6 +104,15 @@ func bigVault(t testing.TB) *phone {
 	return w.phone()
 }
 
+// unlock unlocks and waits for the end of the first sync.
+func (p *phone) unlock() {
+	p.w.t.Helper()
+	must(p.w.t, p.app.Unlock())
+	if code := <-p.lock.synced; code != "" {
+		p.w.t.Fatal(code)
+	}
+}
+
 func heap() uint64 {
 	runtime.GC()
 	runtime.GC()
@@ -118,6 +128,7 @@ func TestAutofillMemory(t *testing.T) {
 	p := bigVault(t)
 	before := heap()
 	p.pair()
+	p.lock.synced = make(chan string, 1)
 	unlocked := heap()
 	retained := int64(unlocked) - int64(before)
 	// Eleven of the 2000 items match: indices 0…9 share their host with 1990…1999.
@@ -140,7 +151,7 @@ func TestAutofillMemory(t *testing.T) {
 	locked := heap()
 	// A second unlock (the usual case: device record and client state on disk, sync without new entries).
 	runtime.ReadMemStats(&m0)
-	must(t, p.app.Unlock())
+	p.unlock()
 	runtime.ReadMemStats(&m1)
 	unlockAlloc := m1.TotalAlloc - m0.TotalAlloc
 	sys := m1.HeapSys - m1.HeapReleased
@@ -176,9 +187,10 @@ func BenchmarkUnlock(b *testing.B) {
 	p := bigVault(b)
 	p.pair()
 	p.app.Lock()
+	p.lock.synced = make(chan string, 1)
 	b.ReportAllocs()
 	for b.Loop() {
-		must(b, p.app.Unlock())
+		p.unlock()
 		p.app.Lock()
 	}
 }

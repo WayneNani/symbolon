@@ -204,6 +204,7 @@ export class FakeBackend implements VaultBackend {
   private readonly data: FakeData;
   private readonly clipboardSeconds: number;
   private readonly listeners = new Set<(state: LockState) => void>();
+  private readonly syncListeners = new Set<(failure: BackendErrorCode | null) => void>();
   private readonly brokenListeners = new Set<() => void>();
   private broken: BrokenChain | null = null;
   /** The answers to the questions of askBroken, in order. */
@@ -538,6 +539,24 @@ export class FakeBackend implements VaultBackend {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  onSynced(listener: (failure: BackendErrorCode | null) => void): () => void {
+    this.syncListeners.add(listener);
+    return () => {
+      this.syncListeners.delete(listener);
+    };
+  }
+
+  /** Ends the first sync after the unlock (the option sync.state "syncing"); a failure locks the app again. */
+  endFirstSync(failure: BackendErrorCode | null): void {
+    this.sync = { ...this.sync, state: 'ok' };
+    if (failure !== null) {
+      this.setState('locked');
+    }
+    for (const listener of this.syncListeners) {
+      listener(failure);
+    }
   }
 
   getOverview(): Promise<Overview> {

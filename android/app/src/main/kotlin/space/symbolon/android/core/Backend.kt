@@ -20,6 +20,12 @@ interface VaultBackend {
      */
     val locks: StateFlow<Long>
 
+    /**
+     * Counts the ends of an unlock's first sync, until which the items come from this phone's own copy; with the error code for
+     * which the core locked again, "" when it stays open.
+     */
+    val synced: StateFlow<Pair<Long, String>>
+
     /** Grows whenever a question about damaged changes opens or closes; [brokenChain] is the open one. */
     val questions: StateFlow<Long>
 

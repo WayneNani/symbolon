@@ -779,6 +779,23 @@ OfflineCopy = { v: 1,
      holds for an app or library that takes no lock.
   The device record is written only while the client state is unchanged in this sense. The files of CS-11 are read,
   changed and written under a lock of their own; settings with another counter than the one read are not replaced.
+- CS-24 (early view): an app may show the items right after the key store released the platform secret, before it asked the
+  server: it opens a local session (CS-19: the same checks against the same marks, the same files, nothing written) and runs the
+  sign-in and the first sync afterwards. While these run, only what reads single items answers from that session (the list, an
+  item, revealing, copying, opening a URL, a one-time code, autofill); whatever writes, asks the server, signs or reports on the
+  account waits for the end of the first sync. The status is `syncing`, not that of a local session.
+  - End: the app is then where an unlock without the early view ends: on the synced session, on a local session with its
+    reason (CS-19), or locked with the reason (a refused sign-in). The early view is dropped with its keys. A lock (KS-5a)
+    drops it at once and breaks the first sync off.
+  - Not for a device whose setup, client state or copies are incomplete: it waits for the server as before. An SSH sign
+    request that unlocks the app (09 SA-19) waits for the first sync as well.
+  - Blobs: in the first sync of a session the app takes the blobs that its stored copy holds from there and asks the server only
+    for the others; the engine checks them like served ones, and a blob's hash names it. After that sync it asks the server
+    for everything that the session does not hold. A server that lost blobs which this device has is therefore not noticed at
+    an unlock, only by what asks for them (older versions, a device without them, 28 RU-6 for lost heads).
+  - Limits: a removed device, and the state before a change on another device, stay readable until the server answers. CS-19
+    gives the same to anyone who keeps the device off the network.
+
 - CS-23 (missing files, OI-324): a device stores its first client state before its device record, so a record without
   a state means that the state was lost. A client does not go on with an empty state, which would accept any older
   state of the server; it reports the missing file and writes nothing, so that a restored file counts as before. Only

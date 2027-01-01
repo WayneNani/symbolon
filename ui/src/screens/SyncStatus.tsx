@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useBackend } from '../backend/context';
 import { Icon } from '../components/icons';
 import { useI18n } from '../i18n';
@@ -13,6 +13,15 @@ export function SyncStatusLine({ onSynced }: { onSynced: () => void }) {
   const load = useCallback(() => backend.getSyncStatus(), [backend]);
   const { state, reload } = useAsync(load);
   const [busy, setBusy] = useState(false);
+
+  useEffect(
+    () =>
+      backend.onSynced(() => {
+        reload();
+        onSynced();
+      }),
+    [backend, reload, onSynced],
+  );
 
   const sync = () => {
     setBusy(true);
@@ -33,10 +42,11 @@ export function SyncStatusLine({ onSynced }: { onSynced: () => void }) {
     return null;
   }
   const status = state.data;
+  const running = busy || status.state === 'syncing';
   const lines: string[] = [];
   if (status.state === 'ok') {
     lines.push(status.lastSync === null ? t('sync.never') : t('sync.ok', { when: relative(status.lastSync, now) }));
-  } else {
+  } else if (status.state !== 'syncing') {
     lines.push(t(`sync.${status.state}`));
   }
   if (status.localCopy) {
@@ -60,12 +70,12 @@ export function SyncStatusLine({ onSynced }: { onSynced: () => void }) {
       ))}
       <button
         type="button"
-        disabled={busy}
+        disabled={running}
         onClick={sync}
         className="flex items-center gap-1.5 self-start rounded px-1 py-0.5 text-ink hover:bg-panel disabled:opacity-50"
       >
         <Icon name="clock" className="text-muted" />
-        {busy ? t('sync.running') : t('sync.now')}
+        {running ? t('sync.running') : t('sync.now')}
       </button>
     </div>
   );

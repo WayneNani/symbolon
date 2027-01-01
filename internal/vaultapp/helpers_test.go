@@ -189,6 +189,8 @@ type memNet struct {
 	onRevoke func()
 	// onAnonymous runs before the server answers without a session.
 	onAnonymous func()
+	// onSignIn runs before a sign-in and may fail it.
+	onSignIn func(ctx context.Context) error
 	// createErr fails CreateAccount; rpID is the RP ID the server reports ("" the default), rpErr fails asking for it.
 	createErr, rpErr error
 	rpID             string
@@ -268,7 +270,12 @@ func (a *memAnon) TakePairingResponse(ctx context.Context, pid logs.ID, poll []b
 	return a.Session.TakePairingResponse(ctx, pid, poll)
 }
 
-func (n *memNet) SignIn(_ context.Context, _ string, acct, authority logs.ID, _ *crypto.AuthorityKeys) (Conn, error) {
+func (n *memNet) SignIn(ctx context.Context, _ string, acct, authority logs.ID, _ *crypto.AuthorityKeys) (Conn, error) {
+	if n.onSignIn != nil {
+		if err := n.onSignIn(ctx); err != nil {
+			return nil, err
+		}
+	}
 	if n.signInErr != nil {
 		return nil, n.signInErr
 	}

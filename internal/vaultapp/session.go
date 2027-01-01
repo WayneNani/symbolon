@@ -376,6 +376,11 @@ func (s *session) canWrite(v logs.ID) bool {
 	if s.writable() != nil {
 		return false
 	}
+	return s.mayWrite(v)
+}
+
+// mayWrite is canWrite without the state of the device.
+func (s *session) mayWrite(v logs.ID) bool {
 	if s.halted(v) {
 		return false
 	}
@@ -401,39 +406,42 @@ func (s *session) writable() error {
 // (stopped.go) the items are left out whose content this device does not hold. A plaintext outside the schema is kept as
 // an unsupported item.
 func (s *session) read(v logs.ID) []*entry {
+	all := s.eng.VaultState(v).Triples()
+	s.open(v, slices.Clone(all))
 	var out []*entry
-	for _, t := range s.eng.VaultState(v).Triples() {
-		e, seen := s.opened[t.Blob]
-		if !seen {
-			e = s.open(v, t)
-		}
-		if e != nil {
+	for _, t := range all {
+		if e := s.opened[t.Blob]; e != nil {
 			out = append(out, e)
 		}
 	}
 	return out
 }
 
-// open opens one accepted item; nil for a tombstone (and for what read leaves out). It remembers the result by blob hash:
-// a blob is immutable and its hash names it, so a second read of the same accepted revision gets the same entry.
-func (s *session) open(v logs.ID, t items.Triple) *entry {
-	rev, err := s.eng.Open(v, logs.ID(t.Item))
-	if s.halted(v) {
-		if err != nil {
-			return nil
+// open opens the accepted items of ts that are not open yet and remembers them by blob hash, nil for a tombstone (and nothing
+// for what read leaves out): a blob is immutable and its hash names it, so a second read of the same accepted revision gets
+// the same entry.
+func (s *session) open(v logs.ID, ts []items.Triple) {
+	ts = slices.DeleteFunc(ts, func(t items.Triple) bool {
+		_, seen := s.opened[t.Blob]
+		return seen
+	})
+	for i, o := range s.eng.OpenAll(v, ts) {
+		if s.halted(v) {
+			if o.Err != nil {
+				continue
+			}
 		}
-	}
-	invariant(err)
-	var e *entry
-	if !rev.IsTombstone() {
-		p, err := rev.Plain()
-		if err != nil {
-			p = &items.Plain{}
+		invariant(o.Err)
+		var e *entry
+		if !o.Rev.IsTombstone() {
+			p, err := o.Rev.Plain()
+			if err != nil {
+				p = &items.Plain{}
+			}
+			e = &entry{key: key{vault: v, item: logs.ID(ts[i].Item)}, rev: o.Rev, plain: p}
 		}
-		e = &entry{key: key{vault: v, item: logs.ID(t.Item)}, rev: rev, plain: p}
+		s.opened[ts[i].Blob] = e
 	}
-	s.opened[t.Blob] = e
-	return e
 }
 
 // rebuild replaces the index with the items of vaults and drops the health findings of the old index.

@@ -46,6 +46,7 @@ object Texts {
     fun syncLines(s: SyncStatus, zone: ZoneId = ZoneId.systemDefault()): List<String> = listOfNotNull(
         when (s.state) {
             "ok" -> if (s.lastSync.isEmpty()) "Noch nicht synchronisiert" else "Synchronisiert: ${time(s.lastSync, zone)}"
+            "syncing" -> "Synchronisiere …"
             "offline" -> "Server nicht erreichbar"
             else -> "Synchronisieren fehlgeschlagen: ${AppViewModel.messageOf(s.problem)}"
         },

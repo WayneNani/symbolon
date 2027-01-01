@@ -367,6 +367,9 @@ type unlocker struct{ a *App }
 func (u unlocker) Unlock(ctx context.Context) bool {
 	u.a.cfg.OnSSH(true)
 	err := u.a.Unlock(ctx)
+	if err == nil {
+		_, err = with(u.a, func(*session) (struct{}, error) { return struct{}{}, nil }) // the first sync loads the keys
+	}
 	if err == nil || codeOf(err) == CodeCancelled {
 		u.a.cfg.OnSSH(false) // the attention ends with the prompt
 	} // else the user has to unlock in the app, with a PIN or a security key: the attention stays until the lock changes

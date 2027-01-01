@@ -308,20 +308,23 @@ private fun ColumnScope.LockedScreen(state: UiState, vm: AppViewModel) {
     Spacer(Modifier.height(16.dp))
 }
 
+/** The states of the sync that need no attention: a small line under the heading. */
+private val CALM_SYNC = setOf("ok", "syncing")
+
 @Composable
 private fun ColumnScope.VaultScreen(state: UiState, vm: AppViewModel) {
     val sync = state.sync?.let { it to Texts.syncLines(it) }
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Heading("Tresor")
-            if (sync?.first?.state == "ok") Small(sync.second.first())
+            if (sync != null && sync.first.state in CALM_SYNC) Small(sync.second.first())
         }
         IconAction(Icons.sync, "Synchronisieren", !state.busy) { vm.syncNow() }
         LockAction(vm)
     }
     if (sync != null) {
         val (s, lines) = sync
-        val open = lines.drop(if (s.state == "ok") 1 else 0)
+        val open = lines.drop(if (s.state in CALM_SYNC) 1 else 0)
         if (open.isNotEmpty()) {
             Attention(open) {
                 if (s.device == "unconfirmed" && !s.localCopy) {

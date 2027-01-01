@@ -1581,436 +1581,11 @@ func (x *GetMachineEnvelopesResponse) GetHasMore() bool {
 	return false
 }
 
-type GetOwnerLogRequest struct {
-	state   protoimpl.MessageState `protogen:"open.v1"`
-	FromSeq uint64                 `protobuf:"varint,1,opt,name=from_seq,json=fromSeq,proto3" json:"from_seq,omitempty"`
-	// 1 to 256 entries, 0 means 64.
-	PageSize      int32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GetOwnerLogRequest) Reset() {
-	*x = GetOwnerLogRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[31]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GetOwnerLogRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GetOwnerLogRequest) ProtoMessage() {}
-
-func (x *GetOwnerLogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[31]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GetOwnerLogRequest.ProtoReflect.Descriptor instead.
-func (*GetOwnerLogRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{31}
-}
-
-func (x *GetOwnerLogRequest) GetFromSeq() uint64 {
-	if x != nil {
-		return x.FromSeq
-	}
-	return 0
-}
-
-func (x *GetOwnerLogRequest) GetPageSize() int32 {
-	if x != nil {
-		return x.PageSize
-	}
-	return 0
-}
-
-type GetOwnerLogResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Entries       []*LogEntry            `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
-	HasMore       bool                   `protobuf:"varint,2,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GetOwnerLogResponse) Reset() {
-	*x = GetOwnerLogResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[32]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GetOwnerLogResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GetOwnerLogResponse) ProtoMessage() {}
-
-func (x *GetOwnerLogResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[32]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GetOwnerLogResponse.ProtoReflect.Descriptor instead.
-func (*GetOwnerLogResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{32}
-}
-
-func (x *GetOwnerLogResponse) GetEntries() []*LogEntry {
-	if x != nil {
-		return x.Entries
-	}
-	return nil
-}
-
-func (x *GetOwnerLogResponse) GetHasMore() bool {
-	if x != nil {
-		return x.HasMore
-	}
-	return false
-}
-
-type GetGrantedVaultLogRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	VaultId       []byte                 `protobuf:"bytes,1,opt,name=vault_id,json=vaultId,proto3" json:"vault_id,omitempty"`
-	FromSeq       uint64                 `protobuf:"varint,2,opt,name=from_seq,json=fromSeq,proto3" json:"from_seq,omitempty"`
-	PageSize      int32                  `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GetGrantedVaultLogRequest) Reset() {
-	*x = GetGrantedVaultLogRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[33]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GetGrantedVaultLogRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GetGrantedVaultLogRequest) ProtoMessage() {}
-
-func (x *GetGrantedVaultLogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[33]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GetGrantedVaultLogRequest.ProtoReflect.Descriptor instead.
-func (*GetGrantedVaultLogRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{33}
-}
-
-func (x *GetGrantedVaultLogRequest) GetVaultId() []byte {
-	if x != nil {
-		return x.VaultId
-	}
-	return nil
-}
-
-func (x *GetGrantedVaultLogRequest) GetFromSeq() uint64 {
-	if x != nil {
-		return x.FromSeq
-	}
-	return 0
-}
-
-func (x *GetGrantedVaultLogRequest) GetPageSize() int32 {
-	if x != nil {
-		return x.PageSize
-	}
-	return 0
-}
-
-type GetGrantedVaultLogResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Entries       []*LogEntry            `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
-	HasMore       bool                   `protobuf:"varint,2,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GetGrantedVaultLogResponse) Reset() {
-	*x = GetGrantedVaultLogResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[34]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GetGrantedVaultLogResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GetGrantedVaultLogResponse) ProtoMessage() {}
-
-func (x *GetGrantedVaultLogResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[34]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GetGrantedVaultLogResponse.ProtoReflect.Descriptor instead.
-func (*GetGrantedVaultLogResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{34}
-}
-
-func (x *GetGrantedVaultLogResponse) GetEntries() []*LogEntry {
-	if x != nil {
-		return x.Entries
-	}
-	return nil
-}
-
-func (x *GetGrantedVaultLogResponse) GetHasMore() bool {
-	if x != nil {
-		return x.HasMore
-	}
-	return false
-}
-
-type GetGrantedHeadsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	VaultId       []byte                 `protobuf:"bytes,1,opt,name=vault_id,json=vaultId,proto3" json:"vault_id,omitempty"`
-	FromSeq       uint64                 `protobuf:"varint,2,opt,name=from_seq,json=fromSeq,proto3" json:"from_seq,omitempty"`
-	PageSize      int32                  `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GetGrantedHeadsRequest) Reset() {
-	*x = GetGrantedHeadsRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[35]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GetGrantedHeadsRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GetGrantedHeadsRequest) ProtoMessage() {}
-
-func (x *GetGrantedHeadsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[35]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GetGrantedHeadsRequest.ProtoReflect.Descriptor instead.
-func (*GetGrantedHeadsRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{35}
-}
-
-func (x *GetGrantedHeadsRequest) GetVaultId() []byte {
-	if x != nil {
-		return x.VaultId
-	}
-	return nil
-}
-
-func (x *GetGrantedHeadsRequest) GetFromSeq() uint64 {
-	if x != nil {
-		return x.FromSeq
-	}
-	return 0
-}
-
-func (x *GetGrantedHeadsRequest) GetPageSize() int32 {
-	if x != nil {
-		return x.PageSize
-	}
-	return 0
-}
-
-type GetGrantedHeadsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Heads         []*Head                `protobuf:"bytes,1,rep,name=heads,proto3" json:"heads,omitempty"`
-	HasMore       bool                   `protobuf:"varint,2,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GetGrantedHeadsResponse) Reset() {
-	*x = GetGrantedHeadsResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[36]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GetGrantedHeadsResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GetGrantedHeadsResponse) ProtoMessage() {}
-
-func (x *GetGrantedHeadsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[36]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GetGrantedHeadsResponse.ProtoReflect.Descriptor instead.
-func (*GetGrantedHeadsResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{36}
-}
-
-func (x *GetGrantedHeadsResponse) GetHeads() []*Head {
-	if x != nil {
-		return x.Heads
-	}
-	return nil
-}
-
-func (x *GetGrantedHeadsResponse) GetHasMore() bool {
-	if x != nil {
-		return x.HasMore
-	}
-	return false
-}
-
-type GetGrantedItemBlobsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	VaultId       []byte                 `protobuf:"bytes,1,opt,name=vault_id,json=vaultId,proto3" json:"vault_id,omitempty"`
-	Refs          []*ItemRef             `protobuf:"bytes,2,rep,name=refs,proto3" json:"refs,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GetGrantedItemBlobsRequest) Reset() {
-	*x = GetGrantedItemBlobsRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[37]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GetGrantedItemBlobsRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GetGrantedItemBlobsRequest) ProtoMessage() {}
-
-func (x *GetGrantedItemBlobsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[37]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GetGrantedItemBlobsRequest.ProtoReflect.Descriptor instead.
-func (*GetGrantedItemBlobsRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{37}
-}
-
-func (x *GetGrantedItemBlobsRequest) GetVaultId() []byte {
-	if x != nil {
-		return x.VaultId
-	}
-	return nil
-}
-
-func (x *GetGrantedItemBlobsRequest) GetRefs() []*ItemRef {
-	if x != nil {
-		return x.Refs
-	}
-	return nil
-}
-
-type GetGrantedItemBlobsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Blobs         []*ItemBlob            `protobuf:"bytes,1,rep,name=blobs,proto3" json:"blobs,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GetGrantedItemBlobsResponse) Reset() {
-	*x = GetGrantedItemBlobsResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[38]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GetGrantedItemBlobsResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GetGrantedItemBlobsResponse) ProtoMessage() {}
-
-func (x *GetGrantedItemBlobsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[38]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GetGrantedItemBlobsResponse.ProtoReflect.Descriptor instead.
-func (*GetGrantedItemBlobsResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{38}
-}
-
-func (x *GetGrantedItemBlobsResponse) GetBlobs() []*ItemBlob {
-	if x != nil {
-		return x.Blobs
-	}
-	return nil
-}
-
 var File_symbolon_v1_machine_proto protoreflect.FileDescriptor
 
 const file_symbolon_v1_machine_proto_rawDesc = "" +
 	"\n" +
-	"\x19symbolon/v1/machine.proto\x12\vsymbolon.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1dsymbolon/authz/v1/authz.proto\x1a\x18symbolon/v1/common.proto\x1a\x17symbolon/v1/vault.proto\"\x1a\n" +
+	"\x19symbolon/v1/machine.proto\x12\vsymbolon.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1dsymbolon/authz/v1/authz.proto\"\x1a\n" +
 	"\x18OpenMachineWindowRequest\"V\n" +
 	"\x19OpenMachineWindowResponse\x129\n" +
 	"\n" +
@@ -2124,38 +1699,7 @@ const file_symbolon_v1_machine_proto_rawDesc = "" +
 	"\x06cursor\x18\x04 \x01(\x04R\x06cursor\"t\n" +
 	"\x1bGetMachineEnvelopesResponse\x12:\n" +
 	"\tenvelopes\x18\x01 \x03(\v2\x1c.symbolon.v1.MachineEnvelopeR\tenvelopes\x12\x19\n" +
-	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"i\n" +
-	"\x12GetOwnerLogRequest\x12*\n" +
-	"\bfrom_seq\x18\x01 \x01(\x04B\x0f\xbaH\f2\n" +
-	"\x18\xff\xff\xff\xff\xff\xff\xff\xff\x7fR\afromSeq\x12'\n" +
-	"\tpage_size\x18\x02 \x01(\x05B\n" +
-	"\xbaH\a\x1a\x05\x18\x80\x02(\x00R\bpageSize\"a\n" +
-	"\x13GetOwnerLogResponse\x12/\n" +
-	"\aentries\x18\x01 \x03(\v2\x15.symbolon.v1.LogEntryR\aentries\x12\x19\n" +
-	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"\x94\x01\n" +
-	"\x19GetGrantedVaultLogRequest\x12\"\n" +
-	"\bvault_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\avaultId\x12*\n" +
-	"\bfrom_seq\x18\x02 \x01(\x04B\x0f\xbaH\f2\n" +
-	"\x18\xff\xff\xff\xff\xff\xff\xff\xff\x7fR\afromSeq\x12'\n" +
-	"\tpage_size\x18\x03 \x01(\x05B\n" +
-	"\xbaH\a\x1a\x05\x18\x80\x02(\x00R\bpageSize\"h\n" +
-	"\x1aGetGrantedVaultLogResponse\x12/\n" +
-	"\aentries\x18\x01 \x03(\v2\x15.symbolon.v1.LogEntryR\aentries\x12\x19\n" +
-	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"\x91\x01\n" +
-	"\x16GetGrantedHeadsRequest\x12\"\n" +
-	"\bvault_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\avaultId\x12*\n" +
-	"\bfrom_seq\x18\x02 \x01(\x04B\x0f\xbaH\f2\n" +
-	"\x18\xff\xff\xff\xff\xff\xff\xff\xff\x7fR\afromSeq\x12'\n" +
-	"\tpage_size\x18\x03 \x01(\x05B\n" +
-	"\xbaH\a\x1a\x05\x18\x80\x02(\x00R\bpageSize\"]\n" +
-	"\x17GetGrantedHeadsResponse\x12'\n" +
-	"\x05heads\x18\x01 \x03(\v2\x11.symbolon.v1.HeadR\x05heads\x12\x19\n" +
-	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"w\n" +
-	"\x1aGetGrantedItemBlobsRequest\x12\"\n" +
-	"\bvault_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\avaultId\x125\n" +
-	"\x04refs\x18\x02 \x03(\v2\x14.symbolon.v1.ItemRefB\v\xbaH\b\x92\x01\x05\b\x01\x10\x80\x02R\x04refs\"J\n" +
-	"\x1bGetGrantedItemBlobsResponse\x12+\n" +
-	"\x05blobs\x18\x01 \x03(\v2\x15.symbolon.v1.ItemBlobR\x05blobs2\xbf\x10\n" +
+	"\bhas_more\x18\x02 \x01(\bR\ahasMore2\xf6\f\n" +
 	"\x0eMachineService\x12u\n" +
 	"\x11OpenMachineWindow\x12%.symbolon.v1.OpenMachineWindowRequest\x1a&.symbolon.v1.OpenMachineWindowResponse\"\x11\x8a\xb5\x18\raccount.write\x12w\n" +
 	"\x14CreateMachineRequest\x12(.symbolon.v1.CreateMachineRequestRequest\x1a).symbolon.v1.CreateMachineRequestResponse\"\n" +
@@ -2174,11 +1718,7 @@ const file_symbolon_v1_machine_proto_rawDesc = "" +
 	"\x13FinishMachineSignIn\x12'.symbolon.v1.FinishMachineSignInRequest\x1a(.symbolon.v1.FinishMachineSignInResponse\"\n" +
 	"\x8a\xb5\x18\x06public\x12t\n" +
 	"\x11ListMachineGrants\x12%.symbolon.v1.ListMachineGrantsRequest\x1a&.symbolon.v1.ListMachineGrantsResponse\"\x10\x8a\xb5\x18\fmachine.read\x12z\n" +
-	"\x13GetMachineEnvelopes\x12'.symbolon.v1.GetMachineEnvelopesRequest\x1a(.symbolon.v1.GetMachineEnvelopesResponse\"\x10\x8a\xb5\x18\fmachine.read\x12b\n" +
-	"\vGetOwnerLog\x12\x1f.symbolon.v1.GetOwnerLogRequest\x1a .symbolon.v1.GetOwnerLogResponse\"\x10\x8a\xb5\x18\fmachine.read\x12w\n" +
-	"\x12GetGrantedVaultLog\x12&.symbolon.v1.GetGrantedVaultLogRequest\x1a'.symbolon.v1.GetGrantedVaultLogResponse\"\x10\x8a\xb5\x18\fmachine.read\x12n\n" +
-	"\x0fGetGrantedHeads\x12#.symbolon.v1.GetGrantedHeadsRequest\x1a$.symbolon.v1.GetGrantedHeadsResponse\"\x10\x8a\xb5\x18\fmachine.read\x12z\n" +
-	"\x13GetGrantedItemBlobs\x12'.symbolon.v1.GetGrantedItemBlobsRequest\x1a(.symbolon.v1.GetGrantedItemBlobsResponse\"\x10\x8a\xb5\x18\fmachine.readB>Z<github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1b\x06proto3"
+	"\x13GetMachineEnvelopes\x12'.symbolon.v1.GetMachineEnvelopesRequest\x1a(.symbolon.v1.GetMachineEnvelopesResponse\"\x10\x8a\xb5\x18\fmachine.readB>Z<github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1b\x06proto3"
 
 var (
 	file_symbolon_v1_machine_proto_rawDescOnce sync.Once
@@ -2192,7 +1732,7 @@ func file_symbolon_v1_machine_proto_rawDescGZIP() []byte {
 	return file_symbolon_v1_machine_proto_rawDescData
 }
 
-var file_symbolon_v1_machine_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
+var file_symbolon_v1_machine_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_symbolon_v1_machine_proto_goTypes = []any{
 	(*OpenMachineWindowRequest)(nil),       // 0: symbolon.v1.OpenMachineWindowRequest
 	(*OpenMachineWindowResponse)(nil),      // 1: symbolon.v1.OpenMachineWindowResponse
@@ -2225,74 +1765,49 @@ var file_symbolon_v1_machine_proto_goTypes = []any{
 	(*GetMachineEnvelopesRequest)(nil),     // 28: symbolon.v1.GetMachineEnvelopesRequest
 	(*MachineEnvelope)(nil),                // 29: symbolon.v1.MachineEnvelope
 	(*GetMachineEnvelopesResponse)(nil),    // 30: symbolon.v1.GetMachineEnvelopesResponse
-	(*GetOwnerLogRequest)(nil),             // 31: symbolon.v1.GetOwnerLogRequest
-	(*GetOwnerLogResponse)(nil),            // 32: symbolon.v1.GetOwnerLogResponse
-	(*GetGrantedVaultLogRequest)(nil),      // 33: symbolon.v1.GetGrantedVaultLogRequest
-	(*GetGrantedVaultLogResponse)(nil),     // 34: symbolon.v1.GetGrantedVaultLogResponse
-	(*GetGrantedHeadsRequest)(nil),         // 35: symbolon.v1.GetGrantedHeadsRequest
-	(*GetGrantedHeadsResponse)(nil),        // 36: symbolon.v1.GetGrantedHeadsResponse
-	(*GetGrantedItemBlobsRequest)(nil),     // 37: symbolon.v1.GetGrantedItemBlobsRequest
-	(*GetGrantedItemBlobsResponse)(nil),    // 38: symbolon.v1.GetGrantedItemBlobsResponse
-	(*timestamppb.Timestamp)(nil),          // 39: google.protobuf.Timestamp
-	(*LogEntry)(nil),                       // 40: symbolon.v1.LogEntry
-	(*Head)(nil),                           // 41: symbolon.v1.Head
-	(*ItemRef)(nil),                        // 42: symbolon.v1.ItemRef
-	(*ItemBlob)(nil),                       // 43: symbolon.v1.ItemBlob
+	(*timestamppb.Timestamp)(nil),          // 31: google.protobuf.Timestamp
 }
 var file_symbolon_v1_machine_proto_depIdxs = []int32{
-	39, // 0: symbolon.v1.OpenMachineWindowResponse.expires_at:type_name -> google.protobuf.Timestamp
-	39, // 1: symbolon.v1.CreateMachineRequestResponse.expires_at:type_name -> google.protobuf.Timestamp
+	31, // 0: symbolon.v1.OpenMachineWindowResponse.expires_at:type_name -> google.protobuf.Timestamp
+	31, // 1: symbolon.v1.CreateMachineRequestResponse.expires_at:type_name -> google.protobuf.Timestamp
 	5,  // 2: symbolon.v1.ListMachineRequestsResponse.requests:type_name -> symbolon.v1.MachineRequest
 	14, // 3: symbolon.v1.ListMachinesResponse.machines:type_name -> symbolon.v1.Machine
-	39, // 4: symbolon.v1.BeginMachineSignInResponse.expires_at:type_name -> google.protobuf.Timestamp
-	39, // 5: symbolon.v1.FinishMachineSignInResponse.expires_at:type_name -> google.protobuf.Timestamp
+	31, // 4: symbolon.v1.BeginMachineSignInResponse.expires_at:type_name -> google.protobuf.Timestamp
+	31, // 5: symbolon.v1.FinishMachineSignInResponse.expires_at:type_name -> google.protobuf.Timestamp
 	29, // 6: symbolon.v1.GetMachineEnvelopesResponse.envelopes:type_name -> symbolon.v1.MachineEnvelope
-	40, // 7: symbolon.v1.GetOwnerLogResponse.entries:type_name -> symbolon.v1.LogEntry
-	40, // 8: symbolon.v1.GetGrantedVaultLogResponse.entries:type_name -> symbolon.v1.LogEntry
-	41, // 9: symbolon.v1.GetGrantedHeadsResponse.heads:type_name -> symbolon.v1.Head
-	42, // 10: symbolon.v1.GetGrantedItemBlobsRequest.refs:type_name -> symbolon.v1.ItemRef
-	43, // 11: symbolon.v1.GetGrantedItemBlobsResponse.blobs:type_name -> symbolon.v1.ItemBlob
-	0,  // 12: symbolon.v1.MachineService.OpenMachineWindow:input_type -> symbolon.v1.OpenMachineWindowRequest
-	2,  // 13: symbolon.v1.MachineService.CreateMachineRequest:input_type -> symbolon.v1.CreateMachineRequestRequest
-	4,  // 14: symbolon.v1.MachineService.ListMachineRequests:input_type -> symbolon.v1.ListMachineRequestsRequest
-	7,  // 15: symbolon.v1.MachineService.CompleteMachineRequest:input_type -> symbolon.v1.CompleteMachineRequestRequest
-	9,  // 16: symbolon.v1.MachineService.TakeMachineResponse:input_type -> symbolon.v1.TakeMachineResponseRequest
-	11, // 17: symbolon.v1.MachineService.RegisterMachine:input_type -> symbolon.v1.RegisterMachineRequest
-	13, // 18: symbolon.v1.MachineService.ListMachines:input_type -> symbolon.v1.ListMachinesRequest
-	16, // 19: symbolon.v1.MachineService.RevokeMachine:input_type -> symbolon.v1.RevokeMachineRequest
-	18, // 20: symbolon.v1.MachineService.GrantMachine:input_type -> symbolon.v1.GrantMachineRequest
-	20, // 21: symbolon.v1.MachineService.PutMachineEnvelope:input_type -> symbolon.v1.PutMachineEnvelopeRequest
-	22, // 22: symbolon.v1.MachineService.BeginMachineSignIn:input_type -> symbolon.v1.BeginMachineSignInRequest
-	24, // 23: symbolon.v1.MachineService.FinishMachineSignIn:input_type -> symbolon.v1.FinishMachineSignInRequest
-	26, // 24: symbolon.v1.MachineService.ListMachineGrants:input_type -> symbolon.v1.ListMachineGrantsRequest
-	28, // 25: symbolon.v1.MachineService.GetMachineEnvelopes:input_type -> symbolon.v1.GetMachineEnvelopesRequest
-	31, // 26: symbolon.v1.MachineService.GetOwnerLog:input_type -> symbolon.v1.GetOwnerLogRequest
-	33, // 27: symbolon.v1.MachineService.GetGrantedVaultLog:input_type -> symbolon.v1.GetGrantedVaultLogRequest
-	35, // 28: symbolon.v1.MachineService.GetGrantedHeads:input_type -> symbolon.v1.GetGrantedHeadsRequest
-	37, // 29: symbolon.v1.MachineService.GetGrantedItemBlobs:input_type -> symbolon.v1.GetGrantedItemBlobsRequest
-	1,  // 30: symbolon.v1.MachineService.OpenMachineWindow:output_type -> symbolon.v1.OpenMachineWindowResponse
-	3,  // 31: symbolon.v1.MachineService.CreateMachineRequest:output_type -> symbolon.v1.CreateMachineRequestResponse
-	6,  // 32: symbolon.v1.MachineService.ListMachineRequests:output_type -> symbolon.v1.ListMachineRequestsResponse
-	8,  // 33: symbolon.v1.MachineService.CompleteMachineRequest:output_type -> symbolon.v1.CompleteMachineRequestResponse
-	10, // 34: symbolon.v1.MachineService.TakeMachineResponse:output_type -> symbolon.v1.TakeMachineResponseResponse
-	12, // 35: symbolon.v1.MachineService.RegisterMachine:output_type -> symbolon.v1.RegisterMachineResponse
-	15, // 36: symbolon.v1.MachineService.ListMachines:output_type -> symbolon.v1.ListMachinesResponse
-	17, // 37: symbolon.v1.MachineService.RevokeMachine:output_type -> symbolon.v1.RevokeMachineResponse
-	19, // 38: symbolon.v1.MachineService.GrantMachine:output_type -> symbolon.v1.GrantMachineResponse
-	21, // 39: symbolon.v1.MachineService.PutMachineEnvelope:output_type -> symbolon.v1.PutMachineEnvelopeResponse
-	23, // 40: symbolon.v1.MachineService.BeginMachineSignIn:output_type -> symbolon.v1.BeginMachineSignInResponse
-	25, // 41: symbolon.v1.MachineService.FinishMachineSignIn:output_type -> symbolon.v1.FinishMachineSignInResponse
-	27, // 42: symbolon.v1.MachineService.ListMachineGrants:output_type -> symbolon.v1.ListMachineGrantsResponse
-	30, // 43: symbolon.v1.MachineService.GetMachineEnvelopes:output_type -> symbolon.v1.GetMachineEnvelopesResponse
-	32, // 44: symbolon.v1.MachineService.GetOwnerLog:output_type -> symbolon.v1.GetOwnerLogResponse
-	34, // 45: symbolon.v1.MachineService.GetGrantedVaultLog:output_type -> symbolon.v1.GetGrantedVaultLogResponse
-	36, // 46: symbolon.v1.MachineService.GetGrantedHeads:output_type -> symbolon.v1.GetGrantedHeadsResponse
-	38, // 47: symbolon.v1.MachineService.GetGrantedItemBlobs:output_type -> symbolon.v1.GetGrantedItemBlobsResponse
-	30, // [30:48] is the sub-list for method output_type
-	12, // [12:30] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	0,  // 7: symbolon.v1.MachineService.OpenMachineWindow:input_type -> symbolon.v1.OpenMachineWindowRequest
+	2,  // 8: symbolon.v1.MachineService.CreateMachineRequest:input_type -> symbolon.v1.CreateMachineRequestRequest
+	4,  // 9: symbolon.v1.MachineService.ListMachineRequests:input_type -> symbolon.v1.ListMachineRequestsRequest
+	7,  // 10: symbolon.v1.MachineService.CompleteMachineRequest:input_type -> symbolon.v1.CompleteMachineRequestRequest
+	9,  // 11: symbolon.v1.MachineService.TakeMachineResponse:input_type -> symbolon.v1.TakeMachineResponseRequest
+	11, // 12: symbolon.v1.MachineService.RegisterMachine:input_type -> symbolon.v1.RegisterMachineRequest
+	13, // 13: symbolon.v1.MachineService.ListMachines:input_type -> symbolon.v1.ListMachinesRequest
+	16, // 14: symbolon.v1.MachineService.RevokeMachine:input_type -> symbolon.v1.RevokeMachineRequest
+	18, // 15: symbolon.v1.MachineService.GrantMachine:input_type -> symbolon.v1.GrantMachineRequest
+	20, // 16: symbolon.v1.MachineService.PutMachineEnvelope:input_type -> symbolon.v1.PutMachineEnvelopeRequest
+	22, // 17: symbolon.v1.MachineService.BeginMachineSignIn:input_type -> symbolon.v1.BeginMachineSignInRequest
+	24, // 18: symbolon.v1.MachineService.FinishMachineSignIn:input_type -> symbolon.v1.FinishMachineSignInRequest
+	26, // 19: symbolon.v1.MachineService.ListMachineGrants:input_type -> symbolon.v1.ListMachineGrantsRequest
+	28, // 20: symbolon.v1.MachineService.GetMachineEnvelopes:input_type -> symbolon.v1.GetMachineEnvelopesRequest
+	1,  // 21: symbolon.v1.MachineService.OpenMachineWindow:output_type -> symbolon.v1.OpenMachineWindowResponse
+	3,  // 22: symbolon.v1.MachineService.CreateMachineRequest:output_type -> symbolon.v1.CreateMachineRequestResponse
+	6,  // 23: symbolon.v1.MachineService.ListMachineRequests:output_type -> symbolon.v1.ListMachineRequestsResponse
+	8,  // 24: symbolon.v1.MachineService.CompleteMachineRequest:output_type -> symbolon.v1.CompleteMachineRequestResponse
+	10, // 25: symbolon.v1.MachineService.TakeMachineResponse:output_type -> symbolon.v1.TakeMachineResponseResponse
+	12, // 26: symbolon.v1.MachineService.RegisterMachine:output_type -> symbolon.v1.RegisterMachineResponse
+	15, // 27: symbolon.v1.MachineService.ListMachines:output_type -> symbolon.v1.ListMachinesResponse
+	17, // 28: symbolon.v1.MachineService.RevokeMachine:output_type -> symbolon.v1.RevokeMachineResponse
+	19, // 29: symbolon.v1.MachineService.GrantMachine:output_type -> symbolon.v1.GrantMachineResponse
+	21, // 30: symbolon.v1.MachineService.PutMachineEnvelope:output_type -> symbolon.v1.PutMachineEnvelopeResponse
+	23, // 31: symbolon.v1.MachineService.BeginMachineSignIn:output_type -> symbolon.v1.BeginMachineSignInResponse
+	25, // 32: symbolon.v1.MachineService.FinishMachineSignIn:output_type -> symbolon.v1.FinishMachineSignInResponse
+	27, // 33: symbolon.v1.MachineService.ListMachineGrants:output_type -> symbolon.v1.ListMachineGrantsResponse
+	30, // 34: symbolon.v1.MachineService.GetMachineEnvelopes:output_type -> symbolon.v1.GetMachineEnvelopesResponse
+	21, // [21:35] is the sub-list for method output_type
+	7,  // [7:21] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_symbolon_v1_machine_proto_init() }
@@ -2300,15 +1815,13 @@ func file_symbolon_v1_machine_proto_init() {
 	if File_symbolon_v1_machine_proto != nil {
 		return
 	}
-	file_symbolon_v1_common_proto_init()
-	file_symbolon_v1_vault_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_symbolon_v1_machine_proto_rawDesc), len(file_symbolon_v1_machine_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   39,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

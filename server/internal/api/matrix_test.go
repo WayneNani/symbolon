@@ -404,23 +404,6 @@ func TestAccessMatrix(t *testing.T) {
 			_, err := p.machine.GetMachineEnvelopes(ctx, &symbolonv1.GetMachineEnvelopesRequest{VaultId: vault[:]})
 			return err
 		}},
-		"GetOwnerLog": {"symbolon.v1.MachineService.GetOwnerLog", func(ctx context.Context, p *client) error {
-			_, err := p.machine.GetOwnerLog(ctx, &symbolonv1.GetOwnerLogRequest{})
-			return err
-		}},
-		"GetGrantedVaultLog of a granted vault": {"symbolon.v1.MachineService.GetGrantedVaultLog", func(ctx context.Context, p *client) error {
-			_, err := p.machine.GetGrantedVaultLog(ctx, &symbolonv1.GetGrantedVaultLogRequest{VaultId: vault[:]})
-			return err
-		}},
-		"GetGrantedHeads of a granted vault": {"symbolon.v1.MachineService.GetGrantedHeads", func(ctx context.Context, p *client) error {
-			_, err := p.machine.GetGrantedHeads(ctx, &symbolonv1.GetGrantedHeadsRequest{VaultId: vault[:]})
-			return err
-		}},
-		"GetGrantedItemBlobs of a granted vault": {"symbolon.v1.MachineService.GetGrantedItemBlobs", func(ctx context.Context, p *client) error {
-			_, err := p.machine.GetGrantedItemBlobs(ctx, &symbolonv1.GetGrantedItemBlobsRequest{VaultId: vault[:],
-				Refs: []*symbolonv1.ItemRef{{ItemId: item[:], BlobHash: blobHash("b")}}})
-			return err
-		}},
 	}
 	for k, v := range machineCalls {
 		calls[k] = v
@@ -505,7 +488,8 @@ func TestAccessMatrix(t *testing.T) {
 		})
 	}
 	for _, m := range readMethods() {
-		if !answered[m] || !refused[m] {
+		everyone := m == symbolonv1connect.AccountServiceGetAccountLogProcedure // every session may read this one
+		if !answered[m] || refused[m] == everyone {
 			t.Errorf("SyncService.Read of %s: answered %v, refused %v", m, answered[m], refused[m])
 		}
 	}

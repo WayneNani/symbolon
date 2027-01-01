@@ -175,12 +175,13 @@ func (s *Store) CreateMachineSession(ctx context.Context, account, machine ID, t
 	return expires, err
 }
 
-// MachineVault reports whether the calling machine is granted the vault (and the vault belongs to its account).
-func (s *Store) MachineVault(ctx context.Context, id Identity, vault ID) (granted bool, err error) {
+// MachineAccess is Access for a machine session: whether the vault is granted to the calling machine and belongs to its
+// account. No IdP gate applies (spec/24 IP-14).
+func (s *Store) MachineAccess(ctx context.Context, id Identity, _, vault ID) (a Access, err error) {
 	err = s.tx(ctx, &id, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "select app.machine_vault($1)", uid(vault)).Scan(&granted)
+		return tx.QueryRow(ctx, "select app.machine_vault($1)", uid(vault)).Scan(&a.Vault)
 	})
-	return granted, err
+	return a, err
 }
 
 // ListMachineGrants returns the vaults granted to the calling machine (at most 256), ordered by id.

@@ -179,7 +179,7 @@ func (s *Store) IdPMirror(ctx context.Context, id Identity, org ID) (OrgIdP, err
 // Access is what the database says about a session and the org and vault its request names.
 type Access struct {
 	Gated ID   // the org whose IdP gate refuses the session, zero: none
-	Vault bool // the caller has a role in the vault
+	Vault bool // the caller has a role in the vault, or the machine a grant
 }
 
 // Access checks a request that names org and/or vault (zero IDs for none). The gate (IP-14) refuses an admitted member

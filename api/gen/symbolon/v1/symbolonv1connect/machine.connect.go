@@ -75,18 +75,6 @@ const (
 	// MachineServiceGetMachineEnvelopesProcedure is the fully-qualified name of the MachineService's
 	// GetMachineEnvelopes RPC.
 	MachineServiceGetMachineEnvelopesProcedure = "/symbolon.v1.MachineService/GetMachineEnvelopes"
-	// MachineServiceGetOwnerLogProcedure is the fully-qualified name of the MachineService's
-	// GetOwnerLog RPC.
-	MachineServiceGetOwnerLogProcedure = "/symbolon.v1.MachineService/GetOwnerLog"
-	// MachineServiceGetGrantedVaultLogProcedure is the fully-qualified name of the MachineService's
-	// GetGrantedVaultLog RPC.
-	MachineServiceGetGrantedVaultLogProcedure = "/symbolon.v1.MachineService/GetGrantedVaultLog"
-	// MachineServiceGetGrantedHeadsProcedure is the fully-qualified name of the MachineService's
-	// GetGrantedHeads RPC.
-	MachineServiceGetGrantedHeadsProcedure = "/symbolon.v1.MachineService/GetGrantedHeads"
-	// MachineServiceGetGrantedItemBlobsProcedure is the fully-qualified name of the MachineService's
-	// GetGrantedItemBlobs RPC.
-	MachineServiceGetGrantedItemBlobsProcedure = "/symbolon.v1.MachineService/GetGrantedItemBlobs"
 )
 
 // MachineServiceClient is a client for the symbolon.v1.MachineService service.
@@ -126,15 +114,6 @@ type MachineServiceClient interface {
 	ListMachineGrants(context.Context, *v1.ListMachineGrantsRequest) (*v1.ListMachineGrantsResponse, error)
 	// GetMachineEnvelopes returns the calling machine's TK envelopes of a granted vault after a cursor (audited).
 	GetMachineEnvelopes(context.Context, *v1.GetMachineEnvelopesRequest) (*v1.GetMachineEnvelopesResponse, error)
-	// GetOwnerLog returns the account log of the machine's owner account from from_seq on.
-	GetOwnerLog(context.Context, *v1.GetOwnerLogRequest) (*v1.GetOwnerLogResponse, error)
-	// GetGrantedVaultLog returns the log of a vault granted to the calling machine.
-	GetGrantedVaultLog(context.Context, *v1.GetGrantedVaultLogRequest) (*v1.GetGrantedVaultLogResponse, error)
-	// GetGrantedHeads returns the head records of a vault granted to the calling machine.
-	GetGrantedHeads(context.Context, *v1.GetGrantedHeadsRequest) (*v1.GetGrantedHeadsResponse, error)
-	// GetGrantedItemBlobs returns item revisions of a vault granted to the calling machine, as GetItemBlobs (audited
-	// per blob).
-	GetGrantedItemBlobs(context.Context, *v1.GetGrantedItemBlobsRequest) (*v1.GetGrantedItemBlobsResponse, error)
 }
 
 // NewMachineServiceClient constructs a client for the symbolon.v1.MachineService service. By
@@ -232,30 +211,6 @@ func NewMachineServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(machineServiceMethods.ByName("GetMachineEnvelopes")),
 			connect.WithClientOptions(opts...),
 		),
-		getOwnerLog: connect.NewClient[v1.GetOwnerLogRequest, v1.GetOwnerLogResponse](
-			httpClient,
-			baseURL+MachineServiceGetOwnerLogProcedure,
-			connect.WithSchema(machineServiceMethods.ByName("GetOwnerLog")),
-			connect.WithClientOptions(opts...),
-		),
-		getGrantedVaultLog: connect.NewClient[v1.GetGrantedVaultLogRequest, v1.GetGrantedVaultLogResponse](
-			httpClient,
-			baseURL+MachineServiceGetGrantedVaultLogProcedure,
-			connect.WithSchema(machineServiceMethods.ByName("GetGrantedVaultLog")),
-			connect.WithClientOptions(opts...),
-		),
-		getGrantedHeads: connect.NewClient[v1.GetGrantedHeadsRequest, v1.GetGrantedHeadsResponse](
-			httpClient,
-			baseURL+MachineServiceGetGrantedHeadsProcedure,
-			connect.WithSchema(machineServiceMethods.ByName("GetGrantedHeads")),
-			connect.WithClientOptions(opts...),
-		),
-		getGrantedItemBlobs: connect.NewClient[v1.GetGrantedItemBlobsRequest, v1.GetGrantedItemBlobsResponse](
-			httpClient,
-			baseURL+MachineServiceGetGrantedItemBlobsProcedure,
-			connect.WithSchema(machineServiceMethods.ByName("GetGrantedItemBlobs")),
-			connect.WithClientOptions(opts...),
-		),
 	}
 }
 
@@ -275,10 +230,6 @@ type machineServiceClient struct {
 	finishMachineSignIn    *connect.Client[v1.FinishMachineSignInRequest, v1.FinishMachineSignInResponse]
 	listMachineGrants      *connect.Client[v1.ListMachineGrantsRequest, v1.ListMachineGrantsResponse]
 	getMachineEnvelopes    *connect.Client[v1.GetMachineEnvelopesRequest, v1.GetMachineEnvelopesResponse]
-	getOwnerLog            *connect.Client[v1.GetOwnerLogRequest, v1.GetOwnerLogResponse]
-	getGrantedVaultLog     *connect.Client[v1.GetGrantedVaultLogRequest, v1.GetGrantedVaultLogResponse]
-	getGrantedHeads        *connect.Client[v1.GetGrantedHeadsRequest, v1.GetGrantedHeadsResponse]
-	getGrantedItemBlobs    *connect.Client[v1.GetGrantedItemBlobsRequest, v1.GetGrantedItemBlobsResponse]
 }
 
 // OpenMachineWindow calls symbolon.v1.MachineService.OpenMachineWindow.
@@ -407,42 +358,6 @@ func (c *machineServiceClient) GetMachineEnvelopes(ctx context.Context, req *v1.
 	return nil, err
 }
 
-// GetOwnerLog calls symbolon.v1.MachineService.GetOwnerLog.
-func (c *machineServiceClient) GetOwnerLog(ctx context.Context, req *v1.GetOwnerLogRequest) (*v1.GetOwnerLogResponse, error) {
-	response, err := c.getOwnerLog.CallUnary(ctx, connect.NewRequest(req))
-	if response != nil {
-		return response.Msg, err
-	}
-	return nil, err
-}
-
-// GetGrantedVaultLog calls symbolon.v1.MachineService.GetGrantedVaultLog.
-func (c *machineServiceClient) GetGrantedVaultLog(ctx context.Context, req *v1.GetGrantedVaultLogRequest) (*v1.GetGrantedVaultLogResponse, error) {
-	response, err := c.getGrantedVaultLog.CallUnary(ctx, connect.NewRequest(req))
-	if response != nil {
-		return response.Msg, err
-	}
-	return nil, err
-}
-
-// GetGrantedHeads calls symbolon.v1.MachineService.GetGrantedHeads.
-func (c *machineServiceClient) GetGrantedHeads(ctx context.Context, req *v1.GetGrantedHeadsRequest) (*v1.GetGrantedHeadsResponse, error) {
-	response, err := c.getGrantedHeads.CallUnary(ctx, connect.NewRequest(req))
-	if response != nil {
-		return response.Msg, err
-	}
-	return nil, err
-}
-
-// GetGrantedItemBlobs calls symbolon.v1.MachineService.GetGrantedItemBlobs.
-func (c *machineServiceClient) GetGrantedItemBlobs(ctx context.Context, req *v1.GetGrantedItemBlobsRequest) (*v1.GetGrantedItemBlobsResponse, error) {
-	response, err := c.getGrantedItemBlobs.CallUnary(ctx, connect.NewRequest(req))
-	if response != nil {
-		return response.Msg, err
-	}
-	return nil, err
-}
-
 // MachineServiceHandler is an implementation of the symbolon.v1.MachineService service.
 type MachineServiceHandler interface {
 	// OpenMachineWindow opens (or renews) the machine window of the caller's account for 10 minutes (spec/05 MA-7):
@@ -480,15 +395,6 @@ type MachineServiceHandler interface {
 	ListMachineGrants(context.Context, *v1.ListMachineGrantsRequest) (*v1.ListMachineGrantsResponse, error)
 	// GetMachineEnvelopes returns the calling machine's TK envelopes of a granted vault after a cursor (audited).
 	GetMachineEnvelopes(context.Context, *v1.GetMachineEnvelopesRequest) (*v1.GetMachineEnvelopesResponse, error)
-	// GetOwnerLog returns the account log of the machine's owner account from from_seq on.
-	GetOwnerLog(context.Context, *v1.GetOwnerLogRequest) (*v1.GetOwnerLogResponse, error)
-	// GetGrantedVaultLog returns the log of a vault granted to the calling machine.
-	GetGrantedVaultLog(context.Context, *v1.GetGrantedVaultLogRequest) (*v1.GetGrantedVaultLogResponse, error)
-	// GetGrantedHeads returns the head records of a vault granted to the calling machine.
-	GetGrantedHeads(context.Context, *v1.GetGrantedHeadsRequest) (*v1.GetGrantedHeadsResponse, error)
-	// GetGrantedItemBlobs returns item revisions of a vault granted to the calling machine, as GetItemBlobs (audited
-	// per blob).
-	GetGrantedItemBlobs(context.Context, *v1.GetGrantedItemBlobsRequest) (*v1.GetGrantedItemBlobsResponse, error)
 }
 
 // NewMachineServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -582,30 +488,6 @@ func NewMachineServiceHandler(svc MachineServiceHandler, opts ...connect.Handler
 		connect.WithSchema(machineServiceMethods.ByName("GetMachineEnvelopes")),
 		connect.WithHandlerOptions(opts...),
 	)
-	machineServiceGetOwnerLogHandler := connect.NewUnaryHandlerSimple(
-		MachineServiceGetOwnerLogProcedure,
-		svc.GetOwnerLog,
-		connect.WithSchema(machineServiceMethods.ByName("GetOwnerLog")),
-		connect.WithHandlerOptions(opts...),
-	)
-	machineServiceGetGrantedVaultLogHandler := connect.NewUnaryHandlerSimple(
-		MachineServiceGetGrantedVaultLogProcedure,
-		svc.GetGrantedVaultLog,
-		connect.WithSchema(machineServiceMethods.ByName("GetGrantedVaultLog")),
-		connect.WithHandlerOptions(opts...),
-	)
-	machineServiceGetGrantedHeadsHandler := connect.NewUnaryHandlerSimple(
-		MachineServiceGetGrantedHeadsProcedure,
-		svc.GetGrantedHeads,
-		connect.WithSchema(machineServiceMethods.ByName("GetGrantedHeads")),
-		connect.WithHandlerOptions(opts...),
-	)
-	machineServiceGetGrantedItemBlobsHandler := connect.NewUnaryHandlerSimple(
-		MachineServiceGetGrantedItemBlobsProcedure,
-		svc.GetGrantedItemBlobs,
-		connect.WithSchema(machineServiceMethods.ByName("GetGrantedItemBlobs")),
-		connect.WithHandlerOptions(opts...),
-	)
 	return "/symbolon.v1.MachineService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case MachineServiceOpenMachineWindowProcedure:
@@ -636,14 +518,6 @@ func NewMachineServiceHandler(svc MachineServiceHandler, opts ...connect.Handler
 			machineServiceListMachineGrantsHandler.ServeHTTP(w, r)
 		case MachineServiceGetMachineEnvelopesProcedure:
 			machineServiceGetMachineEnvelopesHandler.ServeHTTP(w, r)
-		case MachineServiceGetOwnerLogProcedure:
-			machineServiceGetOwnerLogHandler.ServeHTTP(w, r)
-		case MachineServiceGetGrantedVaultLogProcedure:
-			machineServiceGetGrantedVaultLogHandler.ServeHTTP(w, r)
-		case MachineServiceGetGrantedHeadsProcedure:
-			machineServiceGetGrantedHeadsHandler.ServeHTTP(w, r)
-		case MachineServiceGetGrantedItemBlobsProcedure:
-			machineServiceGetGrantedItemBlobsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -707,20 +581,4 @@ func (UnimplementedMachineServiceHandler) ListMachineGrants(context.Context, *v1
 
 func (UnimplementedMachineServiceHandler) GetMachineEnvelopes(context.Context, *v1.GetMachineEnvelopesRequest) (*v1.GetMachineEnvelopesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.GetMachineEnvelopes is not implemented"))
-}
-
-func (UnimplementedMachineServiceHandler) GetOwnerLog(context.Context, *v1.GetOwnerLogRequest) (*v1.GetOwnerLogResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.GetOwnerLog is not implemented"))
-}
-
-func (UnimplementedMachineServiceHandler) GetGrantedVaultLog(context.Context, *v1.GetGrantedVaultLogRequest) (*v1.GetGrantedVaultLogResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.GetGrantedVaultLog is not implemented"))
-}
-
-func (UnimplementedMachineServiceHandler) GetGrantedHeads(context.Context, *v1.GetGrantedHeadsRequest) (*v1.GetGrantedHeadsResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.GetGrantedHeads is not implemented"))
-}
-
-func (UnimplementedMachineServiceHandler) GetGrantedItemBlobs(context.Context, *v1.GetGrantedItemBlobsRequest) (*v1.GetGrantedItemBlobsResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.GetGrantedItemBlobs is not implemented"))
 }

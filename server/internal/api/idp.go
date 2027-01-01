@@ -245,7 +245,7 @@ var idpExempt = map[string]bool{
 // idpGate is the interceptor of IP-14: a request of an account session that names an org (org_id) or a vault
 // (vault_id) is refused with PermissionDenied and the detail IdPLoginRequired when the gate of a mirrored org
 // refuses the session. Machine sessions and the exempt procedures pass; the database enforces the gate anyway. The same
-// query tells vaultAccess whether the caller has a role in the vault.
+// query tells vaultAccess whether the caller has a role in the vault, or the machine a grant.
 func (s *server) idpGate() connect.Interceptor {
 	return connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
@@ -258,7 +258,7 @@ func (s *server) idpGate() connect.Interceptor {
 	})
 }
 
-// vaultKey is the context key of the vault the request names, if the caller has a role in it (vaultAccess).
+// vaultKey is the context key of the vault the request names, if the caller may read it (vaultAccess).
 type vaultKey struct{}
 
 func (s *server) checkAccess(ctx context.Context, req connect.AnyRequest) (context.Context, error) {
@@ -269,9 +269,6 @@ func (s *server) checkAccess(ctx context.Context, req connect.AnyRequest) (conte
 	if !ok {
 		return ctx, nil
 	}
-	if sess.Machine != (store.ID{}) {
-		return ctx, nil
-	}
 	msg, _ := req.Any().(proto.Message) // every Connect request of this API is a proto message
 	org, vault := scope(msg)
 	if org == (store.ID{}) {
@@ -280,7 +277,11 @@ func (s *server) checkAccess(ctx context.Context, req connect.AnyRequest) (conte
 		}
 	}
 	id, _ := identity(ctx)
-	a, err := s.st.Access(ctx, id, org, vault)
+	check := s.st.Access
+	if sess.Machine != (store.ID{}) {
+		check = s.st.MachineAccess
+	}
+	a, err := check(ctx, id, org, vault)
 	if err != nil {
 		return ctx, err
 	}

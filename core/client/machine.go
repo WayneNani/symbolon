@@ -168,11 +168,11 @@ func (s *Session) PutMachineEnvelope(ctx context.Context, vault, machine sync.ID
 	return res.GetCursor(), nil
 }
 
-// MachineSession is the transport of a machine (MA-4): it reads the owner's account log and the logs, heads, blobs
-// and TK envelopes of the vaults granted to the machine. Every write and every other read fails with
-// sync.ErrForbidden; the server refuses them as well. It signs in again with the machine's keys when the server
-// ends the session. A failure to reach the server matches machine.ErrUnreachable as well as ErrUnavailable.
-type MachineSession struct{ s *Session }
+// MachineSession is the transport of a machine (MA-4): the session of a device, for which the server answers only the
+// reads of the owner's account log and of the vaults granted to the machine, and refuses everything else with
+// sync.ErrForbidden. It signs in again with the machine's keys when the server ends the session. A failure to reach the
+// server matches machine.ErrUnreachable as well as ErrUnavailable.
+type MachineSession struct{ *Session }
 
 var _ sync.Transport = (*MachineSession)(nil)
 
@@ -203,7 +203,7 @@ func (c *Client) SignInMachine(ctx context.Context, account, machine sync.ID, si
 	if err := s.renew(ctx); err != nil {
 		return nil, unreachable(err) // the sign-in runs over the anonymous session
 	}
-	return &MachineSession{s: s}, nil
+	return &MachineSession{s}, nil
 }
 
 func (s *Session) isMachine() bool {
@@ -234,16 +234,9 @@ func (s *Session) renewMachine(ctx context.Context) error {
 	return s.set(res.GetSessionToken(), key, res.GetExpiresAt().AsTime())
 }
 
-// Account returns the machine's owner account.
-func (m *MachineSession) Account() sync.ID { return m.s.Account() }
-
-// SignOut ends the machine session.
-func (m *MachineSession) SignOut(ctx context.Context) error { return m.s.SignOut(ctx) }
-
 // Grants returns the vaults granted to the machine.
 func (m *MachineSession) Grants(ctx context.Context) ([]sync.ID, error) {
-	s := m.s
-	res, err := unary(ctx, s, s.svc.machine.ListMachineGrants, &symbolonv1.ListMachineGrantsRequest{})
+	res, err := unary(ctx, m.Session, m.svc.machine.ListMachineGrants, &symbolonv1.ListMachineGrantsRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -266,11 +259,10 @@ func (m *MachineSession) MachineEnvelopes(ctx context.Context, vault sync.ID) ([
 // GetVaultEnvelopes implements sync.Transport: the machine's TK envelopes of a granted vault after a cursor, page by
 // page; LogSeq is the seq of the vault-log entry each one names (a hint, checked against the vault log by the machine).
 func (m *MachineSession) GetVaultEnvelopes(ctx context.Context, vault sync.ID, after uint64) ([]sync.Envelope, error) {
-	s := m.s
-	p := s.pager()
+	p := m.pager()
 	var out []sync.Envelope
 	for {
-		res, err := unary(ctx, s, s.svc.machine.GetMachineEnvelopes, &symbolonv1.GetMachineEnvelopesRequest{
+		res, err := unary(ctx, m.Session, m.svc.machine.GetMachineEnvelopes, &symbolonv1.GetMachineEnvelopesRequest{
 			VaultId: vault[:], AfterCursor: after, PageSize: envelopePage})
 		if err != nil {
 			return nil, err
@@ -298,130 +290,3 @@ func (m *MachineSession) GetVaultEnvelopes(ctx context.Context, vault sync.ID, a
 		after = next
 	}
 }
-
-// GetLog implements sync.Transport: the owner's account log and the logs of granted vaults.
-func (m *MachineSession) GetLog(ctx context.Context, log logs.LogID, from uint64) ([][]byte, error) {
-	s := m.s
-	switch log.Kind {
-	case logs.KindAccount:
-		if log.ID != s.Account() {
-			return nil, sync.ErrForbidden
-		}
-		return s.collectLog(from, func(seq uint64) ([]*symbolonv1.LogEntry, bool, error) {
-			r, err := unary(ctx, s, s.svc.machine.GetOwnerLog, &symbolonv1.GetOwnerLogRequest{FromSeq: seq, PageSize: logPage})
-			return r.GetEntries(), r.GetHasMore(), err
-		})
-	case logs.KindVault:
-		return s.collectLog(from, func(seq uint64) ([]*symbolonv1.LogEntry, bool, error) {
-			r, err := unary(ctx, s, s.svc.machine.GetGrantedVaultLog, &symbolonv1.GetGrantedVaultLogRequest{
-				VaultId: log.ID[:], FromSeq: seq, PageSize: logPage})
-			return r.GetEntries(), r.GetHasMore(), err
-		})
-	default:
-		return nil, sync.ErrForbidden
-	}
-}
-
-// GetHeads implements sync.Transport for a granted vault.
-func (m *MachineSession) GetHeads(ctx context.Context, vault sync.ID, from uint64) (sync.HeadPage, error) {
-	s := m.s
-	return s.collectHeads(from, func(seq uint64) ([]*symbolonv1.Head, bool, error) {
-		r, err := unary(ctx, s, s.svc.machine.GetGrantedHeads, &symbolonv1.GetGrantedHeadsRequest{VaultId: vault[:],
-			FromSeq: seq, PageSize: logPage})
-		return r.GetHeads(), r.GetHasMore(), err
-	})
-}
-
-// GetBlobs implements sync.Transport for a granted vault.
-func (m *MachineSession) GetBlobs(ctx context.Context, vault sync.ID, refs []sync.BlobRef) ([]sync.BlobData, error) {
-	s := m.s
-	return s.collectBlobs(ctx, refs, func(ctx context.Context, batch []*symbolonv1.ItemRef) ([]*symbolonv1.ItemBlob, error) {
-		r, err := unary(ctx, s, s.svc.machine.GetGrantedItemBlobs, &symbolonv1.GetGrantedItemBlobsRequest{
-			VaultId: vault[:], Refs: batch})
-		return r.GetBlobs(), err
-	})
-}
-
-// The write operations and the reads of devices are not available to machines (MA-4).
-
-// AppendLog implements sync.Transport: forbidden.
-func (*MachineSession) AppendLog(context.Context, logs.LogID, sync.Append) error {
-	return sync.ErrForbidden
-}
-
-// CreateVault implements sync.Transport: forbidden.
-func (*MachineSession) CreateVault(context.Context, sync.ID) error { return sync.ErrForbidden }
-
-// PutHead implements sync.Transport: forbidden.
-func (*MachineSession) PutHead(context.Context, sync.ID, sync.HeadAppend) error {
-	return sync.ErrForbidden
-}
-
-// PutBlobs implements sync.Transport: forbidden.
-func (*MachineSession) PutBlobs(context.Context, sync.ID, ...sync.BlobData) error {
-	return sync.ErrForbidden
-}
-
-// PutEnvelope implements sync.Transport: forbidden.
-func (*MachineSession) PutEnvelope(context.Context, sync.Envelope) (uint64, error) {
-	return 0, sync.ErrForbidden
-}
-
-// GetEnvelopes implements sync.Transport: forbidden (machines read their envelopes with GetVaultEnvelopes).
-func (*MachineSession) GetEnvelopes(context.Context, []byte, uint64) ([]sync.Envelope, error) {
-	return nil, sync.ErrForbidden
-}
-
-// FetchRecovery implements sync.Transport: forbidden.
-func (*MachineSession) FetchRecovery(context.Context, string) (sync.RecoveryMaterial, error) {
-	return sync.RecoveryMaterial{}, sync.ErrForbidden
-}
-
-// OpenPairingWindow implements sync.Transport: forbidden.
-func (*MachineSession) OpenPairingWindow(context.Context) error { return sync.ErrForbidden }
-
-// CreatePairing implements sync.Transport: forbidden.
-func (*MachineSession) CreatePairing(context.Context, sync.ID, sync.ID, []byte) ([]byte, error) {
-	return nil, sync.ErrForbidden
-}
-
-// GetPairingRequest implements sync.Transport: forbidden.
-func (*MachineSession) GetPairingRequest(context.Context, sync.ID) ([]byte, error) {
-	return nil, sync.ErrForbidden
-}
-
-// CompletePairing implements sync.Transport: forbidden.
-func (*MachineSession) CompletePairing(context.Context, sync.ID, []byte) error {
-	return sync.ErrForbidden
-}
-
-// TakePairingResponse implements sync.Transport: forbidden.
-func (*MachineSession) TakePairingResponse(context.Context, sync.ID, []byte) (bool, []byte, error) {
-	return false, nil, sync.ErrForbidden
-}
-
-// CreateConfirmation implements sync.Transport: forbidden.
-func (*MachineSession) CreateConfirmation(context.Context, sync.ID, []byte) ([]byte, error) {
-	return nil, sync.ErrForbidden
-}
-
-// GetConfirmationRequest implements sync.Transport: forbidden.
-func (*MachineSession) GetConfirmationRequest(context.Context, sync.ID) ([]byte, error) {
-	return nil, sync.ErrForbidden
-}
-
-// CompleteConfirmation implements sync.Transport: forbidden.
-func (*MachineSession) CompleteConfirmation(context.Context, sync.ID, []byte) error {
-	return sync.ErrForbidden
-}
-
-// TakeConfirmationResponse implements sync.Transport: forbidden.
-func (*MachineSession) TakeConfirmationResponse(context.Context, sync.ID, []byte) (bool, []byte, error) {
-	return false, nil, sync.ErrForbidden
-}
-
-// PutGossip implements sync.Transport: forbidden.
-func (*MachineSession) PutGossip(context.Context, []byte) error { return sync.ErrForbidden }
-
-// GetGossip implements sync.Transport: forbidden.
-func (*MachineSession) GetGossip(context.Context) ([][]byte, error) { return nil, sync.ErrForbidden }

@@ -1210,18 +1210,18 @@ const file_symbolon_v1_vault_proto_rawDesc = "" +
 	"\bvault_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\avaultId\x12 \n" +
 	"\aitem_id\x18\x02 \x01(\fB\a\xbaH\x04z\x02h\x10R\x06itemId\x12#\n" +
 	"\x03rev\x18\x03 \x01(\x04B\x11\xbaH\x0e2\f\x18\xff\xff\xff\xff\xff\xff\xff\xff\x7f(\x01R\x03rev\"\x13\n" +
-	"\x11PurgeItemResponse2\xa6\x06\n" +
+	"\x11PurgeItemResponse2\xb2\x06\n" +
 	"\fVaultService\x12a\n" +
 	"\vCreateVault\x12\x1f.symbolon.v1.CreateVaultRequest\x1a .symbolon.v1.CreateVaultResponse\"\x0f\x8a\xb5\x18\vvault.write\x12y\n" +
-	"\x13AppendVaultLogEntry\x12'.symbolon.v1.AppendVaultLogEntryRequest\x1a(.symbolon.v1.AppendVaultLogEntryResponse\"\x0f\x8a\xb5\x18\vvault.write\x12`\n" +
-	"\vGetVaultLog\x12\x1f.symbolon.v1.GetVaultLogRequest\x1a .symbolon.v1.GetVaultLogResponse\"\x0e\x8a\xb5\x18\n" +
-	"vault.read\x12U\n" +
-	"\aPutHead\x12\x1b.symbolon.v1.PutHeadRequest\x1a\x1c.symbolon.v1.PutHeadResponse\"\x0f\x8a\xb5\x18\vvault.write\x12W\n" +
-	"\bGetHeads\x12\x1c.symbolon.v1.GetHeadsRequest\x1a\x1d.symbolon.v1.GetHeadsResponse\"\x0e\x8a\xb5\x18\n" +
-	"vault.read\x12d\n" +
-	"\fPutItemBlobs\x12 .symbolon.v1.PutItemBlobsRequest\x1a!.symbolon.v1.PutItemBlobsResponse\"\x0f\x8a\xb5\x18\vvault.write\x12c\n" +
-	"\fGetItemBlobs\x12 .symbolon.v1.GetItemBlobsRequest\x1a!.symbolon.v1.GetItemBlobsResponse\"\x0e\x8a\xb5\x18\n" +
-	"vault.read\x12[\n" +
+	"\x13AppendVaultLogEntry\x12'.symbolon.v1.AppendVaultLogEntryRequest\x1a(.symbolon.v1.AppendVaultLogEntryResponse\"\x0f\x8a\xb5\x18\vvault.write\x12d\n" +
+	"\vGetVaultLog\x12\x1f.symbolon.v1.GetVaultLogRequest\x1a .symbolon.v1.GetVaultLogResponse\"\x12\x8a\xb5\x18\n" +
+	"vault.read\x90\xb5\x18\x01\x12U\n" +
+	"\aPutHead\x12\x1b.symbolon.v1.PutHeadRequest\x1a\x1c.symbolon.v1.PutHeadResponse\"\x0f\x8a\xb5\x18\vvault.write\x12[\n" +
+	"\bGetHeads\x12\x1c.symbolon.v1.GetHeadsRequest\x1a\x1d.symbolon.v1.GetHeadsResponse\"\x12\x8a\xb5\x18\n" +
+	"vault.read\x90\xb5\x18\x01\x12d\n" +
+	"\fPutItemBlobs\x12 .symbolon.v1.PutItemBlobsRequest\x1a!.symbolon.v1.PutItemBlobsResponse\"\x0f\x8a\xb5\x18\vvault.write\x12g\n" +
+	"\fGetItemBlobs\x12 .symbolon.v1.GetItemBlobsRequest\x1a!.symbolon.v1.GetItemBlobsResponse\"\x12\x8a\xb5\x18\n" +
+	"vault.read\x90\xb5\x18\x01\x12[\n" +
 	"\tPurgeItem\x12\x1d.symbolon.v1.PurgeItemRequest\x1a\x1e.symbolon.v1.PurgeItemResponse\"\x0f\x8a\xb5\x18\vvault.writeB>Z<github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1b\x06proto3"
 
 var (

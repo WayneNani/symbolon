@@ -220,24 +220,16 @@ func (s *Session) CreateVault(ctx context.Context, vault sync.ID) error {
 
 // GetHeads implements sync.Transport: the head records (spec/04 SY-5) from seq from on, page by page.
 func (s *Session) GetHeads(ctx context.Context, vault sync.ID, from uint64) (sync.HeadPage, error) {
-	return s.collectHeads(from, func(seq uint64) ([]*symbolonv1.Head, bool, error) {
-		r, err := unary(ctx, s, s.svc.vault.GetHeads, &symbolonv1.GetHeadsRequest{VaultId: vault[:], FromSeq: seq,
-			PageSize: logPage})
-		return r.GetHeads(), r.GetHasMore(), err
-	})
-}
-
-// collectHeads follows the pages of a head chain from seq from on. The numbers that the server states must have no gap.
-func (s *Session) collectHeads(from uint64, page func(uint64) ([]*symbolonv1.Head, bool, error)) (sync.HeadPage, error) {
 	p := s.pager()
 	var out sync.HeadPage
 	for {
-		heads, hasMore, err := page(from)
+		res, err := unary(ctx, s, s.svc.vault.GetHeads, &symbolonv1.GetHeadsRequest{VaultId: vault[:], FromSeq: from,
+			PageSize: logPage})
 		if err != nil {
 			return sync.HeadPage{}, err
 		}
 		next := from
-		for _, h := range heads {
+		for _, h := range res.GetHeads() {
 			if h.GetSeq() != next {
 				return sync.HeadPage{}, ErrProtocol
 			}
@@ -250,7 +242,7 @@ func (s *Session) collectHeads(from uint64, page func(uint64) ([]*symbolonv1.Hea
 			out.End = logs.BindHead(stated)
 			next++
 		}
-		again, err := more(hasMore, len(heads), next > from)
+		again, err := more(res.GetHasMore(), len(res.GetHeads()), next > from)
 		if err != nil {
 			return sync.HeadPage{}, err
 		}
@@ -271,16 +263,8 @@ func (s *Session) PutHead(ctx context.Context, vault sync.ID, h sync.HeadAppend)
 	return err
 }
 
-// GetBlobs implements sync.Transport.
+// GetBlobs implements sync.Transport: requests of at most getBatch revisions, getParallel at a time.
 func (s *Session) GetBlobs(ctx context.Context, vault sync.ID, refs []sync.BlobRef) ([]sync.BlobData, error) {
-	return s.collectBlobs(ctx, refs, func(ctx context.Context, batch []*symbolonv1.ItemRef) ([]*symbolonv1.ItemBlob, error) {
-		res, err := unary(ctx, s, s.svc.vault.GetItemBlobs, &symbolonv1.GetItemBlobsRequest{VaultId: vault[:], Refs: batch})
-		return res.GetBlobs(), err
-	})
-}
-
-// collectBlobs fetches the revisions in requests of at most getBatch, getParallel at a time.
-func (s *Session) collectBlobs(ctx context.Context, refs []sync.BlobRef, fetch fetchBlobs) ([]sync.BlobData, error) {
 	g, ctx := errgroup.WithContext(ctx)
 	g.SetLimit(getParallel)
 	batches := slices.Collect(slices.Chunk(refs, getBatch))
@@ -288,7 +272,7 @@ func (s *Session) collectBlobs(ctx context.Context, refs []sync.BlobRef, fetch f
 	p := s.pager()
 	for i, batch := range batches {
 		g.Go(func() (err error) {
-			parts[i], err = collectBatch(ctx, p, batch, fetch)
+			parts[i], err = s.blobBatch(ctx, p, vault, batch)
 			return err
 		})
 	}
@@ -298,23 +282,21 @@ func (s *Session) collectBlobs(ctx context.Context, refs []sync.BlobRef, fetch f
 	return slices.Concat(parts...), nil
 }
 
-type fetchBlobs func(context.Context, []*symbolonv1.ItemRef) ([]*symbolonv1.ItemBlob, error)
-
-// collectBatch fetches at most getBatch revisions. A response may end early (the server's limit in bytes): what it lacks
+// blobBatch fetches at most getBatch revisions. A response may end early (the server's limit in bytes): what it lacks
 // is asked for again, until a response brings none of the revisions. Those left then are absent.
-func collectBatch(ctx context.Context, p *pager, refs []sync.BlobRef, fetch fetchBlobs) ([]sync.BlobData, error) {
+func (s *Session) blobBatch(ctx context.Context, p *pager, vault sync.ID, refs []sync.BlobRef) ([]sync.BlobData, error) {
 	var out []sync.BlobData
 	for len(refs) > 0 {
-		req := make([]*symbolonv1.ItemRef, 0, len(refs))
+		req := &symbolonv1.GetItemBlobsRequest{VaultId: vault[:]}
 		for _, r := range refs {
-			req = append(req, &symbolonv1.ItemRef{ItemId: r.Item[:], Rev: r.Rev, BlobHash: r.Hash[:]})
+			req.Refs = append(req.Refs, &symbolonv1.ItemRef{ItemId: r.Item[:], Rev: r.Rev, BlobHash: r.Hash[:]})
 		}
-		blobs, err := fetch(ctx, req)
+		res, err := unary(ctx, s, s.svc.vault.GetItemBlobs, req)
 		if err != nil {
 			return nil, err
 		}
 		got := map[sync.BlobRef]bool{}
-		for _, b := range blobs {
+		for _, b := range res.GetBlobs() {
 			item, err := toID(b.GetItemId())
 			if err != nil {
 				return nil, err

@@ -123,45 +123,15 @@ func TestMachine(t *testing.T) {
 	is(t, "org log", err, sync.ErrForbidden)
 	_, err = m.GetLog(ctx, logs.LogID{Kind: logs.KindVault, ID: logs.NewID()}, 0)
 	is(t, "ungranted vault", err, sync.ErrForbidden)
-	// The machine session cannot use device RPCs (the fake refuses like the server's privilege interceptor).
-	_, err = a.s.ListMachineRequests(ctx)
-	ok(t, err)
-
-	// Writes and device reads are refused locally.
+	// The server refuses every other request (TestMatrix of the server).
 	for name, err := range map[string]error{
-		"AppendLog":                m.AppendLog(ctx, vl, sync.Append{}),
-		"CreateVault":              m.CreateVault(ctx, vault),
-		"PutHead":                  m.PutHead(ctx, vault, sync.HeadAppend{}),
-		"PutBlobs":                 m.PutBlobs(ctx, vault, sync.BlobData{}),
-		"PutEnvelope":              second(m.PutEnvelope(ctx, sync.Envelope{})),
-		"GetEnvelopes":             second(m.GetEnvelopes(ctx, []byte("x"), 0)),
-		"FetchRecovery":            second(m.FetchRecovery(ctx, "alice")),
-		"OpenPairingWindow":        m.OpenPairingWindow(ctx),
-		"CreatePairing":            second(m.CreatePairing(ctx, logs.ID{}, logs.ID{}, nil)),
-		"GetPairingRequest":        second(m.GetPairingRequest(ctx, logs.ID{})),
-		"CompletePairing":          m.CompletePairing(ctx, logs.ID{}, nil),
-		"TakePairingResponse":      third(m.TakePairingResponse(ctx, logs.ID{}, nil)),
-		"CreateConfirmation":       second(m.CreateConfirmation(ctx, logs.ID{}, nil)),
-		"GetConfirmationRequest":   second(m.GetConfirmationRequest(ctx, logs.ID{})),
-		"CompleteConfirmation":     m.CompleteConfirmation(ctx, logs.ID{}, nil),
-		"TakeConfirmationResponse": third(m.TakeConfirmationResponse(ctx, logs.ID{}, nil)),
-		"PutGossip":                m.PutGossip(ctx, nil),
-		"GetGossip":                second(m.GetGossip(ctx)),
-		"ListVaults":               second(m.ListVaults(ctx)),
-		"ListVaultMembers":         second(m.ListVaultMembers(ctx, vault)),
-		"SetVaultMember":           m.SetVaultMember(ctx, vault, vault, "", 0),
-		"PutVaultEnvelope":         second(m.PutVaultEnvelope(ctx, vault, vault, 0, nil)),
-		"PutMachineEnvelope":       second(m.PutMachineEnvelope(ctx, vault, vault, 0, nil)),
-		"CreateOrg":                m.CreateOrg(ctx, vault),
-		"ListOrgs":                 second(m.ListOrgs(ctx)),
-		"SetOrgMember":             m.SetOrgMember(ctx, vault, vault, ""),
-		"CreateOrgInvite":          m.CreateOrgInvite(ctx, vault, vault, logs.Hash{}),
-		"RedeemOrgInvite":          m.RedeemOrgInvite(ctx, vault, nil),
-		"ListOrgInvites":           second(m.ListOrgInvites(ctx, vault)),
-		"PutOrgProposal":           m.PutOrgProposal(ctx, vault, vault, nil, 0),
-		"PutOrgApproval":           m.PutOrgApproval(ctx, vault, vault, nil),
-		"ListOrgProposals":         second(m.ListOrgProposals(ctx, vault)),
-		"DeleteOrgProposal":        m.DeleteOrgProposal(ctx, vault, vault),
+		"AppendLog":    m.AppendLog(ctx, vl, sync.Append{Bytes: []byte("e")}),
+		"CreateVault":  m.CreateVault(ctx, vault),
+		"PutHead":      m.PutHead(ctx, vault, sync.HeadAppend{Record: []byte("h")}),
+		"PutEnvelope":  second(m.PutEnvelope(ctx, sync.Envelope{Recipient: []byte("r"), Payload: []byte("p")})),
+		"GetEnvelopes": second(m.GetEnvelopes(ctx, []byte("x"), 0)),
+		"ListVaults":   second(m.ListVaults(ctx)),
+		"ListMachines": second(m.ListMachines(ctx)),
 	} {
 		is(t, name, err, sync.ErrForbidden)
 	}

@@ -67,16 +67,14 @@ func (s *Session) AgentBundle(ctx context.Context, machine sync.ID) (*crypto.Bun
 // CreateAgentRequest stores a request envelope of this machine under its request id (spec/23 AG-7), with the hint for
 // the push pings of the account's devices (AG-29), nil without one.
 func (m *MachineSession) CreateAgentRequest(ctx context.Context, request sync.ID, envelope, hint []byte) error {
-	s := m.s
-	_, err := unary(ctx, s, s.svc.agents.CreateAgentRequest, &symbolonv1.CreateAgentRequestRequest{
+	_, err := unary(ctx, m.Session, m.svc.agents.CreateAgentRequest, &symbolonv1.CreateAgentRequestRequest{
 		RequestId: request[:], Envelope: envelope, Hint: hint})
 	return err
 }
 
 // GetAgentDecision returns the decision envelope of one of this machine's requests once a device stored it.
 func (m *MachineSession) GetAgentDecision(ctx context.Context, request sync.ID) (bool, []byte, error) {
-	s := m.s
-	r, err := unary(ctx, s, s.svc.agents.GetAgentDecision, &symbolonv1.GetAgentDecisionRequest{RequestId: request[:]})
+	r, err := unary(ctx, m.Session, m.svc.agents.GetAgentDecision, &symbolonv1.GetAgentDecisionRequest{RequestId: request[:]})
 	if err != nil {
 		return false, nil, err
 	}

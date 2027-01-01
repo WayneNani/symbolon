@@ -30,6 +30,7 @@ service VaultService {
   // GetVaultLog returns a vault log from from_seq on.
   rpc GetVaultLog(GetVaultLogRequest) returns (GetVaultLogResponse) {
     option (symbolon.authz.v1.privilege) = "vault.read";
+    option (symbolon.authz.v1.machines) = true;
   }
 
   // PutHead appends the next signed head. seq 0 has no prev_hash; every later head must name the stored head_hash
@@ -42,6 +43,7 @@ service VaultService {
   // GetHeads returns heads from from_seq on.
   rpc GetHeads(GetHeadsRequest) returns (GetHeadsResponse) {
     option (symbolon.authz.v1.privilege) = "vault.read";
+    option (symbolon.authz.v1.machines) = true;
   }
 
   // PutItemBlobs stores item revisions, all or none, each under (item, rev, SHA-256(blob)). rev 0 starts an item; rev n
@@ -56,6 +58,7 @@ service VaultService {
   // does not exist (the client reports a selective deletion, HD-7). Every returned blob is recorded in the audit log.
   rpc GetItemBlobs(GetItemBlobsRequest) returns (GetItemBlobsResponse) {
     option (symbolon.authz.v1.privilege) = "vault.read";
+    option (symbolon.authz.v1.machines) = true;
   }
 
   // PurgeItem drops the revisions of an item below `rev` and the attachments uploaded for it (spec/04 TR-5), after

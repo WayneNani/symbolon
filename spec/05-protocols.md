@@ -1085,9 +1085,10 @@ Machine M                                     Server                          Ad
   and creates a session bound to the session key (SV-1, SV-5, SV-6) with the privileges of SV-9. A
   revoked machine (`RevokeMachine`) cannot sign in and its sessions end.
 - MA-4 (machine sessions): a machine session reads the owner's account log, and the log, heads, blobs and its own
-  TK envelopes of the vaults granted to it (`MachineService`: `GetAccountLog`, `GetVaultLog`, `GetHeads`,
-  `GetItemBlobs`, `ListMachineGrants`, `GetMachineEnvelopes`). It writes nothing and reads nothing else; the
-  database enforces this with an RLS identity of its own (`app.machine_id`, no account identity). Fetches of blobs
+  TK envelopes of the vaults granted to it (`ListMachineGrants`, `GetMachineEnvelopes`, and the reads of devices
+  `GetAccountLog`, `GetVaultLog`, `GetHeads`, `GetItemBlobs`, which carry the option `machines`). It writes nothing and
+  reads nothing else: the server refuses every other method, and the database enforces the same with an RLS identity of
+  its own (`app.machine_id`, no account identity). Fetches of blobs
   and envelopes are audited with the machine id.
 - MA-5 (grants): `GrantMachine` and `PutMachineEnvelope` need vault admin rights for the vault and a machine
   registered for the caller's account. A run of step 2 that broke off after the grant's entry is completed while the machine

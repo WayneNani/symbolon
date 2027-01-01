@@ -964,10 +964,10 @@ const file_symbolon_v1_account_proto_rawDesc = "" +
 	"\x06record\x18\x02 \x01(\fR\x06record\"]\n" +
 	"\x11GetGossipResponse\x12-\n" +
 	"\arecords\x18\x01 \x03(\v2\x13.symbolon.v1.GossipR\arecords\x12\x19\n" +
-	"\bhas_more\x18\x02 \x01(\bR\ahasMore2\x83\x06\n" +
+	"\bhas_more\x18\x02 \x01(\bR\ahasMore2\x87\x06\n" +
 	"\x0eAccountService\x12\x81\x01\n" +
-	"\x15AppendAccountLogEntry\x12).symbolon.v1.AppendAccountLogEntryRequest\x1a*.symbolon.v1.AppendAccountLogEntryResponse\"\x11\x8a\xb5\x18\raccount.write\x12h\n" +
-	"\rGetAccountLog\x12!.symbolon.v1.GetAccountLogRequest\x1a\".symbolon.v1.GetAccountLogResponse\"\x10\x8a\xb5\x18\faccount.read\x12c\n" +
+	"\x15AppendAccountLogEntry\x12).symbolon.v1.AppendAccountLogEntryRequest\x1a*.symbolon.v1.AppendAccountLogEntryResponse\"\x11\x8a\xb5\x18\raccount.write\x12l\n" +
+	"\rGetAccountLog\x12!.symbolon.v1.GetAccountLogRequest\x1a\".symbolon.v1.GetAccountLogResponse\"\x14\x8a\xb5\x18\faccount.read\x90\xb5\x18\x01\x12c\n" +
 	"\vPutEnvelope\x12\x1f.symbolon.v1.PutEnvelopeRequest\x1a .symbolon.v1.PutEnvelopeResponse\"\x11\x8a\xb5\x18\raccount.write\x12e\n" +
 	"\fGetEnvelopes\x12 .symbolon.v1.GetEnvelopesRequest\x1a!.symbolon.v1.GetEnvelopesResponse\"\x10\x8a\xb5\x18\faccount.read\x12z\n" +
 	"\x15FetchRecoveryMaterial\x12).symbolon.v1.FetchRecoveryMaterialRequest\x1a*.symbolon.v1.FetchRecoveryMaterialResponse\"\n" +

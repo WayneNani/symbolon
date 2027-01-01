@@ -183,23 +183,6 @@ func (m machineServer) FinishMachineSignIn(ctx context.Context, r *symbolonv1.Fi
 	return &symbolonv1.FinishMachineSignInResponse{SessionToken: token, ExpiresAt: ts(expires)}, nil
 }
 
-// machineAccess returns the machine's identity after checking that the vault is granted to it; anything else is
-// PermissionDenied.
-func (m machineServer) machineAccess(ctx context.Context, vault store.ID) (store.Identity, error) {
-	id, err := identity(ctx)
-	if err != nil {
-		return id, err
-	}
-	granted, err := m.st.MachineVault(ctx, id, vault)
-	if err != nil {
-		return id, err
-	}
-	if !granted {
-		return id, store.ErrForbidden
-	}
-	return id, nil
-}
-
 func (m machineServer) ListMachineGrants(ctx context.Context, _ *symbolonv1.ListMachineGrantsRequest) (*symbolonv1.ListMachineGrantsResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
@@ -218,7 +201,7 @@ func (m machineServer) ListMachineGrants(ctx context.Context, _ *symbolonv1.List
 
 func (m machineServer) GetMachineEnvelopes(ctx context.Context, r *symbolonv1.GetMachineEnvelopesRequest) (*symbolonv1.GetMachineEnvelopesResponse, error) {
 	vault := id16(r.GetVaultId())
-	id, err := m.machineAccess(ctx, vault)
+	id, err := vaultServer(m).vaultAccess(ctx, vault)
 	if err != nil {
 		return nil, err
 	}
@@ -232,43 +215,4 @@ func (m machineServer) GetMachineEnvelopes(ctx context.Context, r *symbolonv1.Ge
 			Payload: e.Payload, Cursor: uint64Of(e.Cursor)})
 	}
 	return res, nil
-}
-
-func (m machineServer) GetOwnerLog(ctx context.Context, req *symbolonv1.GetOwnerLogRequest) (*symbolonv1.GetOwnerLogResponse, error) {
-	id, err := identity(ctx)
-	if err != nil {
-		return nil, err
-	}
-	entries, more, err := m.logPage(ctx, id, "account", id.Account, req)
-	return &symbolonv1.GetOwnerLogResponse{Entries: entries, HasMore: more}, err
-}
-
-func (m machineServer) GetGrantedVaultLog(ctx context.Context, r *symbolonv1.GetGrantedVaultLogRequest) (*symbolonv1.GetGrantedVaultLogResponse, error) {
-	vault := id16(r.GetVaultId())
-	id, err := m.machineAccess(ctx, vault)
-	if err != nil {
-		return nil, err
-	}
-	entries, more, err := m.logPage(ctx, id, "vault", vault, r)
-	return &symbolonv1.GetGrantedVaultLogResponse{Entries: entries, HasMore: more}, err
-}
-
-func (m machineServer) GetGrantedHeads(ctx context.Context, r *symbolonv1.GetGrantedHeadsRequest) (*symbolonv1.GetGrantedHeadsResponse, error) {
-	vault := id16(r.GetVaultId())
-	id, err := m.machineAccess(ctx, vault)
-	if err != nil {
-		return nil, err
-	}
-	heads, more, err := m.headPage(ctx, id, vault, r)
-	return &symbolonv1.GetGrantedHeadsResponse{Heads: heads, HasMore: more}, err
-}
-
-func (m machineServer) GetGrantedItemBlobs(ctx context.Context, r *symbolonv1.GetGrantedItemBlobsRequest) (*symbolonv1.GetGrantedItemBlobsResponse, error) {
-	vault := id16(r.GetVaultId())
-	id, err := m.machineAccess(ctx, vault)
-	if err != nil {
-		return nil, err
-	}
-	blobs, err := m.itemBlobs(ctx, id, vault, r.GetRefs())
-	return &symbolonv1.GetGrantedItemBlobsResponse{Blobs: blobs}, err
 }

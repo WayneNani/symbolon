@@ -242,7 +242,7 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | | OpenMachineWindow, ListMachineRequests, CompleteMachineRequest, RegisterMachine, RevokeMachine | account.write |
 | | ListMachines | account.read |
 | | GrantMachine, PutMachineEnvelope | vault.write |
-| | ListMachineGrants, GetMachineEnvelopes, GetOwnerLog, GetGrantedVaultLog, GetGrantedHeads, GetGrantedItemBlobs | machine.read (machine sessions only) |
+| | ListMachineGrants, GetMachineEnvelopes; also GetAccountLog, GetVaultLog, GetHeads and GetItemBlobs (option `machines`) | machine.read (machine sessions only) |
 
 Errors are generic (`toConnect`); details go to the log with the request id. A lost race for a position answers
 `ABORTED` (refetch and rebase, SY-3), a gap or wrong prev hash `FAILED_PRECONDITION`, a taken id `ALREADY_EXISTS`.
@@ -274,7 +274,7 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut, th
 | Read of several answers (each as its own RPC) | sign-in | allow | allow | allow | allow | allow | allow |
 | Write of several changes (each as its own RPC) | sign-in | allow | deny | allow | allow | allow | deny |
 | AppendAccountLogEntry to the own log | sign-in | allow | deny | allow | allow | allow | deny |
-| GetAccountLog of the own account | sign-in | allow | allow | allow | allow | allow | deny |
+| GetAccountLog of the own account | sign-in | allow | allow | allow | allow | allow | allow |
 | PutEnvelope for the own account | sign-in | allow | deny | allow | allow | allow | deny |
 | GetEnvelopes of the own account | sign-in | allow | allow | allow | allow | allow | deny |
 | FetchRecoveryMaterial of the owner | allow | allow | allow | allow | allow | allow | allow |
@@ -282,11 +282,11 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut, th
 | GetGossip of the own account | sign-in | allow | allow | allow | allow | allow | deny |
 | CreateVault | sign-in | allow | deny | allow | allow | allow | deny |
 | AppendVaultLogEntry to the owner's vault | sign-in | allow | deny | deny | deny | deny | deny |
-| GetVaultLog of the owner's vault | sign-in | allow | allow | allow | allow | deny | deny |
+| GetVaultLog of the owner's vault | sign-in | allow | allow | allow | allow | deny | allow |
 | PutHead to the owner's vault | sign-in | allow | deny | deny | allow | deny | deny |
-| GetHeads of the owner's vault | sign-in | allow | allow | allow | allow | deny | deny |
+| GetHeads of the owner's vault | sign-in | allow | allow | allow | allow | deny | allow |
 | PutItemBlobs to the owner's vault | sign-in | allow | deny | deny | allow | deny | deny |
-| GetItemBlobs of the owner's vault | sign-in | allow | allow | allow | allow | deny | deny |
+| GetItemBlobs of the owner's vault | sign-in | allow | allow | allow | allow | deny | allow |
 | PurgeItem of an item of the owner's vault | sign-in | allow | deny | deny | allow | deny | deny |
 | PutAttachmentChunk of a new attachment in the owner's vault | sign-in | allow | deny | deny | allow | deny | deny |
 | CommitAttachment of the owner's upload | sign-in | allow | deny | deny | absent | deny | deny |
@@ -314,10 +314,6 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut, th
 | FinishMachineSignIn as the owner's machine | allow | allow | allow | allow | allow | allow | allow |
 | ListMachineGrants | sign-in | deny | deny | deny | deny | deny | allow |
 | GetMachineEnvelopes of a granted vault | sign-in | deny | deny | deny | deny | deny | allow |
-| GetOwnerLog | sign-in | deny | deny | deny | deny | deny | allow |
-| GetGrantedVaultLog of a granted vault | sign-in | deny | deny | deny | deny | deny | allow |
-| GetGrantedHeads of a granted vault | sign-in | deny | deny | deny | deny | deny | allow |
-| GetGrantedItemBlobs of a granted vault | sign-in | deny | deny | deny | deny | deny | allow |
 | GetPeerAccountLog of the reader's account | sign-in | allow | allow | allow | allow | absent | deny |
 | ListVaults | sign-in | allow | allow | allow | allow | allow | deny |
 | ListOrgs | sign-in | allow | allow | allow | allow | allow | deny |

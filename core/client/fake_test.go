@@ -523,7 +523,7 @@ func (f *fake) SignOut(ctx context.Context, _ *symbolonv1.SignOutRequest) (*symb
 }
 
 func (f *fake) mems(ctx context.Context) (*memserver.Session, error) {
-	s, err := session(ctx)
+	s, err := f.deviceSession(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -568,7 +568,7 @@ func (f *fake) AppendAccountLogEntry(ctx context.Context, req *symbolonv1.Append
 }
 
 func (f *fake) GetAccountLog(ctx context.Context, req *symbolonv1.GetAccountLogRequest) (*symbolonv1.GetAccountLogResponse, error) {
-	m, err := f.mems(ctx)
+	m, err := f.reader(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -707,7 +707,7 @@ func (f *fake) AppendVaultLogEntry(ctx context.Context, req *symbolonv1.AppendVa
 }
 
 func (f *fake) GetVaultLog(ctx context.Context, req *symbolonv1.GetVaultLogRequest) (*symbolonv1.GetVaultLogResponse, error) {
-	m, err := f.mems(ctx)
+	m, err := f.reader(ctx, req.GetVaultId())
 	if err != nil {
 		return nil, err
 	}
@@ -737,7 +737,7 @@ func (f *fake) PutHead(ctx context.Context, req *symbolonv1.PutHeadRequest) (*sy
 }
 
 func (f *fake) GetHeads(ctx context.Context, req *symbolonv1.GetHeadsRequest) (*symbolonv1.GetHeadsResponse, error) {
-	m, err := f.mems(ctx)
+	m, err := f.reader(ctx, req.GetVaultId())
 	if err != nil {
 		return nil, err
 	}
@@ -769,7 +769,7 @@ func (f *fake) PutItemBlobs(ctx context.Context, req *symbolonv1.PutItemBlobsReq
 }
 
 func (f *fake) GetItemBlobs(ctx context.Context, req *symbolonv1.GetItemBlobsRequest) (*symbolonv1.GetItemBlobsResponse, error) {
-	m, err := f.mems(ctx)
+	m, err := f.reader(ctx, req.GetVaultId())
 	if err != nil {
 		return nil, err
 	}

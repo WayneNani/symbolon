@@ -40,6 +40,8 @@ func TestAuthorize(t *testing.T) {
 	}
 	reader := &Session{Privileges: []string{"account.read"}}
 	writer := &Session{Privileges: []string{"account.write"}}
+	machine := &Session{Privileges: []string{MachineRead}}
+	heads := method(t, symbolonv1.File_symbolon_v1_vault_proto, "VaultService", "PutHead")
 	none := &Session{}
 	for _, tc := range []struct {
 		name    string
@@ -56,6 +58,8 @@ func TestAuthorize(t *testing.T) {
 		{"privilege, missing", connect.Spec{Schema: read}, writer, connect.CodePermissionDenied},
 		{"privilege, no privileges", connect.Spec{Schema: read}, none, connect.CodePermissionDenied},
 		{"privilege, held", connect.Spec{Schema: read}, reader, 0},
+		{"a read for machines too", connect.Spec{Schema: read}, machine, 0},
+		{"not for machines", connect.Spec{Schema: heads}, machine, connect.CodePermissionDenied},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()

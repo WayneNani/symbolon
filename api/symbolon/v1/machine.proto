@@ -5,8 +5,6 @@ package symbolon.v1;
 import "buf/validate/validate.proto";
 import "google/protobuf/timestamp.proto";
 import "symbolon/authz/v1/authz.proto";
-import "symbolon/v1/common.proto";
-import "symbolon/v1/vault.proto";
 
 option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1";
 
@@ -14,8 +12,8 @@ option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv
 // MA-1…MA-7). A machine is a read-only principal of vault logs (spec/02 MK-3). Its request and the response are
 // opaque hints relayed for 10 minutes (like pairing); the admin authenticates the machine by comparing its
 // fingerprint, the machine authenticates the grant against the vault log. A machine session (privilege
-// machine.read) reads only the owner's account log and the logs, heads, blobs and own TK envelopes of the vaults
-// granted to it.
+// machine.read) reads only the owner's account log (AccountService), the logs, heads and blobs of the vaults granted
+// to it (VaultService) and its own TK envelopes.
 service MachineService {
   // OpenMachineWindow opens (or renews) the machine window of the caller's account for 10 minutes (spec/05 MA-7):
   // only while it is open does CreateMachineRequest accept requests for the account, at most 8 per window. A device
@@ -91,27 +89,6 @@ service MachineService {
 
   // GetMachineEnvelopes returns the calling machine's TK envelopes of a granted vault after a cursor (audited).
   rpc GetMachineEnvelopes(GetMachineEnvelopesRequest) returns (GetMachineEnvelopesResponse) {
-    option (symbolon.authz.v1.privilege) = "machine.read";
-  }
-
-  // GetOwnerLog returns the account log of the machine's owner account from from_seq on.
-  rpc GetOwnerLog(GetOwnerLogRequest) returns (GetOwnerLogResponse) {
-    option (symbolon.authz.v1.privilege) = "machine.read";
-  }
-
-  // GetGrantedVaultLog returns the log of a vault granted to the calling machine.
-  rpc GetGrantedVaultLog(GetGrantedVaultLogRequest) returns (GetGrantedVaultLogResponse) {
-    option (symbolon.authz.v1.privilege) = "machine.read";
-  }
-
-  // GetGrantedHeads returns the head records of a vault granted to the calling machine.
-  rpc GetGrantedHeads(GetGrantedHeadsRequest) returns (GetGrantedHeadsResponse) {
-    option (symbolon.authz.v1.privilege) = "machine.read";
-  }
-
-  // GetGrantedItemBlobs returns item revisions of a vault granted to the calling machine, as GetItemBlobs (audited
-  // per blob).
-  rpc GetGrantedItemBlobs(GetGrantedItemBlobsRequest) returns (GetGrantedItemBlobsResponse) {
     option (symbolon.authz.v1.privilege) = "machine.read";
   }
 }
@@ -292,58 +269,4 @@ message MachineEnvelope {
 message GetMachineEnvelopesResponse {
   repeated MachineEnvelope envelopes = 1;
   bool has_more = 2;
-}
-
-message GetOwnerLogRequest {
-  uint64 from_seq = 1 [(buf.validate.field).uint64.lte = 9223372036854775807];
-  // 1 to 256 entries, 0 means 64.
-  int32 page_size = 2 [(buf.validate.field).int32 = {
-    gte: 0
-    lte: 256
-  }];
-}
-
-message GetOwnerLogResponse {
-  repeated LogEntry entries = 1;
-  bool has_more = 2;
-}
-
-message GetGrantedVaultLogRequest {
-  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
-  uint64 from_seq = 2 [(buf.validate.field).uint64.lte = 9223372036854775807];
-  int32 page_size = 3 [(buf.validate.field).int32 = {
-    gte: 0
-    lte: 256
-  }];
-}
-
-message GetGrantedVaultLogResponse {
-  repeated LogEntry entries = 1;
-  bool has_more = 2;
-}
-
-message GetGrantedHeadsRequest {
-  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
-  uint64 from_seq = 2 [(buf.validate.field).uint64.lte = 9223372036854775807];
-  int32 page_size = 3 [(buf.validate.field).int32 = {
-    gte: 0
-    lte: 256
-  }];
-}
-
-message GetGrantedHeadsResponse {
-  repeated Head heads = 1;
-  bool has_more = 2;
-}
-
-message GetGrantedItemBlobsRequest {
-  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
-  repeated ItemRef refs = 2 [(buf.validate.field).repeated = {
-    min_items: 1
-    max_items: 256
-  }];
-}
-
-message GetGrantedItemBlobsResponse {
-  repeated ItemBlob blobs = 1;
 }

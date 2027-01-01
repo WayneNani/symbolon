@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,6 +20,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/dynamicpb"
 
+	authzv1 "github.com/WayneNani/symbolon/api/gen/symbolon/authz/v1"
 	"github.com/WayneNani/symbolon/server/internal/api" // registers every served service
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/testdb"
@@ -60,7 +62,6 @@ var boundedLists = map[protoreflect.FullName]string{
 	"symbolon.v1.AccountService.FetchRecoveryMaterial":    "entries are paged by page_size; envelopes: one per recovery authority",
 	"symbolon.v1.MachineService.ListMachineRequests":      "the newest 8 open machine requests of the account (a machine window takes at most 8, MA-7)",
 	"symbolon.v1.MachineService.ListMachineGrants":        "at most 256 vault ids (limit in the query)",
-	"symbolon.v1.MachineService.GetGrantedItemBlobs":      "at most 256 refs per request, 512 KiB",
 	"symbolon.v1.PrivacyService.BeginAccountDeletion":     "at most 64 blockers (limit in the query)",
 	"symbolon.v1.EmergencyService.ListEmergencyReleases":  "at most 16 releases: one per trustee and request",
 	"symbolon.v1.OrgRelayService.ListOrgProposals":        "at most 32 live proposals per org, one approval per member",
@@ -109,6 +110,20 @@ func appMethods(t *testing.T) []protoreflect.MethodDescriptor {
 		t.Fatal("no services found under proto/")
 	}
 	return out
+}
+
+// TestMethodsForMachines (05 MA-4): the requests of devices that serve machines too, all of them reads.
+func TestMethodsForMachines(t *testing.T) {
+	var got []string
+	for _, md := range appMethods(t) {
+		if yes, _ := proto.GetExtension(md.Options(), authzv1.E_Machines).(bool); yes {
+			got = append(got, string(md.Name()))
+		}
+	}
+	slices.Sort(got)
+	if want := []string{"GetAccountLog", "GetHeads", "GetItemBlobs", "GetVaultLog"}; !slices.Equal(got, want) {
+		t.Errorf("machines may call %v, want %v", got, want)
+	}
 }
 
 func TestEveryMethodDeclaresPrivilege(t *testing.T) {

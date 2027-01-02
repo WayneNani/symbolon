@@ -435,13 +435,12 @@ func (r *transfer) confirm(ctx context.Context, done []int) error {
 		var changes []change
 		back = nil
 		for _, i := range done {
-			switch rev, err := r.Eng.Open(r.From, r.out[i].Item); {
-			case err != nil:
-				return err
-			case rev.Triple() == r.source[i]:
+			switch t, _ := r.Eng.VaultState(r.From).Lookup(items.ID(r.out[i].Item)); {
+			case t == r.source[i]:
 				return sync.ErrConflict // the head with the trash was not read back
-			case rev.Header.Rev == r.source[i].Rev+1: // as this step left it
-				changes, back = append(changes, change{r.out[i].Item, revised(Restore)}), append(back, i)
+			case t.Rev == r.source[i].Rev+1: // as this step left it
+				restored := revised(func(p *items.Plain) { p.Trashed = 0 })
+				changes, back = append(changes, change{r.out[i].Item, restored}), append(back, i)
 			case r.holds(r.From, r.out[i].Item): // somebody else was first
 				back = append(back, i)
 			}
@@ -470,22 +469,17 @@ func (r *transfer) holds(vault, item logs.ID) bool {
 
 // trashed puts an item in the trash (04 TR-1).
 func trashed(now uint64) Build {
-	return revised(func(p *items.Plain) error {
-		p.Trashed = max(now, 1)
-		return nil
-	})
+	return revised(func(p *items.Plain) { p.Trashed = max(now, 1) })
 }
 
 // revised returns the item with a change and the same attachments.
-func revised(change func(p *items.Plain) error) Build {
+func revised(change func(p *items.Plain)) Build {
 	return func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		p, err := cur.Plain()
 		if err != nil {
 			return nil, err
 		}
-		if err := change(p); err != nil {
-			return nil, err
-		}
+		change(p)
 		p.Attachments, err = k.CarryAttachments(cur, p.Attachments)
 		return p, err
 	}

@@ -261,10 +261,12 @@ func TestFavoritesForgotten(t *testing.T) {
 	must(t, x.star(false, "C"))
 	must(t, x.star(true, "Mail"))
 	// A field per vault (IT-12).
-	fill(items.MaxFields-3, true)
-	must(t, x.star(true, "B"))
-	if len(s.favorites) != 3 {
-		t.Fatalf("%d favourites", len(s.favorites))
+	for n, want := range map[int]int{items.MaxFields - 4: items.MaxFields, items.MaxFields - 3: 3} {
+		fill(n, true)
+		must(t, x.star(true, "B"))
+		if len(s.favorites) != want {
+			t.Fatalf("%d favourites, want %d", len(s.favorites), want)
+		}
 	}
 }
 

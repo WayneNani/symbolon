@@ -79,9 +79,9 @@ func TestTrashNotWritable(t *testing.T) {
 	x := f.desk()
 	x.pair()
 	pv := f.phone.personal()
-	for v, o := range map[logs.ID]*other{f.teamVlt: f.bob, f.shared: f.bob, pv: f.phone} { // read-only, stopped, own
-		f.trashed(o, v, 0)
-	}
+	f.trashed(f.bob, f.teamVlt, 1) // read-only
+	f.trashed(f.bob, f.shared, 0)  // stopped
+	f.trashed(f.phone, pv, 0)
 	x.syncs()
 	f.contradicts(x, "Neu")
 	x.syncs()
@@ -97,6 +97,13 @@ func TestTrashNotWritable(t *testing.T) {
 	must(t, x.b.Unlock())
 	if x.app.s.local == nil || x.inBin() != 3 || heads() != before {
 		t.Fatalf("offline: %d in the trash", x.inBin())
+	}
+	overdue, err := x.b.ListTrash()
+	must(t, err)
+	for _, it := range overdue {
+		if it.PurgeAt != "" {
+			t.Errorf("the day it goes is over: %+v", it)
+		}
 	}
 	f.net.signInErr = nil
 	x.app.Lock()
@@ -118,18 +125,23 @@ func TestTrashUnconfirmed(t *testing.T) {
 }
 
 // TestTrashNotSynced (04 TR-3; 07 XC-2): in a vault that this sync did not bring up to date, or that waits for the comparison with
-// other members, nothing is deleted by itself, nor before a re-anchoring.
+// other members, nothing is deleted by itself, nor before a re-anchoring or in a vault that takes no changes here.
 func TestTrashNotSynced(t *testing.T) {
 	w, x := paired(t)
 	pv := w.phone.personal()
 	w.trashed(w.phone, pv, 0)
 	x.syncs()
 	s, heads := x.app.s, w.heads(pv)
+	v, _ := s.vault(pv)
+	v.writable = false // its log still lets the account write (HD-11)
+	s.purgeExpired(w.ctx, nil)
 	for _, e := range s.entries {
 		if inTrash(e) {
 			e.plain.Trashed -= items.TrashRetention
 		}
 	}
+	s.purgeExpired(w.ctx, nil)
+	v.writable = true
 	s.purgeExpired(w.ctx, []logs.ID{pv})
 	s.reanchor = true
 	s.purgeExpired(w.ctx, nil)

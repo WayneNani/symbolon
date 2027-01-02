@@ -196,12 +196,10 @@ func (s *session) transferTarget(to *vaultInfo, list []*entry, move bool) Transf
 			}
 		}
 	}
-	if !move {
-		t.Losers = []string{}
-		return t
+	if move {
+		t.Losers = s.losers(going, s.accountsOf(to.id))
+		t.Setup = s.setupAgain(going)
 	}
-	t.Losers = s.losers(going, s.accountsOf(to.id))
-	t.Setup = s.setupAgain(going)
 	return t
 }
 
@@ -387,8 +385,7 @@ func open(p devicelayer.Place, attachments bool) bool {
 
 // repeatable reports whether the same step can succeed after err without a change of anything else.
 func repeatable(err error) bool {
-	return err == nil || !slices.Contains([]Code{CodeStorageFull, CodeNoCopies, CodeVaultStopped, CodeWriteLost, CodeInvalid, CodeChanged},
-		codeOf(err))
+	return !slices.Contains([]Code{CodeStorageFull, CodeNoCopies, CodeVaultStopped, CodeWriteLost, CodeInvalid, CodeChanged}, codeOf(err))
 }
 
 // planTrash describes what the trash takes away.

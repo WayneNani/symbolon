@@ -363,9 +363,6 @@ func (s *session) trash(ctx context.Context, itemIDs []string) (TrashResult, err
 						going, ids = append(going, e), append(ids, e.item)
 					}
 				}
-				if len(ids) == 0 {
-					return nil
-				}
 				return l.Trash(ctx, batch[0].vault, ids, s.app.now())
 			})
 			switch {

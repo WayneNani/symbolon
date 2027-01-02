@@ -455,27 +455,34 @@ func TestRule_MV2_Confirm(t *testing.T) {
 		places       string
 		want         error
 		source, left string
+		heads        int // that the source gets from the check
 	}{
-		"changed":          {func(s scene) error { s.turn(to, corrected); return nil }, "target", nil, "Mail", "db f2+5"},
-		"trashed":          {func(s scene) error { s.turn(to, toTrash); return nil }, "source", ErrReplan, "Mail f+5", "db"},
-		"purged":           {func(s scene) error { s.turn(to, purged); return nil }, "source", ErrReplan, "Mail f+5", "db"},
-		"no answer":        {func(scene) error { return errInjected }, "unknown", errInjected, "Mail f+5", "db f+5"},
-		"no answer at all": {func(s scene) error { s.x.link.cut = 1; return errCut }, "target", errCut, "Mail", "db f+5"},
+		"changed":          {func(s scene) error { s.turn(to, corrected); return nil }, "target", nil, "Mail", "db f2+5", 0},
+		"trashed":          {func(s scene) error { s.turn(to, toTrash); return nil }, "source", ErrReplan, "Mail f+5", "db", 1},
+		"purged":           {func(s scene) error { s.turn(to, purged); return nil }, "source", ErrReplan, "Mail f+5", "db", 1},
+		"no answer":        {func(scene) error { return errInjected }, "unknown", errInjected, "Mail f+5", "db f+5", 1},
+		"no answer at all": {func(s scene) error { s.x.link.cut = 1; return errCut }, "target", errCut, "Mail", "db f+5", 0},
 		"source purged": {func(s scene) error {
 			s.turn(to, toTrash)
 			s.turn(pv, purged)
 			return nil
-		}, "gone", ErrReplan, "Mail", "db"},
+		}, "gone", ErrReplan, "Mail", "db", 0},
 		"source restored": {func(s scene) error {
 			s.turn(to, toTrash)
 			s.turn(pv, func(p *items.Plain) { p.Trashed, p.Title = 0, "g" })
 			return nil
-		}, "source", ErrReplan, "Mail g+5", "db"},
+		}, "source", ErrReplan, "Mail g+5", "db", 0},
+		"source restored and trashed again": {func(s scene) error {
+			s.turn(to, toTrash)
+			s.turn(pv, func(p *items.Plain) { p.Trashed = 0 })
+			s.turn(pv, toTrash)
+			return nil
+		}, "gone", ErrReplan, "Mail", "db", 0},
 		"source not writable": {func(s scene) error {
 			s.turn(to, toTrash)
 			s.x.w.srv.SetRole(pv, w.d.Log().Account(), "read")
 			return nil
-		}, "gone", ErrWriteLost, "Mail", "db"},
+		}, "gone", ErrWriteLost, "Mail", "db", 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := *w
@@ -492,8 +499,16 @@ func TestRule_MV2_Confirm(t *testing.T) {
 			}
 			tr := s.x.step(pv, to, true, id)
 			tr.Chunks = s.x.link.Session
-			s.x.link.hook = at("plan", 5, func() error { return c.after(s) }) // sync, sync, copy, trash
+			heads := 0
+			s.x.link.hook = at("plan", 5, func() error { // sync, sync, copy, trash
+				err := c.after(s)
+				heads = len(s.x.w.srv.Heads(pv))
+				return err
+			})
 			s.x.want(tr, c.places, c.want)
+			if n := len(s.x.w.srv.Heads(pv)) - heads; n != c.heads {
+				t.Errorf("%d heads in the source, want %d", n, c.heads)
+			}
 			s.x.link.hook, s.x.link.cut = nil, 0
 			s.x.wantLive(pv, c.source)
 			s.x.wantLive(to, c.left)
@@ -804,19 +819,38 @@ func TestRule_MV4_TwoDevices(t *testing.T) {
 	}
 }
 
-// TestRule_MV4_Again: a copy that was found and is gone after a lost race is written anew.
+// TestRule_MV4_Again: a copy that was found and is gone after a lost race is written anew, and no longer counts if that fails.
 func TestRule_MV4_Again(t *testing.T) {
 	w := newWorld(t)
 	pv, to := w.personal(), w.secrets
 	base := w.desk(sync.NewMemStore(), true, to)
 	ids := base.notes(pv, "a", "b")
 	old := base.notes(to, "a")[0]
-	x := w.snapshot(false, to)
-	y := x.w.desk(sync.NewMemStore(), true, to)
-	x.link.hook = at("PutHead", 1, func() error { y.revise(to, old, toTrash); return nil })
-	x.want(x.step(pv, to, true, ids...), "target target", nil)
-	x.wantLive(pv, "Mail")
-	x.wantLive(to, "a b db")
+	for _, c := range []struct {
+		refused      error
+		places       string
+		want         error
+		source, left string
+	}{{nil, "target target", nil, "Mail", "a b db"}, {sync.ErrForbidden, "source source", ErrWriteLost, "Mail a b", "db"}} {
+		x := w.snapshot(false, to)
+		y := x.w.desk(sync.NewMemStore(), true, to)
+		lost := false
+		x.link.hook = func(op string) error {
+			switch {
+			case op != "PutHead":
+				return nil
+			case lost:
+				return c.refused
+			}
+			lost = true
+			y.revise(to, old, toTrash)
+			return nil
+		}
+		x.want(x.step(pv, to, true, ids...), c.places, c.want)
+		x.link.hook = nil
+		x.wantLive(pv, c.source)
+		x.wantLive(to, c.left)
+	}
 }
 
 // TestRule_MV3_Changed: the source goes to the trash only as it was copied. Another device changes, trashes or purges it
@@ -1121,6 +1155,9 @@ func TestRule_MV6_Stopped(t *testing.T) {
 	x.wantLive(pv, "Mail f+5")
 	tr := x.step(w.shared, pv, false, id)
 	tr.Stopped = true
+	x.link.hook = at("GetHeads", 1, func() error { return errInjected }) // a target that fails as well
+	x.want(tr, "source", errInjected)
+	x.link.hook = nil
 	tr.Stops = func(context.Context, error) bool { return false } // another fault
 	var source *SourceError
 	if _, err := x.run(tr); !errors.As(err, &source) || !errors.Is(err, sync.ErrFork) || !strings.Contains(err.Error(), source.Err.Error()) {

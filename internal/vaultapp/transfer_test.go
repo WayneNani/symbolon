@@ -2,6 +2,7 @@ package vaultapp
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -123,7 +124,7 @@ func TestRule_MV8_Plan(t *testing.T) {
 	m.phone.grantMachine(m.secrets)
 	carol := m.carol()
 	own := m.bob.vault(nil, "Carols", sync.Share{Account: m.phone.acct(), Role: logs.RoleAdmin})
-	must(t, m.bob.eng.Grant(m.ctx, m.bob.d, own, []sync.Share{{Account: carol.acct(), Role: logs.RoleRead}}))
+	must(t, m.bob.eng.Grant(m.ctx, m.bob.d, own, []sync.Share{{Account: carol.acct(), Role: logs.RoleRead, Until: m.now() + 86400}}))
 	m.sshKeyItem("server")
 	m.synced()
 	must(t, m.b.SetItemAutoType(m.idOf("Mail"), "{PASSWORD}"))
@@ -147,6 +148,12 @@ func TestRule_MV8_Plan(t *testing.T) {
 	if got = m.target(m.shared, true, m.idOf("Mail")); !reflect.DeepEqual(got.Setup, []SetupAgain{{"auto-type", "Mail"}}) {
 		t.Errorf("setup %+v", got.Setup)
 	}
+	if b, err := json.Marshal(got); err != nil || strings.Count(string(b), "null") != 1 || got.Until != nil { // the apps expect lists
+		t.Errorf("%s, %v", b, err)
+	}
+	if got = m.target(own, true, m.idOf("Mail")); got.Until != nil {
+		t.Errorf("the end of carol's access: %v", *got.Until)
+	}
 	token, err := m.app.s.item(m.idOf("forgejo token"))
 	must(t, err)
 	agents, err := m.b.GetAgents()
@@ -155,10 +162,14 @@ func TestRule_MV8_Plan(t *testing.T) {
 	must(t, err)
 	viaBroker := *a.plain
 	viaBroker.Agent = &items.AgentRecord{Secrets: []items.AgentSecret{{Item: items.ID(token.item), Broker: &items.AgentBroker{}}}}
-	if releases(&entry{key: a.key, plain: &viaBroker}, token) || !releases(a, token) {
-		t.Error("releases")
+	elsewhere := key{m.shared, a.item}
+	for _, e := range []*entry{token, a} {
+		if releases(&entry{key: a.key, plain: &viaBroker}, e) || releases(&entry{key: elsewhere, plain: a.plain}, e) || releases(a, e) != (e == token) {
+			t.Errorf("releases %s", e.plain.Title)
+		}
 	}
 	must(t, m.trash(agents[0].ID))
+	must(t, m.trash(m.idOf("A")))
 	if got = m.target(m.shared, true, m.idOf("forgejo token")); len(got.Setup) != 0 {
 		t.Errorf("setup %+v", got.Setup)
 	}
@@ -188,6 +199,9 @@ func TestRule_MV8_Plan(t *testing.T) {
 		must(t, err)
 		if !p.ReadOnly || slices.ContainsFunc(p.Targets, func(x TransferTarget) bool { return x.VaultID == m.teamVlt.String() }) {
 			t.Errorf("only to read: %+v", p)
+		}
+		if got = m.target(m.pv, move, teamItem); got.Blocked != "" || len(got.Steps) != 1 { // it can still be copied
+			t.Errorf("only to read: %+v", got)
 		}
 	}
 	if got = m.target(m.pv, true, teamItem, m.idOf("Mail")); got.Blocked != staysReadOnly {
@@ -243,17 +257,25 @@ func TestRule_MV6_Plan(t *testing.T) {
 	}
 }
 
-// TestTransfer: a move takes the star along, the same again finds the copy, and a copy leaves everything.
+// TestTransfer: a move takes the star along and the SSH key out of the agent, the same again finds the copy, and a copy leaves
+// everything.
 func TestTransfer(t *testing.T) {
 	m := newMover(t)
 	must(t, m.star(true, "Mail"))
+	starred := func(v logs.ID) {
+		t.Helper()
+		m.wantFavorites("Mail")
+		if list, err := m.b.ListItems(ListQuery{Scope: ListScope{Kind: "favorites"}}); err != nil || list[0].VaultID != v.String() {
+			t.Errorf("the star: %+v, %v", list, err)
+		}
+	}
 	ids := m.idsOf("Mail", "A")
 	to := m.target(m.shared, false, ids...)
 	r, err := m.b.TransferItems(to.Steps[0], to.VaultID, false, to.Shown)
 	if err != nil || m.places(r) != "Mail target, A target" || r.Code != "" || !r.Retry {
 		t.Fatalf("copy: %+v, %v", r, err)
 	}
-	m.wantFavorites("Mail")
+	starred(m.pv)
 	m.wantTitles(m.pv, "A, Mail")
 	calls := m.net.calls
 	r, err = m.b.TransferItems(to.Steps[0], to.VaultID, true, to.Shown)
@@ -262,10 +284,7 @@ func TestTransfer(t *testing.T) {
 	}
 	m.wantTitles(m.pv, "")
 	m.wantTitles(m.shared, "A, Mail, WLAN Familie")
-	m.wantFavorites("Mail")
-	if list, err := m.b.ListItems(ListQuery{Scope: ListScope{Kind: "favorites"}}); err != nil || list[0].VaultID != m.shared.String() {
-		t.Errorf("the star: %+v, %v", list, err)
-	}
+	starred(m.shared)
 	for _, c := range []struct {
 		ids  []string
 		to   string
@@ -290,26 +309,38 @@ func TestTransfer(t *testing.T) {
 	if err != nil || m.places(r) != "Mail gone, B target" {
 		t.Errorf("%+v, %v", r, err)
 	}
+	id, _ := m.sshKeyItem("server")
+	must(t, m.b.SetSshKey(id, SSHKeySettings{Load: loadAlways}))
+	c := m.dial()
+	before := c.identities()
+	_, err = m.b.TransferItems([]string{id}, to.VaultID, true, to.Shown)
+	if must(t, err); before != 1 || c.identities() != 0 {
+		t.Errorf("%d keys before, %d after", before, c.identities())
+	}
 }
 
 // TestRule_MV8_Changed: a reader that the plan did not show stops the step before anything is written, and so does the end of the
-// right to write, which the app then knows.
+// right to write, which the app then knows. The star stays.
 func TestRule_MV8_Changed(t *testing.T) {
 	m := newMover(t)
+	must(t, m.star(true, "Mail"))
 	to := m.target(m.shared, true, m.idOf("Mail"))
 	carol := m.carol()
 	must(t, m.bob.eng.Grant(m.ctx, m.bob.d, m.shared, []sync.Share{{Account: carol.acct(), Role: logs.RoleRead}}))
 	heads := m.heads(m.shared)
-	r, err := m.b.TransferItems(to.Steps[0], to.VaultID, true, to.Shown)
-	if err != nil || r.Code != string(CodeChanged) || r.Retry || m.places(r) != "Mail source open" || m.heads(m.shared) != heads {
-		t.Fatalf("%+v, %v", r, err)
+	for _, move := range []bool{false, true} {
+		r, err := m.b.TransferItems(to.Steps[0], to.VaultID, move, to.Shown)
+		if err != nil || r.Code != string(CodeChanged) || r.Retry || m.places(r) != "Mail source open" || m.heads(m.shared) != heads {
+			t.Fatalf("%+v, %v", r, err)
+		}
+		m.wantFavorites("Mail")
 	}
 	again := m.target(m.shared, true, m.idOf("Mail"))
 	if len(again.Readers) != 2 || len(again.Shown) != 2 {
 		t.Fatalf("the new plan: %+v", again)
 	}
 	m.bob.demotes(m.shared, m.phone.acct())
-	r, err = m.b.TransferItems(to.Steps[0], to.VaultID, true, again.Shown)
+	r, err := m.b.TransferItems(to.Steps[0], to.VaultID, true, again.Shown)
 	if err != nil || r.Code != string(CodeWriteLost) || r.Retry {
 		t.Fatalf("%+v, %v", r, err)
 	}
@@ -375,6 +406,10 @@ func TestTransferAttachment(t *testing.T) {
 			t.Fatalf("%+v, %v; want %s", r, err, want)
 		}
 		m.net.onPutHead, m.net.down, m.net.noHeads = nil, nil, m.pv
+	}
+	mail := m.idsOf("Mail")
+	if r, err = m.b.TransferItems(mail, m.secrets.String(), false, m.target(m.secrets, false, mail...).Shown); err != nil || m.places(r) != "Mail target" {
+		t.Errorf("%+v, %v", r, err)
 	}
 	for err, want := range map[error]bool{nil: true, client.ErrUnavailable: true, client.ErrStorageFull: false, sync.ErrForbidden: false} {
 		if repeatable(err) != want {
@@ -442,8 +477,8 @@ func TestTrashItems(t *testing.T) {
 	m.synced()
 	agents, err := m.b.GetAgents()
 	must(t, err)
-	p, err := m.b.PlanTrash(m.idsOf("Mail", "A", "B"))
-	if err != nil || len(p.Items) != 3 || len(p.Losers) != 1 || len(p.Sources) != 2 || p.Sources[0].Count != 2 {
+	p, err := m.b.PlanTrash(m.idsOf("Mail", "A", "B", "WLAN Familie"))
+	if err != nil || len(p.Items) != 4 || len(p.Losers) != 1 || len(p.Sources) != 2 || p.Sources[0].Count != 2 || p.Sources[1].Count != 2 {
 		t.Fatalf("plan %+v, %v", p, err)
 	}
 	own, shared := m.heads(m.pv), m.heads(m.shared)
@@ -455,12 +490,26 @@ func TestTrashItems(t *testing.T) {
 	if m.heads(m.pv) != own+1 || m.heads(m.shared) != shared+1 || m.inBin() != 3 {
 		t.Errorf("%d and %d heads, %d in the trash", m.heads(m.pv)-own, m.heads(m.shared)-shared, m.inBin())
 	}
-	// Only the agent: nothing went, so the call fails; then it goes.
-	m.net.failAt = m.net.calls + 1
-	wantCode(t, m.trash(agents[0].ID), CodeUnknown)
+	// The machine goes on and the vault takes no head: nothing went, so the call fails and leaves the findings; then it goes.
+	gen := m.app.s.gen
+	m.net.failAt, m.net.noHeads = m.net.calls+1, m.pv
+	_, err = m.b.TrashItems(append(m.idsOf("forgejo token"), agents[0].ID))
+	if wantCode(t, err, CodeUnknown); m.app.s.gen != gen {
+		t.Error("indexed anew")
+	}
+	m.net.noHeads = logs.ID{}
 	must(t, m.trash(agents[0].ID))
-	// The server takes the head and then withholds it: saved, and said so.
-	m.net.onPutHead = func() { m.net.onPutHead, m.net.hide = nil, []logs.ID{m.shared} }
+	// The server takes the head and then withholds it: saved, and said so, unless there is something to say of other items.
 	m.app.agent = nil // a phone has none
+	hides := func() { m.net.onPutHead, m.net.hide = nil, []logs.ID{m.shared} }
+	m.net.onPutHead = hides
 	wantCode(t, m.trash(m.idOf("WLAN Familie")), CodeSavedUnread)
+	m.net.hide = nil
+	m.note(m.bob, m.shared, "C")
+	m.synced()
+	m.net.onPutHead = hides
+	r, err = m.b.TrashItems(m.idsOf("C", "WLAN "))
+	if err != nil || len(r.Kept) != 1 || r.Kept[0].Title != "WLAN " {
+		t.Errorf("%+v, %v", r, err)
+	}
 }

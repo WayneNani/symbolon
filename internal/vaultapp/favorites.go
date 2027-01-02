@@ -97,7 +97,6 @@ func (s *session) changeFavorites(ctx context.Context, add, remove []key) error 
 	}
 	if after, _ := s.eng.VaultState(pv).Head(); after.Seq != before.Seq+own {
 		s.rebuild(s.vaults)
-		return nil
 	}
 	s.favorites = favoritesIn(s.favoritesRecord())
 	return nil

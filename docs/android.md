@@ -131,7 +131,7 @@ make android-emulator-test                           # Instrumentation- und Smok
   -androidapi 34 -javapkg space.symbolon -trimpath -ldflags "-s -w -buildid="`, danach `strip-nondeterminism`
   (Zeitstempel im Archiv). Ausgabe mit SHA-256.
 - `android-app`: prüft `gradle-wrapper.jar` (SHA-256 des von Gradle veröffentlichten Jars) und die festgenagelte
-  Prüfsumme der Gradle-Distribution, dann `./gradlew --no-daemon --max-workers=2 testDebugUnitTest lintDebug
+  Prüfsumme der Gradle-Distribution, dann `./gradlew --daemon --max-workers=2 testDebugUnitTest lintDebug
   assembleDebug assembleRelease assembleDebugAndroidTest`.
 - `android-verify`: schreibt `android/gradle/verification-metadata.xml` neu (SHA-256 jedes Artefakts), nach einer
   Änderung der Abhängigkeiten; den Diff prüfen. Läuft mit leerem Gradle-Cache (eigenes Volume, danach gelöscht),

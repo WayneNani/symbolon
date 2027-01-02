@@ -503,8 +503,9 @@ ANDROID_RUN    = $(call ANDROID_RUN_WITH,symbolon-android-gradle)
 android-image:
 	nice -n 10 $(PODMAN) build --jobs 1 -f tools/android/Containerfile -t $(ANDROID_IMAGE) tools/android
 
+# The CI job android-emulator needs the core for its emulator only; the job android builds it for every architecture.
 android-aar:
-	$(ANDROID_RUN) tools/android/build.sh aar
+	$(ANDROID_RUN) tools/android/build.sh aar $(if $(filter android-emulator,$(GITHUB_JOB)),android/amd64)
 
 android-app android-check android-apk:
 	$(ANDROID_RUN) tools/android/build.sh $(@:android-%=%)

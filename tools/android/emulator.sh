@@ -142,10 +142,12 @@ nonblack() {
 }
 
 instrumentation() {
+  local half=()
+  [ -z "${HALF:-}" ] || half=(-e numShards 2 -e shardIndex $((HALF - 1)))
   "$ADB" install -r -t -g "$APK_DIR/debug/app-debug.apk" > /dev/null
   "$ADB" install -r -t "$APK_DIR/androidTest/debug/app-debug-androidTest.apk" > /dev/null
   "$ADB" logcat -c
-  "$ADB" shell am instrument -w -r -e screenshots true "$RUNNER" | tr -d '\r' > "$OUT/instrumentation.txt" || true
+  "$ADB" shell am instrument -w -r -e screenshots true "${half[@]}" "$RUNNER" | tr -d '\r' > "$OUT/instrumentation.txt" || true
   "$ADB" logcat -d > "$OUT/logcat-instrumentation.txt"
   mkdir -p "$OUT/screens"
   "$ADB" pull "/sdcard/Android/data/$PKG/files/screens/." "$OUT/screens" > /dev/null 2>&1 || true
@@ -217,8 +219,10 @@ run_test() {
   local rc=0
   echo "== instrumentation tests"
   instrumentation || rc=1
-  echo "== smoke test"
-  smoke || rc=1
+  if [ "${HALF:-1}" = 1 ]; then
+    echo "== smoke test"
+    smoke || rc=1
+  fi
   echo "results in android/app/build/emulator/"
   return $rc
 }

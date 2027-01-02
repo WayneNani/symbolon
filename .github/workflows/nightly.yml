@@ -11,8 +11,8 @@ name: nightly
 
 on:
   schedule:
-    - cron: "17 2 * * *"
-    - cron: "47 3 * * 0" # weekly: everything, also on unchanged code
+    - cron: "17 19 * * *" # GitHub starts it hours later (docs/ci.md)
+    - cron: "47 20 * * 6" # weekly: everything, also on unchanged code
   workflow_dispatch:
     inputs:
       fuzztime:
@@ -112,7 +112,7 @@ jobs:
           SCHEDULE: ${{ github.event.schedule }}
           BRANCH: ${{ github.ref_name }}
         run: |
-          if [ "$EVENT" != schedule ] || [ "$SCHEDULE" = "47 3 * * 0" ]; then
+          if [ "$EVENT" != schedule ] || [ "$SCHEDULE" = "47 20 * * 6" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           last="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?branch=$BRANCH&status=success&per_page=1" \
@@ -150,6 +150,7 @@ jobs:
     timeout-minutes: 150
     strategy:
       fail-fast: false
+      max-parallel: 5 # leaves runners for pull requests, like the one of fuzz
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     env:
@@ -250,6 +251,7 @@ jobs:
     timeout-minutes: ${{ matrix.job.timeout }}
     strategy:
       fail-fast: false
+      max-parallel: 5
       matrix:
         job: ${{ fromJSON(needs.fuzz-jobs.outputs.jobs) }}
     env:
@@ -547,7 +549,7 @@ jobs:
   # inputs (images, Go modules, npm packages, the Debian snapshot) can no longer be fetched or no longer give the
   # same result.
   rebuild-release:
-    if: ${{ github.event_name != 'schedule' || github.event.schedule == '47 3 * * 0' }}
+    if: ${{ github.event_name != 'schedule' || github.event.schedule == '47 20 * * 6' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

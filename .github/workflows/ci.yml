@@ -150,10 +150,14 @@ jobs:
       - name: Tests with race detector
         run: make race-rest
 
-  # internal/vaultapp under the race detector: its tests use one core, so four shards run at the same time.
-  race-vaultapp:
+  # internal/vaultapp under the race detector: its tests use one core, so each half runs two parts at the same time.
+  race-vaultapp-part:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     env:
       TMPDIR: /dev/shm
     steps:
@@ -165,7 +169,19 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Tests with race detector (vaultapp)
-        run: make race-vaultapp
+        run: make race-vaultapp HALF=${{ matrix.half }}
+
+  # The ruleset of main requires this name: green only if both halves are.
+  race-vaultapp:
+    if: ${{ !cancelled() }}
+    needs: race-vaultapp-part
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Both halves passed
+        env:
+          RESULT: ${{ needs.race-vaultapp-part.result }}
+        run: test "$RESULT" = success
 
   # cmd/symbolon under the race detector in four parts of about the same length (Makefile, SECONDS_cmd/symbolon).
   race-cli:
@@ -553,12 +569,17 @@ jobs:
   # Emulator tests (OI-87, docs/android.md "Emulator-Tests"): builds the debug and the test APK and runs them on a
   # headless emulator (AOSP system image android-37.0 x86_64, pinned with SHA-256 in tools/android/emulator.sh) with
   # KVM, which the Ubuntu runners offer. Instrumentation tests (Compose UI with the accessibility checks,
-  # FLAG_SECURE, manifest) and the smoke test (launch, black screen capture, crashes, StrictMode).
-  android-emulator:
+  # FLAG_SECURE, manifest) and the smoke test (launch, black screen capture, crashes, StrictMode). Two halves of the
+  # instrumentation tests, the first one with the smoke test.
+  android-emulator-part:
     needs: changes
     if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -579,13 +600,25 @@ jobs:
         run: make android-emulator-image PODMAN=podman
       # No container limits: the runner is a VM of its own, and rootless Podman there may lack the cgroup controllers.
       - name: Instrumentation and smoke tests
-        run: make android-emulator-test PODMAN=podman ANDROID_EMU_LIMITS=
+        run: make android-emulator-test PODMAN=podman ANDROID_EMU_LIMITS= HALF=${{ matrix.half }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: android-emulator-results
+          name: android-emulator-results-${{ matrix.half }}
           path: android/app/build/emulator/
           retention-days: 14
+
+  # The ruleset of main requires this name: green only if both halves are.
+  android-emulator:
+    if: ${{ !cancelled() && needs.changes.outputs.android == 'true' }}
+    needs: [changes, android-emulator-part]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Both halves passed
+        env:
+          RESULT: ${{ needs.android-emulator-part.result }}
+        run: test "$RESULT" = success
 
   # macOS and Windows desktop builds are not set up in CI yet (OI-71: a Mac runner, signing, the Windows key store).
   # Until then this job only checks that the platform-independent client packages of the app compile for both systems.
@@ -742,9 +775,9 @@ jobs:
   # Slow tests are a defect (docs/engineering.md, testing standard 12): a job of a pull request that takes more than 8
   # minutes gets a warning, one with more than 12 fails this job. needs lists every other job (TestRuntimeJob).
   runtime:
-    needs: [changes, go, race-core, race, race-vaultapp, race-cli, runtimesecret, gates, gates-rest, testgen,
+    needs: [changes, go, race-core, race, race-vaultapp-part, race-vaultapp, race-cli, runtimesecret, gates, gates-rest, testgen,
       mutation-diff-part, mutation-diff, server-db, server-gates, ssh-interop, lint, ui, desktop-linux, android,
-      android-emulator, desktop-cross, share, extension, extension-e2e, repo-hygiene]
+      android-emulator-part, android-emulator, desktop-cross, share, extension, extension-e2e, repo-hygiene]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

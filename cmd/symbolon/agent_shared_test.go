@@ -87,6 +87,9 @@ func TestAgentInSharedVault(t *testing.T) {
 			writeRaw(t, b, "ci", p)
 		}
 		a.must("", append(rm, "--vault", "ci")...)
+		if rm[0] == "item" && len(rm) == 3 {
+			a.fail("cannot be restored", "", "trash", "restore", "other", "--vault", "ci")
+		}
 	}
 	w.onSleep = func() bool {
 		id := requestLine.FindStringSubmatch(a.must("", "agent", "list"))
@@ -116,6 +119,8 @@ func TestAgentInSharedVault(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("register: %+v", r)
 	}
+	a.must("", "item", "edit", "bot2", "--vault", "ci", "--tag", "seen")
+	a.fail("cannot be restored", "", "item", "restore", "bot2", "--rev", "0", "--vault", "ci")
 	a.must("", "item", "rm", "bot2", "--vault", "ci", "--purge", "--yes") // her own record takes the machine along
 	m.fail("not found", "", "agent", "request", "--host", "api.example.org", "t")
 	hasAll(t, "bob's agent", b.must("", "item", "list", "--vault", "ci"), "bot")

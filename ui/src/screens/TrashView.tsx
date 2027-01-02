@@ -96,16 +96,18 @@ function TrashList({ items, vaults, onChanged }: { items: TrashedItem[]; vaults:
               </span>
             </div>
             {!item.writable && <Badge>{t('trash.readOnly')}</Badge>}
-            <Button
-              size="sm"
-              disabled={!item.writable}
-              aria-label={t('trash.restoreLabel', { title: item.title })}
-              onClick={() => {
-                restore(item);
-              }}
-            >
-              {t('trash.restore')}
-            </Button>
+            {item.type !== 'agent' && (
+              <Button
+                size="sm"
+                disabled={!item.writable}
+                aria-label={t('trash.restoreLabel', { title: item.title })}
+                onClick={() => {
+                  restore(item);
+                }}
+              >
+                {t('trash.restore')}
+              </Button>
+            )}
             <Button
               size="sm"
               variant="danger"

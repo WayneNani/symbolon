@@ -185,6 +185,7 @@ export const de = {
   'error.broken-heads':
     'Der Server liefert für diesen Tresor Änderungen, die der Prüfung nicht standhalten. Der Vorgang wurde nicht abgeschlossen. Wolltest du jemandem den Zugriff entziehen: Schreiben kann die Person am Server nicht mehr, lesen aber noch. Was offen ist, steht bei den Meldungen.',
   'error.write-lost': 'Dieser Tresor nimmt keine Änderungen von dir mehr an. Es wurde nichts gespeichert.',
+  'error.agent-restore': 'Ein KI-Agent lässt sich nicht wiederherstellen. Richte ihn neu ein.',
   'error.key-pending':
     'Der Tresor bekommt gerade einen neuen Schlüssel, und dieses Gerät hat ihn noch nicht. Es wurde nichts gespeichert. Bitte versuche es gleich noch einmal.',
   'error.vault-busy':

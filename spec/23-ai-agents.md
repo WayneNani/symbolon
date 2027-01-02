@@ -107,7 +107,8 @@ AgentBroker = { machine: id,                     # the symbolon-broker's machine
   any more. A client that trashes or deletes a live record whose accepted revision its own account wrote first revokes the
   machine at the server, unless the server lists it as revoked, and leaves the record as it is if that fails: only the
   end of the machine reaches an approval that is still open (PX-21), and while the record is live the user sees the agent
-  and can repeat what broke off. A record restored from the trash does not bring the machine back.
+  and can repeat what broke off. A revoked machine does not come back, so clients
+  do not restore an agent record (04 TR-2, HI-8): the user sets the agent up again.
   - The other members of a shared vault write there too, and a record can name any machine. So trashing or deleting a record
     that another account wrote last ends no machine, nor does deleting one from the trash: its revision says who moved it
     there, not whose record it was, and a machine of the own account ended at that moment. No client deletes a record

@@ -3,6 +3,7 @@ package devicelayer
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/WayneNani/symbolon/core/agent"
@@ -136,6 +137,19 @@ func (s *Session) EndAgent(ctx context.Context, m Machines, vault, item logs.ID)
 	}
 	_, err := endMachine(ctx, m, p)
 	return err
+}
+
+// ErrAgentRestore: a restore would write an agent record.
+var ErrAgentRestore = errors.New("an AI agent cannot be restored: set it up again")
+
+// Restore makes p, which a restore is about to write, live: out of the trash (04 TR-2) or from an older version (HI-8). It refuses
+// an agent record, because the server does not take its machine back (23 AG-5).
+func Restore(p *items.Plain) error {
+	if isAgent(p) {
+		return ErrAgentRestore
+	}
+	p.Trashed = 0
+	return nil
 }
 
 // endMachine revokes the machine of an agent record; it reports whether the server accepted it until then.

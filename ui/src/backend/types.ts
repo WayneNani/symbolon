@@ -350,7 +350,7 @@ export interface ItemDetail {
 export interface TrashedItem {
   id: string;
   vaultId: string;
-  type: ItemType | null;
+  type: ItemType | 'agent' | null;
   title: string;
   /** ISO 8601 timestamp of the move to the trash. */
   trashedAt: string;
@@ -1075,6 +1075,8 @@ export const ERROR_CODES = [
   'write-lost',
   /** The new vault key after a removal has not arrived yet. Nothing was saved; try again. */
   'key-pending',
+  /** An AI agent is not restored, but set up again (spec/23 AG-5). */
+  'agent-restore',
   /** Other devices changed the vault during every attempt. Nothing was saved; try again. */
   'vault-busy',
   /** The policy of the vault's org allows no copies into another vault (`saveToPersonal`). */

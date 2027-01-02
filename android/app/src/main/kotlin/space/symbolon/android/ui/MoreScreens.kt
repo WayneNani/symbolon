@@ -362,9 +362,11 @@ fun TrashScreen(state: UiState, vm: AppViewModel) {
                     Small("nur lesen")
                 } else {
                     Row {
-                        TextButton(onClick = { vm.restoreItem(t.id) }, enabled = !state.busy,
-                            modifier = Modifier.semantics { contentDescription = "„$title“ wiederherstellen" },
-                        ) { Text("Wiederherstellen") }
+                        if (t.type != "agent") { // set up again instead (spec/23 AG-5)
+                            TextButton(onClick = { vm.restoreItem(t.id) }, enabled = !state.busy,
+                                modifier = Modifier.semantics { contentDescription = "„$title“ wiederherstellen" },
+                            ) { Text("Wiederherstellen") }
+                        }
                         TextButton(onClick = { vm.askPurge(t.id) }, enabled = !state.busy,
                             modifier = Modifier.semantics { contentDescription = "„$title“ endgültig löschen" },
                         ) { Text("Endgültig löschen") }

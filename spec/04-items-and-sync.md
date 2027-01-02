@@ -601,7 +601,8 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
   seconds (≥ 1), attachments carried over (AT-4). The trash state is inside the ciphertext: the server cannot tell
   a trashed item from a live one (G10). Items in the trash are hidden from lists, search and autofill and shown only
   in the trash view; their content stays readable for restore.
-- TR-2 (restore): a revision `rev + 1` without `trashed`, otherwise unchanged.
+- TR-2 (restore): a revision `rev + 1` without `trashed`, otherwise unchanged. An agent record is not restored, neither from the
+  trash nor from an older version (HI-8): the server does not take its machine back (23 AG-5).
 - TR-3 (retention): an item may be purged by its writers at any time and **should** be purged by any writer's
   client once `now ≥ trashed + 30 days`: by the apps after every successful sync, by the CLI in `trash purge` without arguments.
   - Only in vaults that this sync brought up to date and the device may write (TR-6): not on an unconfirmed or forked device, not on

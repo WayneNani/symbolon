@@ -1851,6 +1851,7 @@ class AppViewModel(
                     "anderes Gerät. Hat keins eine Kopie, hilft nur, das Gerät neu zu koppeln oder einen neuen Tresor anzulegen."
             ErrorCode.WRITE_LOST ->
                 "Dieser Tresor nimmt keine Änderungen von dir mehr an. Es wurde nichts gespeichert."
+            ErrorCode.AGENT_RESTORE -> "Ein KI-Agent lässt sich nicht wiederherstellen. Richte ihn neu ein."
             ErrorCode.KEY_PENDING ->
                 "Der Tresor bekommt gerade einen neuen Schlüssel, und dieses Gerät hat ihn noch nicht. Es wurde nichts " +
                     "gespeichert. Bitte versuche es gleich noch einmal."

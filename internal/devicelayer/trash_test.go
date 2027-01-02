@@ -113,6 +113,15 @@ func TestPurgeExpiredRace(t *testing.T) {
 	}
 }
 
+// TestRestore (04 TR-2, 23 AG-5): an agent record is not restored.
+func TestRestore(t *testing.T) {
+	note, record := trashedNote("one"), agentRecord("agent", 1, trashedAt)
+	must(t, Restore(note))
+	if err := Restore(record); note.Trashed != 0 || !errors.Is(err, ErrAgentRestore) || record.Trashed != trashedAt {
+		t.Fatalf("%v: %d and %d", err, note.Trashed, record.Trashed)
+	}
+}
+
 // TestPurgeRights (04 TR-3, TR-6): a device that may not write, or an account that lost the right, asks the server nothing.
 func TestPurgeRights(t *testing.T) {
 	w := newWorld(t)

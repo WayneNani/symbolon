@@ -5,6 +5,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Older versions of an item (spec 04 HI-8, HI-9; OI-61), as the CLI's `item restore --rev` and `item download --rev`:
@@ -67,9 +68,9 @@ func (s *session) restoreVersion(ctx context.Context, id string, rev uint64) err
 			return nil, err
 		}
 		q := *p
-		q.Attachments, q.Trashed, q.PwChanged = carried, 0, e.plain.PwChanged
+		q.Attachments, q.PwChanged = carried, e.plain.PwChanged
 		q.StampPassword(e.plain, now)
-		return &q, nil
+		return &q, devicelayer.Restore(&q)
 	})
 }
 

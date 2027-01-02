@@ -200,7 +200,9 @@ func trashRestore(ctx context.Context, e *env, args []string) error {
 			return nil, err
 		}
 		q := *cp
-		q.Trashed = 0
+		if err := devicelayer.Restore(&q); err != nil {
+			return nil, err
+		}
 		return carryAttachments(k, cur, &q)
 	})
 	if err != nil {

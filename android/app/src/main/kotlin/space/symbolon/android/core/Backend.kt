@@ -1458,6 +1458,9 @@ enum class ErrorCode(val code: String) {
     /** The new vault key after a removal has not arrived yet; nothing was saved, try again. */
     KEY_PENDING("key-pending"),
 
+    /** An AI agent is not restored, but set up again (spec/23 AG-5). */
+    AGENT_RESTORE("agent-restore"),
+
     /** Other devices changed the vault during every attempt; nothing was saved, try again. */
     VAULT_BUSY("vault-busy"),
 

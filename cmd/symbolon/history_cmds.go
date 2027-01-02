@@ -12,6 +12,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/core/text"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // History and diff (spec/04 §6, docs/cli.md): the previous revisions of an item, verified through the revision
@@ -321,9 +322,9 @@ func itemRestore(ctx context.Context, e *env, args []string) error {
 			return nil, err
 		}
 		q := *p
-		q.Attachments, q.Trashed, q.PwChanged = carried, 0, cp.PwChanged
+		q.Attachments, q.PwChanged = carried, cp.PwChanged
 		q.StampPassword(cp, now)
-		return &q, nil
+		return &q, devicelayer.Restore(&q)
 	})
 	if err != nil {
 		return err

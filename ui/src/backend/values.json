@@ -38,6 +38,7 @@
   ],
   "errorCodes": [
     "account-open",
+    "agent-restore",
     "broken-heads",
     "cancelled",
     "changed",

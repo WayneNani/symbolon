@@ -101,6 +101,15 @@ describe('TrashView', () => {
     expect(await screen.findByText('Privat · gelöscht am 17.11.2026')).toBeTruthy();
   });
 
+  it('offers no restore for an AI agent', async () => {
+    await openTrash({}, (backend) => {
+      const list = backend.listTrash.bind(backend);
+      vi.spyOn(backend, 'listTrash').mockImplementation(async () => (await list()).map((item) => ({ ...item, type: 'agent' })));
+    });
+    expect(await screen.findByRole('button', { name: '„Alter Router“ endgültig löschen' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /wiederherstellen$/ })).toBeNull();
+  });
+
   it('works without vault names', async () => {
     await openTrash({}, (backend) => {
       backend.setFailure('getOverview', 'unavailable');

@@ -338,11 +338,11 @@ func (s *session) setTrashed(ctx context.Context, id string, trash bool) error {
 		if err != nil {
 			return nil, err
 		}
-		q.Trashed = 0
 		if trash {
 			q.Trashed = now
+			return q, nil
 		}
-		return q, nil
+		return q, devicelayer.Restore(q)
 	})
 }
 

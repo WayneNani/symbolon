@@ -299,11 +299,15 @@ func TestAgentList(t *testing.T) {
 	if list, err := x.b.ListItems(ListQuery{Scope: ListScope{Kind: "all"}}); err != nil || slices.ContainsFunc(list, hidden) {
 		t.Fatalf("a record in the trash is in the list: %+v %v", list, err)
 	}
-	// Back from the trash the record is listed, and the server refuses the agent all the same.
-	must(t, x.b.RestoreItem(a.ID))
+	// A live record whose machine the server refuses is listed as revoked.
+	record := agentPlain(id, 0)
+	record.Agent.Secrets[0].Item = items.ID(mustKey(t, a.Secrets[0].ItemID).item)
+	w.phone.put(w.phone.personal(), logs.NewID(), record)
+	x.syncs()
 	if got, err = x.b.GetAgents(); err != nil || len(got) != 2 || got[0].State != "revoked" {
-		t.Fatalf("restored: %+v %v", got, err)
+		t.Fatalf("without its machine: %+v %v", got, err)
 	}
+	a = got[0]
 	if err := x.b.RevokeAgent(hexOf(w.phone.personal()) + ":" + hexOf(logs.NewID())); !errors.Is(err, CodeNotFound) {
 		t.Fatalf("no such item: %v", err)
 	}

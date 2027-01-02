@@ -198,8 +198,8 @@ anderen Tresor wird abgelehnt, weil Anfragen dann mehrdeutig wären (AG-6a).
 auch, wonach jeder fragen darf. Widerrufen sperrt zuerst die Maschine am Server und legt dann den Eintrag in den
 Papierkorb; dasselbe geschieht, wenn du den Eintrag in der CLI löschst und ihn zuletzt selbst gespeichert hast. Einen Eintrag, den
 in einem geteilten Tresor jemand anderes zuletzt geändert hat, kannst du löschen, ohne dass eine Maschine endet. Eine Freigabe, die noch läuft, beendet der Proxy
-in der Regel innerhalb von 5 Minuten, ohne Verbindung zum Server nach höchstens einer Stunde. Aus dem Papierkorb
-zurückgeholt bleibt der Agent widerrufen: neu einrichten. Werte, die ein Agent im Klartext bekommen hat, kennt er weiter:
+in der Regel innerhalb von 5 Minuten, ohne Verbindung zum Server nach höchstens einer Stunde. Wiederherstellen
+lässt sich ein Agent nicht, weder aus dem Papierkorb noch aus einer alten Version: Richte ihn neu ein. Werte, die ein Agent im Klartext bekommen hat, kennt er weiter:
 ändern.
 
 ### 4. Den Proxy starten

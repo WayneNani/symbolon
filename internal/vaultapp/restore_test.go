@@ -101,6 +101,37 @@ func TestRestoreVersion(t *testing.T) {
 	wantCode(t, x.b.RestoreVersion(id, 1), CodeLocked)
 }
 
+// TestRestoreAgent (04 TR-2, HI-8; 23 AG-5): an agent record comes back neither from the trash nor from an older version, whoever
+// wrote it or moved it to the trash.
+func TestRestoreAgent(t *testing.T) {
+	f := newFamily(t)
+	x := f.desk()
+	x.pair()
+	old := uint64(f.clock.Now().Unix()) - 86400
+	own, trashed, foreign := key{f.secrets, logs.NewID()}, key{f.shared, logs.NewID()}, key{f.shared, logs.NewID()}
+	f.phone.put(own.vault, own.item, agentPlain(logs.ID{1}, 0))
+	f.phone.put(own.vault, own.item, agentPlain(logs.ID{2}, 0))
+	f.bob.put(trashed.vault, trashed.item, agentPlain(logs.ID{3}, old))
+	f.bob.put(foreign.vault, foreign.item, agentPlain(logs.ID{4}, 0))
+	x.syncs()
+	refused := func(err error) {
+		t.Helper()
+		if codeOf(err) != CodeAgentRestore {
+			t.Fatal(err)
+		}
+	}
+	refused(x.b.RestoreVersion(itemID(own), 0))
+	must(t, x.b.MoveToTrash(itemID(own)))
+	must(t, x.b.MoveToTrash(itemID(foreign)))
+	heads := f.heads(f.secrets) + f.heads(f.shared)
+	for _, k := range []key{own, trashed, foreign} {
+		refused(x.b.RestoreItem(itemID(k)))
+	}
+	if x.inBin() != 3 || f.heads(f.secrets)+f.heads(f.shared) != heads {
+		t.Fatalf("%d in the trash", x.inBin())
+	}
+}
+
 // TestRestoreUnsupported: a version of a type this client does not know is neither restored nor read.
 func TestRestoreUnsupported(t *testing.T) {
 	w := newWorld(t)

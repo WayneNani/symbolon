@@ -129,11 +129,11 @@ func TestAgentFlow(t *testing.T) {
 	if out := a.must("", "agent", "list"); strings.Contains(out, "claude-ci") {
 		t.Fatalf("revoked agent listed: %q", out)
 	}
-	a.must("", "trash", "restore", "claude-ci")
-	restored := a.must("", "agent", "list")
-	hasAll(t, "restored", restored, "revoked")
-	_, id, _ := strings.Cut(restored, "Agent claude-ci  machine ")
-	a.must("", "agent", "revoke", id[:8]) // the machine is gone already: only the record goes
+	a.fail("cannot be restored", "", "trash", "restore", "claude-ci")
+	writeRaw(t, a, "", &items.Plain{Type: items.TypeAgent, Title: "claude-ci", Agent: &items.AgentRecord{ID: items.ID{7},
+		Kid: make([]byte, 32), Secrets: []items.AgentSecret{{Handle: "h", Item: items.ID{1}, Hosts: []string{"a.example.org"}}}}})
+	hasAll(t, "without a machine", a.must("", "agent", "list"), "Agent claude-ci  machine ", "revoked")
+	a.must("", "agent", "revoke", shortID(logs.ID{7})) // there is no machine: only the record goes
 	m.fail("", "", "agent", "request", "--host", "api.example.org", "forgejo")
 	a.fail("0 agents match", "", "agent", "revoke", "claude-ci")
 }

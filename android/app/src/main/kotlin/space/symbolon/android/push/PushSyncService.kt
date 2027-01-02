@@ -13,6 +13,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Bundle
 import kotlin.concurrent.thread
 import space.symbolon.android.SymbolonApp
 import space.symbolon.android.core.AgentHint
@@ -44,7 +45,7 @@ object PushSync {
         } catch (_: BackendException) {
             null
         }
-        return PushOutcome(false, open?.let { AgentHint(it.agent, it.secret, it.destination, it.purpose) })
+        return PushOutcome(false, open?.let { AgentHint(it.agent, it.secret, it.destination, it.purpose, it.confirm) })
     }
 
     private fun hinted(backend: VaultBackend, store: PushStore): AgentHint? {
@@ -173,11 +174,12 @@ object LockedNotification {
 /**
  * The notification of an agent request (spec/23 §5, spec/17 NT-24): which agent asks for what and why. A lock screen
  * that hides sensitive content shows a fixed text without any of it. Fixed id, no action: tapping opens the app at the
- * approval screen (after unlocking). It disappears with the unlock, when the approval screen shows a request and when
- * the request has expired.
+ * approval screen (after unlocking). The app reads the code back ([confirm]) to show that request first, so the
+ * notification stays until the approval screen took it over, also after a tap, or until the request has expired.
  */
 object AgentNotification {
     private const val CHANNEL = "agents"
+    private const val CONFIRM = "space.symbolon.android.confirm"
     private const val ID = 2
     private const val LIFETIME_MS = 10L * 60 * 1000 // the server keeps a request that long (AG-8)
 
@@ -194,18 +196,27 @@ object AgentNotification {
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(open)
-            .setAutoCancel(true)
         val text = Texts.agentNotificationText(request)
         val n = builder(Texts.agentNotificationTitle(request), text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPublicVersion(builder("Symbolon", Texts.AGENT_NOTIFICATION).build())
             .setTimeoutAfter(LIFETIME_MS)
+            .addExtras(Bundle().apply { putString(CONFIRM, request.confirm) })
             .build()
         nm.notify(ID, n)
     }
 
+    /** The confirmation code in the notification on display, null without one. Only this app can post it. */
+    fun confirm(context: Context): String? = context.getSystemService(NotificationManager::class.java)
+        ?.activeNotifications?.firstOrNull { it.id == ID }?.notification?.extras?.getString(CONFIRM)
+
     fun cancel(context: Context) {
         context.getSystemService(NotificationManager::class.java)?.cancel(ID)
+    }
+
+    /** Takes the notification back if it still names the request with this [code]; a newer one stays. */
+    fun cancel(context: Context, code: String) {
+        if (confirm(context) == code) cancel(context)
     }
 }

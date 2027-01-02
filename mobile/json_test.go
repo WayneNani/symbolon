@@ -115,15 +115,19 @@ func TestSamples(t *testing.T) {
 	}
 }
 
-// resultOf returns the type of the vaultapp call x.b.Get… whose result the method f returns.
+// resultOf returns the type of the vaultapp call x.b.Get…, or of the field of a result of vaultapp, that the method f returns.
 func resultOf(t *testing.T, f *ast.FuncDecl) reflect.Type {
 	var out reflect.Type
+	recv := map[string]reflect.Type{"App": reflect.TypeFor[App](), "PasskeyCreation": reflect.TypeFor[PasskeyCreation]()}[f.Recv.List[0].Type.(*ast.StarExpr).X.(*ast.Ident).Name]
 	ast.Inspect(f, func(n ast.Node) bool {
 		if s, ok := n.(*ast.SelectorExpr); ok {
 			if layer, ok := s.X.(*ast.SelectorExpr); ok {
-				field, _ := reflect.TypeFor[App]().FieldByName(layer.Sel.Name)
-				m, _ := field.Type.MethodByName(s.Sel.Name)
-				out = m.Type.Out(0)
+				field, _ := recv.FieldByName(layer.Sel.Name)
+				if m, ok := field.Type.MethodByName(s.Sel.Name); ok {
+					out = m.Type.Out(0)
+				} else if v, ok := field.Type.Elem().FieldByName(s.Sel.Name); ok {
+					out = v.Type
+				}
 			}
 		}
 		return true

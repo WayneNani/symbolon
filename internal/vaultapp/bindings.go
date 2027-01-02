@@ -295,6 +295,11 @@ func (b *Bindings) RemoveAttachment(itemID, attachmentID string) error {
 	return b.write(func(ctx context.Context, s *session) error { return s.removeAttachment(ctx, itemID, attachmentID) })
 }
 
+// RemovePasskey writes a revision without the passkey for the website; the website and the history keep it (29, 04 HI-8).
+func (b *Bindings) RemovePasskey(itemID string) error {
+	return b.write(func(ctx context.Context, s *session) error { return s.removePasskey(ctx, itemID) })
+}
+
 // ListTrash lists the items in the trash, most recently trashed first.
 func (b *Bindings) ListTrash() ([]TrashedItem, error) {
 	return on(b, func(_ context.Context, s *session) ([]TrashedItem, error) {

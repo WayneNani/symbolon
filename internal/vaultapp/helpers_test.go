@@ -213,6 +213,8 @@ type memNet struct {
 	noLogs   []logs.ID
 	purgeErr error // answers every PurgeItem
 	noHeads  logs.ID
+	// headLost is what the app sees of a head that the server took.
+	headLost error
 	// orgRoleErr fails every change of a server-side role in an org, after the entry it follows (05 SH-9); vaultRoleErr
 	// fails those in a vault from the next log append on.
 	orgRoleErr, vaultRoleErr error
@@ -499,7 +501,10 @@ func (c *memConn) PutHead(ctx context.Context, v logs.ID, h sync.HeadAppend) err
 	if c.n.onPutHead != nil {
 		c.n.onPutHead()
 	}
-	return c.Session.PutHead(ctx, v, h)
+	if err := c.Session.PutHead(ctx, v, h); err != nil {
+		return err
+	}
+	return c.n.headLost
 }
 
 func (c *memConn) PutBlobs(ctx context.Context, v logs.ID, b ...sync.BlobData) error {

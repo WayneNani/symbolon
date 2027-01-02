@@ -296,6 +296,9 @@ func TestLimiterBounds(t *testing.T) {
 	if !d.Full(t0) {
 		t.Fatal("over-full window")
 	}
+	if d.Idle(t0.Add(59*time.Second)) || !d.Idle(t0.Add(time.Minute)) {
+		t.Fatal("idle")
+	}
 	// drop forgets events at or beyond the longest window.
 	l.Add(t0.Add(30 * time.Minute))
 	l.Full(t0.Add(time.Hour))

@@ -111,6 +111,14 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Symbolon.Translucent" />
 
+        <!-- Saving a passkey of a website (spec/29): started only by the provider's PendingIntent. -->
+        <activity
+            android:name=".credentials.PasskeyActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- androidx.profileinstaller (through Compose) adds an exported receiver for adb, protected by DUMP; the
              app keeps no exported component it does not need. Profiles are still installed at start-up. -->
         <receiver
@@ -154,7 +162,7 @@
                 android:resource="@xml/autofill_service" />
         </service>
 
-        <!-- Credential Manager provider, passwords only; bound only by the system. -->
+        <!-- Credential Manager provider for passwords and passkeys; bound only by the system. -->
         <service
             android:name=".credentials.SymbolonCredentialService"
             android:enabled="true"

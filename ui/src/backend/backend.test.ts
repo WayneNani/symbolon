@@ -706,6 +706,18 @@ describe('FakeBackend attachments', () => {
     await expect(fake.removeAttachment('insurance', 'nope')).rejects.toMatchObject({ code: 'not-found' });
   });
 
+  it('removes a passkey once and keeps it in the history', async () => {
+    const fake = backend();
+    const { versions, title } = await fake.getItem('forgejo');
+    await fake.removePasskey('forgejo');
+    expect(await fake.getItem('forgejo')).toMatchObject({ passkey: null, title, versions: versions + 1 });
+    expect((await fake.getDiff('forgejo', versions, versions + 1)).map((e) => `${e.path}:${e.kind}`)).toEqual(['passkey:removed']);
+    expect((await fake.listItems(query({ filter: 'passkey' }))).map((item) => [item.title, item.badges])).toEqual([
+      ['Bank', expect.arrayContaining(['passkey'])],
+    ]);
+    await expect(fake.removePasskey('forgejo')).rejects.toMatchObject({ code: 'not-found' });
+  });
+
   it('refuses attachments for read-only vaults, TOTP items and unknown types', async () => {
     const fake = backend();
     await expect(fake.addAttachment('netflix')).rejects.toMatchObject({ code: 'invalid' });

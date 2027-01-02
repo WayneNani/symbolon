@@ -165,7 +165,7 @@ only which parser the worker runs; the parser checks the format again.
   `agent`, without attachment references, trash marker or password time (the writer sets `pw_changed`, IT-14),
   without a tag that starts with `symbolon:`, with attachments that its type allows and whose names and media types
   are 1…255 bytes of NFC text; a file item needs at least one attachment; an ssh-key item must load (09 SA-3, SA-5,
-  within the SA-3 limits) and a passkey's private key must be a PKCS#8 P-256, P-384, P-521 or Ed25519 key. The worker
+  within the SA-3 limits) and a passkey's private key must be a PKCS#8 P-256 or Ed25519 key (29 PA-2). The worker
   applies these checks to skip what the parent would refuse; the parent applies them again to every record
   (`importer.Validate`), because it does not trust the worker. An invalid item is skipped with a reason; it never
   stops the import of the others. The worker only proposes; the parent decides. An import brings data, never grants
@@ -203,7 +203,9 @@ only which parser the worker runs; the parser checks the format again.
   only with its private key (PKCS#8, IE-9), its credential id, its user handle and its RP id unchanged (the RP id is
   never derived from a URL). A passkey without private key material (1Password, which does not export it, or a
   truncated record) is skipped with the reason "passkey without private key"; the rest of the item is imported.
-  CXF passkeys with a non-zero counter are not exported by conforming exporters; an imported counter is kept.
+  CXF passkeys with a non-zero counter are not exported by conforming exporters; an imported counter is kept
+  (29 PA-6). A KeePassXC passkey whose `KPEX_PASSKEY_FLAG_BE` is absent or not 1 was registered as not backup-eligible
+  and gets `device_bound` (29 PA-4).
 - IE-14 (SSH keys): key text in OpenSSH or PEM format is kept as is (09 SA-4); a PuTTY PPK file (v2: SHA-1 key
   derivation and HMAC-SHA-1, v3: Argon2 and HMAC-SHA-256; AES-256-CBC or unencrypted; RSA, ECDSA, Ed25519) is
   verified (MAC first, then the private key against the public key) and converted to the unencrypted OpenSSH format;
@@ -292,7 +294,8 @@ only which parser the worker runs; the parser checks the format again.
   `exporterRpId` `symbolon.space` (the identifier of the exporting provider, the program, not a passkey RP ID: it stays
   the same for accounts with a per-deployment RP ID, 02 §13), one account (id = account id, username = handle), one
   collection per vault, every live item (not in the trash, no tombstones, no directory records) with credentials: login
-  → `basic-auth` (+ `totp`, `passkey` with the stored PKCS#8 key, counter 0 only), note → `note`, card → `credit-card`,
+  → `basic-auth` (+ `totp`, `passkey` with the stored PKCS#8 key; one with a counter or `device_bound` is reported and
+  left out, CXF cannot carry either), note → `note`, card → `credit-card`,
   identity → `person-name` (given, surname) and `address` (streetAddress), ssh-key → `ssh-key` (PKCS#8; an encrypted key
   is decrypted with the item's passphrase, the comment comes from the public key field, a key that does not load is
   reported and left out), api-key → `api-key`, totp → `totp`, notes → `note`, remaining fields → one `custom-fields`

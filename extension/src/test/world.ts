@@ -1,7 +1,7 @@
 /** The background with a fake browser, a fake app and the jsdom document as the active tab, for the service tests. */
 import { expect } from 'vitest';
 import type { Api, ContentRequest, PairingStore, Tab } from '../background/api';
-import { Background, type PopupState } from '../background/service';
+import { Background, type Deps, type PopupState } from '../background/service';
 import { answer } from '../content/handler';
 import { AppError, type Channel } from '../protocol/channel';
 import type { Pairing } from '../protocol/pairing';
@@ -24,10 +24,16 @@ export class World {
   badges = new Map<number, string>();
   injected = 0;
   pairing: Pairing | null = null;
+  verifies = false;
+  /** The hosts with passkeys switched on. */
+  granted = new Set<string>();
   now = 1_000_000;
   /** What the next channel does: run a pairing, serve, or fail like a missing host. */
   mode: 'pair' | 'serve' | 'no-app' | 'locked' = 'serve';
+  /** What a locked app does with `wake`; "old" is a host that does not know it and ends. */
+  wake: 'awake' | 'denied' | 'busy' | 'never' | 'old' = 'awake';
   typed: ((codeE: string) => string) | undefined;
+  wakes = 0;
   pipes: Pipe[] = [];
   appPairing: Promise<void> = Promise.resolve();
 
@@ -41,6 +47,7 @@ export class World {
       return Promise.resolve();
     },
     toTab: (_id: number, m: ContentRequest) => Promise.resolve(answer(document, fakeLayout(), this.pageOrigin, m)),
+    granted: (host) => Promise.resolve(this.granted.has(host)),
     setBadge: (id, text) => {
       this.badges.set(id, text);
       return Promise.resolve();
@@ -64,6 +71,12 @@ export class World {
     },
     clear: () => {
       this.pairing = null;
+      this.verifies = false;
+      return Promise.resolve();
+    },
+    verifies: () => Promise.resolve(this.verifies),
+    saveVerifies: (v) => {
+      this.verifies = v;
       return Promise.resolve();
     },
   };
@@ -79,8 +92,8 @@ export class World {
         void this.app.serve(pipe, caller).catch(() => undefined);
         break;
       case 'locked':
-        void pipe.takeFromExt().then(() => {
-          pipe.sendToExt({ t: 'error', code: 'locked' });
+        void pipe.takeFromExt().then((m) => {
+          this.locked(pipe, m['t'] === 'wake');
         });
         break;
       default:
@@ -94,16 +107,40 @@ export class World {
     return pipe.ext;
   };
 
-  bg = this.background(this.channel);
+  private locked(pipe: Pipe, wake: boolean): void {
+    if (!wake) {
+      pipe.sendToExt({ t: 'error', code: 'locked' });
+      return;
+    }
+    this.wakes++;
+    switch (this.wake) {
+      case 'awake': // the user unlocked: the session follows on the same connection
+        this.mode = 'serve';
+        pipe.sendToExt({ t: 'awake' });
+        void this.app.serve(pipe, caller).catch(() => undefined);
+        break;
+      case 'old':
+        pipe.end();
+        break;
+      case 'never':
+        break;
+      default:
+        pipe.sendToExt({ t: 'error', code: this.wake });
+    }
+  }
+
+  deps = (channel: () => Channel = this.channel): Deps => ({ api: this.api, store: this.store, subtle, random, caller, now: () => this.now, channel });
+
+  bg = new Background(this.deps());
 
   /** A background with other channels, as after a restart of the service worker. */
   background(channel: () => Channel): Background {
-    return new Background({ api: this.api, store: this.store, subtle, random, caller, now: () => this.now, channel });
+    return new Background(this.deps(channel));
   }
 
   constructor() {
     load(page);
-    this.app.answers.set('candidates', { items: [{ id: 'v:1', title: 'Login', username: 'alice', totp: true }] });
+    this.app.answers.set('candidates', { items: [{ id: 'v:1', title: 'Login', username: 'alice', totp: true }], passkey: false, verifies: true });
     this.app.answers.set('login', { username: 'alice', password: 'pw-1' });
     this.app.answers.set('totp', { code: '123456', validFor: 20 });
     this.app.answers.set('save', { id: 'v:2' });

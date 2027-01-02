@@ -46,7 +46,7 @@ SignIn        = { kind: "security-key" | "passkey" | "totp" | "push" | "phone" |
 TOTP          = { secret: bytes, ?algorithm: "SHA1" | "SHA256" | "SHA512", ?digits: 6 | 7 | 8, ?period: uint,
                   ?issuer: text, ?account: text }                 # defaults SHA1, 6 digits, 30 s
 Passkey       = { credential_id: bytes, rp_id: text, user_handle: bytes, ?user_name: text, private_key: bytes,
-                  ?counter: uint }
+                  ?counter: uint, ?device_bound: true }           # device_bound: 29 PA-4
 AttachmentRef = { id: id, name: text, media_type: text, length: uint, chunks: uint, hashes: [hash], key: bytes }  # §4
 SSHRules      = { ?confirm: true, ?hosts: [ { key: bytes, ?ca: true } ], ?namespaces: [text] }  # 09 SA-6, never empty
 AgentRecord   = { id: id, kid: bytes(32), ?expires: uint, secrets: [AgentSecret] }            # 23 §2.2
@@ -78,7 +78,7 @@ AgentSecret   = { handle: text, item: id, ?field: text, hosts: [text], ?plain: t
 - IT-12 (limits, bytes or elements): `type` and field `kind` ≤ 255, `title` ≤ 1024, `urls` ≤ 64 of ≤ 2048 each,
   `fields` ≤ 256 (`label` ≤ 256, `value` ≤ 64 KiB), `notes` bounded by the plaintext limit (IT-2), `tags` ≤ 64 of
   ≤ 128, `attachments` ≤ 64 with unique ids; TOTP `secret` 1…128, `period` ≤ 300, `issuer`/`account` ≤ 256; passkey
-  `credential_id` 1…1023, `rp_id` 1…253, `user_handle` 1…64, `user_name` ≤ 256, `private_key` 1…512;
+  `credential_id` 1…1023, `rp_id` 1…253, `user_handle` 1…64, `user_name` ≤ 256, `private_key` 1…512 (the kinds of key: 29 PA-2);
   attachment `name`/`media_type` 1…255; `signin` ≤ 32, no two equal, `where` ≤ 128. URLs, list entries and `rp_id` are non-empty. `ssh` (09 SA-6): at least one
   rule; `hosts` ≤ 64, each `key` an SSH public key of a 09 SA-2 type; `namespaces` ≤ 16, each 1…64 bytes of
   `a-z A-Z 0-9 @ . _ -`. Key data, passphrase and public key field of an ssh-key item are checked only when the key

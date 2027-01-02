@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentApproval } from '../backend/agent-types';
 import { FakeAgents, sampleAgentRequest } from '../backend/fake-agents';
 import { FakeBackend } from '../backend/fake';
-import { expectAccessible, renderWithBackend } from '../test/helpers';
+import { expectAccessible, renderApp, renderWithBackend } from '../test/helpers';
 import { AGENT_POLL_MS, AgentApprovalDialog, AgentApprovalHost, AgentApprovalMount } from './AgentApprovalDialog';
 import { ARM_MS } from '../lib/useArmed';
 
@@ -21,7 +21,7 @@ function renderDialog(fields: Partial<AgentApproval> = {}) {
   const onAnswer = vi.fn();
   const onClose = vi.fn();
   render(
-    <AgentApprovalDialog request={{ ...request, ...fields }} onAnswer={onAnswer} onClose={onClose} />,
+    <AgentApprovalDialog request={{ ...request, ...fields }} gone={false} failed={false} onAnswer={onAnswer} onClose={onClose} />,
   );
   return { user, onAnswer, onClose };
 }
@@ -153,11 +153,120 @@ async function shown(): Promise<HTMLElement> {
   return dialog;
 }
 
+const second = { ...request, id: 'b'.repeat(32), hash: 'b'.repeat(64), agent: 'second-agent' };
+const GONE = /Die Anfrage ist nicht mehr offen/;
+
+/** The host with a virtual clock. */
+function renderPolled(agents: FakeAgents) {
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+  renderHost(agents);
+  const wait = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  return { user, wait };
+}
+
 describe('AgentApprovalHost', () => {
+  it('brings the same request back after a failed decision, armed anew, and the next one only after one that went through', async () => {
+    const agents = new FakeAgents([request, second], () => false);
+    const { user, wait } = renderPolled(agents);
+    const answer = vi.spyOn(agents, 'answer');
+    let fail: (e: unknown) => void = () => undefined;
+    answer.mockReturnValueOnce(new Promise<void>((_, reject) => (fail = reject)));
+    await shown();
+    await wait(ARM_MS);
+    await user.click(button('Freigeben'));
+    // Nothing to click until the answer, also when a poll ends meanwhile.
+    await wait(AGENT_POLL_MS);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => {
+      fail(new Error('unavailable'));
+      await Promise.resolve();
+    });
+    expect((await shown()).textContent).toContain('claude-ci');
+    expect(screen.getByRole('alert').textContent).toMatch(/Das hat nicht geklappt/);
+    expect(button('Freigeben').disabled).toBe(true);
+    await expectAccessible();
+    await wait(ARM_MS);
+    await user.click(button('Freigeben'));
+    expect((await shown()).textContent).toContain('second-agent');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(button('Freigeben').disabled).toBe(true);
+    expect(answer.mock.calls.map((c) => c[1])).toEqual([request.hash, request.hash]);
+    expect(agents.answers).toEqual([{ id: request.id, hash: request.hash, decision: 'approve' }]);
+  });
+
+  it('arms "Freigeben" anew also when the answer fails at once', async () => {
+    const agents = new FakeAgents([request], () => false);
+    const { wait } = renderPolled(agents);
+    vi.spyOn(agents, 'answer').mockRejectedValue(new Error('unavailable'));
+    await shown();
+    await wait(ARM_MS);
+    await act(async () => {
+      button('Freigeben').click();
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('alert').textContent).toMatch(/Das hat nicht geklappt/);
+    expect(button('Freigeben').disabled).toBe(true);
+  });
+
+  it('keeps the request shown when another one is listed before it', async () => {
+    const list = [second];
+    const agents = new FakeAgents(list, () => false);
+    const { wait } = renderPolled(agents);
+    await shown();
+    list.unshift(request);
+    await wait(AGENT_POLL_MS);
+    expect((await shown()).textContent).toContain('second-agent');
+    expect(screen.queryByText(GONE)).toBeNull();
+    expect(button('Freigeben').disabled).toBe(false);
+  });
+
+  it('says that the request shown is no longer open; the next one shows after "Schließen"', async () => {
+    const list = [request, second];
+    const agents = new FakeAgents(list, () => false);
+    const { user, wait } = renderPolled(agents);
+    await shown();
+    list.shift();
+    await wait(AGENT_POLL_MS);
+    expect(screen.getByRole('dialog').textContent).toContain('claude-ci');
+    expect(screen.getByRole('alert').textContent).toMatch(GONE);
+    expect(button('Freigeben').disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Ablehnen' })).toBeNull();
+    await expectAccessible();
+    await user.click(button('Schließen'));
+    expect((await shown()).textContent).toContain('second-agent');
+    expect(agents.answers).toEqual([]);
+  });
+
+  it('keeps the request shown when a poll fails', async () => {
+    const agents = new FakeAgents([request, second], () => false);
+    const { wait } = renderPolled(agents);
+    const spy = vi.spyOn(agents, 'getRequests');
+    await shown();
+    spy.mockRejectedValueOnce(new Error('unavailable'));
+    await wait(AGENT_POLL_MS);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('dialog').textContent).toContain('claude-ci');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await wait(AGENT_POLL_MS);
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it('is gone with everything it shows when the app locks', async () => {
+    const { backend } = await renderApp({ agents: [request, second] });
+    await shown();
+    await act(() => backend.lock());
+    await screen.findByRole('heading', { name: /gesperrt/ });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.body.textContent).not.toContain('claude-ci');
+  });
+
   it('keeps a request closed with Escape undecided and hidden, shows the next one and a swapped one anew', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
-    const second = { ...request, id: 'b'.repeat(32), hash: 'b'.repeat(64), agent: 'second-agent' };
     const agents = new FakeAgents([request, second], () => false);
     renderHost(agents);
     expect((await shown()).textContent).toContain('claude-ci');
@@ -200,7 +309,7 @@ describe('AgentApprovalHost', () => {
     });
   });
 
-  it('answers with the hash of the request shown: another one under the same id is not decided, then shown', async () => {
+  it('answers with the hash of the request shown: another one under the same id is not decided and shows after "Schließen"', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
     const agents = new FakeAgents([request], () => false);
@@ -213,17 +322,9 @@ describe('AgentApprovalHost', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(AGENT_POLL_MS);
     });
+    expect(screen.queryByText('Deploy key')).toBeNull();
+    await user.click(button('Schließen'));
     await screen.findByText('Deploy key');
-  });
-
-  it('hides the dialog when the backend fails (locked) and ignores a failed answer', async () => {
-    let locked = false;
-    const agents = new FakeAgents([request], () => locked);
-    renderHost(agents);
-    await shown();
-    locked = true;
-    await userEvent.click(button('Ablehnen'));
-    expect(agents.answers).toEqual([]);
   });
 
   it('shows nothing while the backend refuses (locked)', async () => {

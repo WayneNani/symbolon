@@ -124,6 +124,22 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
         Login(l.username, l.password)
     }
 
+    override fun passkeys(request: PasskeyRequest): PasskeyOffer? =
+        read { app.findPasskeys(request.options, request.origin, request.clientDataHash) }
+
+    override fun signInWithPasskey(request: PasskeyRequest, choice: PasskeyChoice): String = call {
+        app.signInWithPasskey(request.options, request.origin, request.clientDataHash, choice.itemId, choice.credentialId)
+    }
+
+    override fun beginPasskey(request: PasskeyRequest): PasskeyQuestion? =
+        call { app.beginPasskey(request.options, request.origin, request.clientDataHash) }?.let { q ->
+            object : PasskeyQuestion {
+                override val offer: PasskeyCreationOffer = read { q.offer() }
+                override fun save(target: String): String = call { q.save(target) }
+                override fun close() = q.close()
+            }
+        }
+
     override fun pushConfig(): PushConfig = read { app.pushConfig() }
 
     override fun registerPush(endpoint: String, p256dh: ByteArray, auth: ByteArray) =
@@ -261,6 +277,8 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
 
     override fun removeAttachment(itemId: String, attachmentId: String) =
         call { app.removeAttachment(itemId, attachmentId) }
+
+    override fun removePasskey(itemId: String) = call { app.removePasskey(itemId) }
 
     override fun createShareLink(itemId: String, draft: ShareDraft): CreatedLink =
         read { app.createShareLink(itemId, write(draft), draft.password) }
@@ -427,7 +445,7 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
     override fun agentHints(): ByteArray = call { app.agentHints() }
 
     override fun openAgentHint(table: ByteArray, slot: ByteArray): AgentHint? = try {
-        Mobile.openAgentHint(table, slot).let { AgentHint(it.agent, it.handle, it.destination, it.purpose) }
+        Mobile.openAgentHint(table, slot).let { AgentHint(it.agent, it.handle, it.destination, it.purpose, it.confirm) }
     } catch (_: Exception) {
         null
     }

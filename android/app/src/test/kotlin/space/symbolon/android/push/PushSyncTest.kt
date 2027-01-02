@@ -47,7 +47,7 @@ class PushSyncTest {
         assertEquals(PushOutcome(false, null), PushSync.run(b, store)) // the checked list counts, not the hint
         assertEquals(1, b.pushes)
         b.agents = listOf(FakeBackend.totpRequest, FakeBackend.proxyRequest)
-        assertEquals(PushOutcome(false, AgentHint("claude-ci", "PyPI", "pypi.org", "")), PushSync.run(b, store))
+        assertEquals(PushOutcome(false, AgentHint("claude-ci", "PyPI", "pypi.org", "", "R2D2-C3P0")), PushSync.run(b, store))
         assertEquals(2, b.pushes)
     }
 

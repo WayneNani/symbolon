@@ -192,13 +192,14 @@ internal fun Entry(
     }
 }
 
-/** A row with a value under its [label] and what can be done with it. */
+/** A row with a value under its [label], a [hint] below and what can be done with it. */
 @Composable
 internal fun ValueRow(
     label: String,
     value: String,
     mono: Boolean = false,
     large: Boolean = false,
+    hint: String = "",
     content: @Composable RowScope.() -> Unit = {},
 ) = CardRow(Modifier) {
     Column(Modifier.weight(1f)) {
@@ -206,6 +207,7 @@ internal fun ValueRow(
         Text(value, fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
             color = if (large) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             style = if (large) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyLarge)
+        if (hint.isNotEmpty()) Small(hint)
     }
     content()
 }

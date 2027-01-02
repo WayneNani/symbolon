@@ -59,6 +59,30 @@ describe('BrokenChainMount', () => {
     });
   });
 
+  it('keeps a question that ended until the user closes it, and only then shows the next one', async () => {
+    const { user, backend } = await renderApp();
+    act(() => {
+      backend.askBroken(question);
+    });
+    await screen.findByRole('dialog', { name: TITLE });
+    await waitFor(
+      () => {
+        expect(button('Endgültig bestätigen').disabled).toBe(false);
+      },
+      { timeout: ARM_MS + 1000 },
+    );
+    act(() => {
+      backend.askBroken({ ...question, id: '4', vault: 'Familie' });
+    });
+    expect((await screen.findByRole('alert')).textContent).toBe('Diese Frage ist nicht mehr offen. Nach „Schließen“ kommt die nächste.');
+    expect(screen.getByRole('dialog', { name: TITLE })).toBeTruthy();
+    expect(button('Endgültig bestätigen').disabled).toBe(true);
+    await user.click(button('Schließen'));
+    expect(screen.getByRole('dialog', { name: /Familie/ })).toBeTruthy();
+    expect(button('Endgültig bestätigen').disabled).toBe(true);
+    expect(backend.brokenAnswers).toEqual([]);
+  });
+
   it('asks beside the lock screen, where the unlock waits for the answer', async () => {
     const { user, backend } = await renderApp({ locked: true });
     const unlock = await screen.findByRole('button', { name: /entsperren/ });

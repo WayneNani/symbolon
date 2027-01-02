@@ -66,6 +66,13 @@ import space.symbolon.android.core.OrgView
 import space.symbolon.android.core.Overview
 import space.symbolon.android.core.OwnAccessRequest
 import space.symbolon.android.core.PairingRequestInfo
+import space.symbolon.android.core.PasskeyChoice
+import space.symbolon.android.core.PasskeyCreationOffer
+import space.symbolon.android.core.PasskeyInfo
+import space.symbolon.android.core.PasskeyOffer
+import space.symbolon.android.core.PasskeyQuestion
+import space.symbolon.android.core.PasskeyRequest
+import space.symbolon.android.core.PasskeyTarget
 import space.symbolon.android.core.PastAuthority
 import space.symbolon.android.core.Place
 import space.symbolon.android.core.PlacedLogin
@@ -139,6 +146,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         ),
         notes = "", tags = listOf("Arbeit"), totp = if (withTotp) TotpInfo() else null, vaultId = "v",
         signIn = listOf(SignInWay("passkey", "YubiKey A"), SignInWay("codes", "")),
+        passkey = PasskeyInfo("mail.example.org", "alice"),
     )
     private var mailTrashed = false
 
@@ -380,8 +388,57 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         calls += "open $index"
     }
 
-    override fun autofillCandidates(target: AutofillTarget) = listOf(Candidate("v:1", "Mail", "alice"))
+    override fun autofillCandidates(target: AutofillTarget): List<Candidate> {
+        locked()
+        return listOf(Candidate("v:1", "Mail", "alice"))
+    }
+
     override fun autofillLogin(itemId: String, target: AutofillTarget) = Login("alice", "s3cret")
+
+    // Passkeys of websites (spec/29).
+
+    /** What a page finds; null: the request is not for this app. */
+    var passkeys: PasskeyOffer? = PasskeyOffer("example.org", "www.example.org",
+        listOf(PasskeyChoice("v:1", "k1", "alice", "Mail", "Persönlich", false), PasskeyChoice("f:2", "k2", "", "", "Familie", true)))
+    var creation: PasskeyCreationOffer? = PasskeyCreationOffer("example.org", "www.example.org", "alice", false, null,
+        listOf(PasskeyTarget("v:1", "Mail", "alice", "Persönlich", false, true), PasskeyTarget("f:2", "", "", "Familie", true, false)),
+        listOf(PasskeyTarget("v", "", "", "Persönlich", false, false), PasskeyTarget("f", "", "", "Familie", true, false)))
+    var savePasskeyError: ErrorCode? = null
+
+    /** Questions that are not closed or answered. */
+    var openPasskeys = 0
+
+    override fun passkeys(request: PasskeyRequest): PasskeyOffer? = passkeys?.also { locked() }
+
+    override fun signInWithPasskey(request: PasskeyRequest, choice: PasskeyChoice): String {
+        locked()
+        calls += "passkey-sign-in ${request.origin} ${choice.credentialId}"
+        return """{"id":"${choice.credentialId}"}"""
+    }
+
+    override fun beginPasskey(request: PasskeyRequest): PasskeyQuestion? {
+        val asked = creation ?: return null
+        locked()
+        openPasskeys++
+        return object : PasskeyQuestion {
+            override val offer = asked
+            private var open = true
+
+            override fun save(target: String): String {
+                calls += "passkey-save $target"
+                duringCall()
+                savePasskeyError?.let { throw BackendException(it) }
+                locked()
+                close()
+                return """{"id":"new"}"""
+            }
+
+            override fun close() {
+                if (open) openPasskeys--
+                open = false
+            }
+        }
+    }
 
     var pushEnabled = true
     var registerError: ErrorCode? = null
@@ -936,6 +993,12 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         mail = mail.copy(attachments = mail.attachments.filter { it.id != attachmentId })
     }
 
+    override fun removePasskey(itemId: String) {
+        locked()
+        calls += "remove-passkey $itemId"
+        mail = mail.copy(passkey = null)
+    }
+
     val shareDrafts = mutableListOf<ShareDraft>()
     var shareError: ErrorCode? = null
     private var links = listOf(ShareLinkInfo("l1", "active", "2026-11-20T10:00:00Z", "2026-11-27T10:00:00Z", 1, 0, "", true, 1, 0))
@@ -1420,7 +1483,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
 
     /** The table the unlocked core hands out; [openAgentHint] opens any slot but zeros with it. */
     val hintTable = byteArrayOf(1)
-    var hint = AgentHint("claude-ci", "forgejo", "api.forgejo.example.org", "Release-Tag v1.4.0 pushen")
+    var hint = AgentHint("claude-ci", "forgejo", "api.forgejo.example.org", "Release-Tag v1.4.0 pushen", "K7F3-QX9M")
 
     override fun agentHints(): ByteArray {
         locked()

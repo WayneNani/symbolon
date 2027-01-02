@@ -3,8 +3,6 @@ package crypto
 import (
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/ecdsa"
-	"crypto/ed25519"
 	"crypto/hkdf"
 	"crypto/hmac"
 	"crypto/pbkdf2"
@@ -13,19 +11,14 @@ import (
 )
 
 // Primitives of foreign formats (spec/11): AES-256-CBC (KDBX, Bitwarden, PuTTY), PBKDF2-SHA-256 and HKDF-Expand
-// (Bitwarden), encrypt-then-MAC with HMAC-SHA-256 (Bitwarden EncString type 2), PKCS#8 keys (CXF, passkeys). They
+// (Bitwarden), encrypt-then-MAC with HMAC-SHA-256 (Bitwarden EncString type 2), PKCS#8 SSH keys (CXF). They
 // are used only to read and write files of other programs; Symbolon's own formats use the constructions of 01.
 
 const (
 	// MaxPBKDF2Iterations is the hard limit of PBKDF2 iterations from a file (IE-7).
 	MaxPBKDF2Iterations = 10_000_000
-	// MaxPasskeyKey bounds a passkey private key (PKCS#8), as the item schema does (04 IT-12).
-	MaxPasskeyKey = 512
-	aesBlock      = aes.BlockSize
+	aesBlock            = aes.BlockSize
 )
-
-// ErrPasskeyKey reports a passkey private key that is not a PKCS#8 P-256, P-384, P-521 or Ed25519 key.
-const ErrPasskeyKey Error = "crypto: unsupported passkey private key" //nolint:gosec // G101: an error message
 
 // AESCBCDecrypt decrypts AES-256-CBC. With unpad the PKCS#7 padding is checked and removed (a wrong key usually
 // fails here: ErrAuth); without it the length must be a multiple of the block size.
@@ -158,25 +151,6 @@ func encThenMAC(macKey Secret, iv, ct []byte) []byte {
 	m.Write(iv)
 	m.Write(ct)
 	return m.Sum(nil)
-}
-
-// CheckPasskeyKey accepts a PKCS#8 private key of a passkey: ECDSA on P-256, P-384 or P-521, or Ed25519, at most
-// MaxPasskeyKey bytes (IE-9, IE-13).
-func CheckPasskeyKey(der []byte) error {
-	if len(der) > MaxPasskeyKey {
-		return ErrPasskeyKey
-	}
-	k, _ := x509.ParsePKCS8PrivateKey(der) // nil on failure: the default case
-	switch p := k.(type) {
-	case *ecdsa.PrivateKey:
-		if checkCurve(p.Curve) != nil {
-			return ErrPasskeyKey
-		}
-		return nil
-	case ed25519.PrivateKey:
-		return nil
-	}
-	return ErrPasskeyKey
 }
 
 // ParseSSHPKCS8 parses an SSH private key in PKCS#8 DER (CXF ssh-key credentials) within the limits of SA-3.

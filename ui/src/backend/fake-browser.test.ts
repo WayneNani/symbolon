@@ -25,4 +25,8 @@ describe('FakeBrowser', () => {
     expect(listener).toHaveBeenCalledTimes(4);
     expect(new FakeBrowser().request()).toBe('1');
   });
+
+  it('refuses an answer to a passkey prompt that is closed', async () => {
+    await expect(new FakeBrowser().dismissPasskey('1', 'cancelled')).rejects.toEqual(new BackendError('not-found'));
+  });
 });

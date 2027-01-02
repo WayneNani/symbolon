@@ -201,6 +201,7 @@ func (a *App) tellLock() {
 	if open != a.told {
 		a.told = open
 		if open {
+			a.passkeys.unlocked()
 			a.cfg.OnLock(Unlocked)
 		} else {
 			a.cfg.OnLock(Locked)

@@ -93,6 +93,20 @@ interface VaultBackend {
     fun autofillCandidates(target: AutofillTarget): List<Candidate>
     fun autofillLogin(itemId: String, target: AutofillTarget): Login
 
+    // Passkeys of websites (spec/29), for a browser's request that the app checked. Signing in and saving ask for the user.
+
+    /**
+     * The passkeys that answer a sign-in; null if there is none or the request is not for this app, which is known also while
+     * locked ([ErrorCode.LOCKED]: there may be one).
+     */
+    fun passkeys(request: PasskeyRequest): PasskeyOffer?
+
+    /** The answer for the page; [ErrorCode.NOT_FOUND]: [choice] changed since [passkeys]. */
+    fun signInWithPasskey(request: PasskeyRequest, choice: PasskeyChoice): String
+
+    /** The question about a new passkey; null if the request is not for this app, and [ErrorCode.LOCKED] as in [passkeys]. */
+    fun beginPasskey(request: PasskeyRequest): PasskeyQuestion?
+
     /** Notifications (spec/17): the server's configuration and this device's subscription. */
     fun pushConfig(): PushConfig
     fun registerPush(endpoint: String, p256dh: ByteArray, auth: ByteArray)
@@ -274,6 +288,9 @@ interface VaultBackend {
     /** Writes an attachment into the document open as [fd] (write) after every chunk verified (AT-10). */
     fun saveAttachment(itemId: String, attachmentId: String, fd: Int)
     fun removeAttachment(itemId: String, attachmentId: String)
+
+    /** Writes a version without the passkey for the website; older ones keep it. */
+    fun removePasskey(itemId: String)
 
     // Share links (spec/08): the new link goes to the clipboard inside the core and never reaches the app.
 
@@ -499,9 +516,10 @@ interface VaultBackend {
 
 /**
  * What a notification says about an agent request (spec/23 AG-30): from a hint, [secret] is the handle and all but
- * [agent] is the agent's own statement; from a request the unlocked app checked, only [purpose] is.
+ * [agent] is the agent's own statement; from a request the unlocked app checked, only [purpose] is. [confirm] is the
+ * confirmation code this device computed from that hint or request (AG-27).
  */
-data class AgentHint(val agent: String, val secret: String, val destination: String, val purpose: String)
+data class AgentHint(val agent: String, val secret: String, val destination: String, val purpose: String, val confirm: String)
 
 /** An agent of the account: [state] is "active", "expired" or "revoked" (the server refuses it), [expiresAt] "" without an end. */
 @Serializable
@@ -1620,7 +1638,7 @@ data class ItemDetail(
 data class TotpInfo(val issuer: String = "", val account: String = "")
 
 @Serializable
-data class PasskeyInfo(val rpId: String)
+data class PasskeyInfo(val rpId: String, val userName: String = "")
 
 data class TotpCode(val code: String, val period: Long, val validUntilMillis: Long)
 
@@ -1628,6 +1646,65 @@ data class TotpCode(val code: String, val period: Long, val validUntilMillis: Lo
 sealed class AutofillTarget {
     data class Web(val origin: String) : AutofillTarget()
     data class App(val packageName: String) : AutofillTarget()
+}
+
+/**
+ * The passkey request of a browser whose signature was checked (spec/29 PA-8): the [options] of the page, the [origin] that the
+ * system reported and the hash of the client data that the browser built.
+ */
+class PasskeyRequest(val options: String, val origin: String, val clientDataHash: ByteArray)
+
+/** The passkeys that answer a sign-in at [host]; [rpId] is what they are for, mostly the same or the domain above it. */
+@Serializable
+data class PasskeyOffer(val rpId: String, val host: String, val choices: List<PasskeyChoice> = emptyList())
+
+/** A passkey; [foreign]: others can write in its vault or wrote the item, so it may be for somebody else's account (spec/29 PA-11). */
+@Serializable
+data class PasskeyChoice(
+    val itemId: String,
+    val credentialId: String,
+    val account: String,
+    val title: String,
+    val vault: String,
+    val foreign: Boolean,
+)
+
+/** What a page wants to have stored. */
+@Serializable
+data class PasskeyCreationOffer(
+    val rpId: String,
+    val host: String,
+    val account: String,
+    /** The page knows the passkey [existing] and wants no second one; the page learns that only after the user (PA-10). */
+    val excluded: Boolean,
+    /** A passkey of the same account; a new one does not replace it. */
+    val existing: PasskeyChoice? = null,
+    val items: List<PasskeyTarget> = emptyList(),
+    val vaults: List<PasskeyTarget> = emptyList(),
+)
+
+/** A login without a passkey or, with an empty [title], a vault for a new one. */
+@Serializable
+data class PasskeyTarget(
+    val id: String,
+    val title: String,
+    val username: String,
+    val vault: String,
+    val shared: Boolean,
+    val suggested: Boolean,
+)
+
+/** An open question about a new passkey. */
+interface PasskeyQuestion {
+    val offer: PasskeyCreationOffer
+
+    /**
+     * Stores the passkey in [target] and returns the answer for the page. After an error it can be called again: it looks first
+     * whether the passkey arrived after all. [ErrorCode.NOT_FOUND]: the target changed; [ErrorCode.CANCELLED]: the user said
+     * no, or the question has ended; [ErrorCode.LOCKED]: the passkey may be stored all the same.
+     */
+    fun save(target: String): String
+    fun close()
 }
 
 /** A login that matches an autofill target: no secret (AF-6). */

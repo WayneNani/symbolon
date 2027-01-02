@@ -100,6 +100,7 @@ export const deSsh = {
     'Das Programm hat die Sitzung nicht gebunden (älteres ssh, PuTTY, andere Werkzeuge): Das Ziel ist unbekannt.',
   'ssh.confirm.forwarded': 'Die Anfrage wurde von einem anderen Rechner weitergeleitet.',
   'ssh.confirm.remaining': 'Wird in {seconds} s abgelehnt',
+  'ssh.confirm.failed': 'Das hat nicht geklappt. Die SSH-Anfrage ist vielleicht schon abgelaufen.',
   'ssh.confirm.deny': 'Ablehnen',
   'ssh.confirm.once': 'Einmal erlauben',
   'ssh.confirm.tenMinutes': '10 Minuten erlauben',

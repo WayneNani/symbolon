@@ -1,4 +1,4 @@
-import { useCallback, useId, useState } from 'react';
+import { useCallback, useContext, useId, useState } from 'react';
 import type { BrowserBackend, BrowserPairingRequest } from '../backend/browser-types';
 import { useBackend } from '../backend/context';
 import { Button } from '../components/ui/button';
@@ -7,7 +7,7 @@ import { Input, Label } from '../components/ui/input';
 import { useI18n, type MessageKey } from '../i18n';
 import { useArmed } from '../lib/useArmed';
 import { useNow } from '../lib/useNow';
-import { useQuestion } from '../lib/useQuestion';
+import { QuestionEnded, useQuestion } from '../lib/useQuestion';
 
 /** Mounts the pairing dialog where the backend has the extension channel (MainView: only while unlocked). */
 export function BrowserPairMount() {
@@ -25,7 +25,7 @@ export function BrowserPairMount() {
 export function BrowserPairHost({ browser }: { browser: BrowserBackend }) {
   const load = useCallback(() => browser.getPairing(), [browser]);
   const subscribe = useCallback((changed: () => void) => browser.onPairing(changed), [browser]);
-  const { question: request, done } = useQuestion(load, subscribe);
+  const { question: request, ended, done } = useQuestion(load, subscribe);
   const [paired, setPaired] = useState<string | null>(null);
 
   if (paired !== null) {
@@ -42,20 +42,22 @@ export function BrowserPairHost({ browser }: { browser: BrowserBackend }) {
     return null;
   }
   return (
-    <BrowserPairDialog
-      key={request.id}
-      request={request}
-      onAnswer={(code) => browser.answerPairing(request.id, code)}
-      onPaired={(code) => {
-        done(request.id);
-        setPaired(code);
-      }}
-      onDeny={() => {
-        done(request.id);
-        // A dialog that ended in the meantime is "not-found": the backend denied it already.
-        browser.denyPairing(request.id).catch(() => undefined);
-      }}
-    />
+    <QuestionEnded value={ended}>
+      <BrowserPairDialog
+        key={request.id}
+        request={request}
+        onAnswer={(code) => browser.answerPairing(request.id, code)}
+        onPaired={(code) => {
+          done(request.id);
+          setPaired(code);
+        }}
+        onDeny={() => {
+          done(request.id);
+          // A dialog that ended in the meantime is "not-found": the backend denied it already.
+          browser.denyPairing(request.id).catch(() => undefined);
+        }}
+      />
+    </QuestionEnded>
   );
 }
 
@@ -76,6 +78,7 @@ export function BrowserPairDialog({ request, onAnswer, onPaired, onDeny }: Dialo
   const codeId = useId();
   const hintId = useId();
   const armed = useArmed();
+  const ended = useContext(QuestionEnded);
   const now = useNow(1000);
   const [code, setCode] = useState('');
   const [triesLeft, setTriesLeft] = useState(request.triesLeft);
@@ -146,11 +149,11 @@ export function BrowserPairDialog({ request, onAnswer, onPaired, onDeny }: Dialo
             </p>
           )}
           <p className="m-0 text-xs text-muted" aria-live="off">
-            {t('browser.pair.remaining', { seconds })}
+            {!ended && t('browser.pair.remaining', { seconds })}
           </p>
           <div className="flex justify-end gap-2 py-3">
             <Button type="button" onClick={onDeny}>
-              {t('browser.pair.deny')}
+              {t(ended ? 'question.close' : 'browser.pair.deny')}
             </Button>
             <Button type="submit" variant="primary" disabled={!armed || busy || digits.length !== 8}>
               {t('browser.pair.confirm')}

@@ -190,8 +190,17 @@ linters:
               desc: "clients, core and api/ must not link server code (smaller client binaries, no server logic on devices)"
             - pkg: github.com/pressly/goose/v3
               desc: "migrations belong to the server"
+        # Tests use the library as an independent relying party (spec/29, the end-to-end test of the extension).
+        server-webauthn-only-in-server:
+          files: ["$all", "!**/server/**", "!**/core/webauthn/*_test.go", "!**/internal/vaultapp/browser_e2e_site_test.go"]
+          deny:
             - pkg: github.com/go-webauthn/webauthn
               desc: "server-side WebAuthn belongs to the server"
+        public-suffix-only-in-webauthn:
+          files: ["$all", "!**/core/webauthn/**"]
+          deny:
+            - pkg: golang.org/x/net
+              desc: "only the public suffix list of core/webauthn (spec/29 PA-7, docs/entscheidungen.md 2027-01-01)"
         # The broker (spec/22 BR-24) is a separate program that creates dynamic Postgres users; its driver package is
         # the only place outside server/ that may use pgx.
         db-driver-only-in-server-and-broker:

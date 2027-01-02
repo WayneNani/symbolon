@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { AgentApproval, AgentBackend, AgentDecision } from '../backend/agent-types';
 import { useBackend } from '../backend/context';
 import { Button } from '../components/ui/button';
@@ -18,30 +18,55 @@ export function AgentApprovalMount() {
   return <AgentApprovalHost agents={agents} />;
 }
 
+interface Approvals {
+  requests: readonly AgentApproval[];
+  /** The hashes the user decided or closed. */
+  closed: ReadonlySet<string>;
+  /** The request on the screen; it stays until the user decided or closed it, also when it is no longer listed. */
+  shown: AgentApproval | undefined;
+  /** A decision is under way: no dialog until its answer. */
+  deciding: boolean;
+  /** The last decision about the request shown failed. */
+  failed: boolean;
+}
+
+/** Without the request shown, which the user decided or closed. */
+function without(s: Approvals, hash: string): Approvals {
+  return { ...s, closed: new Set(s.closed).add(hash), shown: undefined, deciding: false, failed: false };
+}
+
 /**
  * Polls the backend for the open agent requests that passed the device's checks (spec/23 AG-9) and shows one dialog at
- * a time: the oldest one the user did not close. Escape (or a click outside) closes the dialog without deciding
- * (spec/23 §5); that request (that hash: another request under its id is shown anew) stays hidden until the app is
+ * a time: the oldest one the user did not close. No other request takes its place by itself (spec/23 §5): the next one
+ * shows once the user decided, and that went through, or closed the dialog with Escape or a click outside, which decides
+ * nothing. A closed request (that hash: another request under its id is a new question) stays hidden until the app is
  * locked, which unmounts the host. The backend releases the value itself after "Freigeben"; the UI never sees it.
  */
 export function AgentApprovalHost({ agents }: { agents: Pick<AgentBackend, 'getRequests' | 'answer'> }) {
-  const [requests, setRequests] = useState<AgentApproval[]>([]);
-  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  const [state, setState] = useState<Approvals>({ requests: [], closed: new Set(), shown: undefined, deciding: false, failed: false });
+  const update = useCallback((change: (s: Approvals) => Approvals) => {
+    setState((before) => {
+      const s = change(before);
+      return { ...s, shown: s.shown ?? s.requests.find((r) => !s.closed.has(r.hash)) };
+    });
+  }, []);
 
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     // The next poll starts only after the answer to this one: polls must not pile up in the backend, which carries
-    // them out one after the other.
-    const show = (next: AgentApproval[]) => {
+    // them out one after the other. One that failed says nothing about the requests: they stay as they were.
+    const next = (requests?: AgentApproval[]) => {
       if (active) {
-        setRequests(next);
+        if (requests !== undefined) {
+          update((s) => ({ ...s, requests }));
+        }
         timer = setTimeout(refresh, AGENT_POLL_MS);
       }
     };
     const refresh = () => {
-      agents.getRequests().then(show, () => {
-        show([]);
+      agents.getRequests().then(next, () => {
+        next();
       });
     };
     refresh();
@@ -49,21 +74,33 @@ export function AgentApprovalHost({ agents }: { agents: Pick<AgentBackend, 'getR
       active = false;
       clearTimeout(timer);
     };
-  }, [agents]);
+  }, [agents, update]);
 
-  const request = requests.find((r) => !closed.has(r.hash));
-  if (request === undefined) {
+  const { shown, requests, deciding, failed } = state;
+  if (shown === undefined || deciding) {
     return null;
   }
+  const { id, hash } = shown;
+  const done = () => {
+    update((s) => without(s, hash));
+  };
   const answer = (decision: AgentDecision) => {
-    setRequests((rs) => rs.filter((r) => r.hash !== request.hash));
-    // A request that expired or was decided elsewhere in the meantime is "not-found": nothing to do.
-    agents.answer(request.id, request.hash, decision).catch(() => undefined);
+    update((s) => ({ ...s, deciding: true }));
+    agents.answer(id, hash, decision).then(done, () => {
+      update((s) => ({ ...s, deciding: false, failed: true }));
+    });
   };
-  const close = () => {
-    setClosed((c) => new Set(c).add(request.hash));
-  };
-  return <AgentApprovalDialog key={request.hash} request={request} onAnswer={answer} onClose={close} />;
+  // While a decision runs there is no dialog, so after a failure it is a new one and "Freigeben" is armed anew.
+  return (
+    <AgentApprovalDialog
+      key={hash}
+      request={shown}
+      gone={!requests.some((r) => r.hash === hash)}
+      failed={failed}
+      onAnswer={answer}
+      onClose={done}
+    />
+  );
 }
 
 /**
@@ -85,6 +122,10 @@ function secretLabel(r: AgentApproval, t: I18n['t']): string {
 
 interface DialogProps {
   request: AgentApproval;
+  /** It is no longer open: nothing to decide, only to close. */
+  gone: boolean;
+  /** The last decision about it failed. */
+  failed: boolean;
   onAnswer: (decision: AgentDecision) => void;
   /** Escape or a click outside: the dialog closes, nothing is decided (spec/23 §5). */
   onClose: () => void;
@@ -160,10 +201,11 @@ function modeLabel(r: AgentApproval, t: I18n['t']): string {
 /**
  * The question (spec/23 AG-10): the authenticated facts first (agent with its fingerprint, the confirmation code of
  * AG-27, secret, destination, use, allowed requests, window), then the agent's purpose, quoted and marked as
- * unverified. "Ablehnen" comes first and has the focus; Escape and a click
- * outside close the dialog without deciding (onClose). "Freigeben" is armed only after a moment, so a keystroke meant elsewhere never approves.
+ * unverified. "Ablehnen" comes first and has the focus ("Schließen" once the request is gone); Escape and a click
+ * outside close the dialog without deciding (onClose). "Freigeben" is armed only after a moment, so a keystroke meant
+ * elsewhere never approves.
  */
-export function AgentApprovalDialog({ request: r, onAnswer, onClose }: DialogProps) {
+export function AgentApprovalDialog({ request: r, gone, failed, onAnswer, onClose }: DialogProps) {
   const { t, relative } = useI18n();
   const armed = useArmed();
   const [now] = useState(Date.now);
@@ -222,17 +264,26 @@ export function AgentApprovalDialog({ request: r, onAnswer, onClose }: DialogPro
             {r.purpose === '' ? t('agents.purpose.none') : `„${r.purpose}“`}
           </blockquote>
         </figure>
+        {(gone || failed) && (
+          <p role="alert" className="m-0 px-[18px] pt-3 text-[13px] text-bad">
+            {t(gone ? 'agents.gone' : 'agents.failed')}
+          </p>
+        )}
         <div className="flex justify-end gap-2 px-[18px] py-3">
           <Button
             onClick={() => {
-              onAnswer('deny');
+              if (gone) {
+                onClose();
+              } else {
+                onAnswer('deny');
+              }
             }}
           >
-            {t('agents.deny')}
+            {t(gone ? 'agents.close' : 'agents.deny')}
           </Button>
           <Button
             variant="primary"
-            disabled={!armed}
+            disabled={!armed || gone}
             onClick={() => {
               onAnswer('approve');
             }}

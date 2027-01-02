@@ -19,8 +19,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import kotlin.time.Duration.Companion.seconds
+import space.symbolon.android.core.AgentRequests
 import space.symbolon.android.core.AgentRule
 import space.symbolon.android.core.ErrorCode
+import space.symbolon.android.core.LockState
+import space.symbolon.android.core.VaultBackend
 import space.symbolon.android.ui.AppViewModel.Companion.AGENT_ARM_MS
 import space.symbolon.android.ui.AppViewModel.Companion.AGENT_POLL_MS
 import space.symbolon.android.ui.FakeBackend.Companion.agentChoices
@@ -47,12 +50,23 @@ class AgentsViewModelTest {
     fun tearDown() = Dispatchers.resetMain()
 
     private val models = mutableListOf<AppViewModel>()
-    private var shown = 0
+    private var shown: String? = null
+
+    /** The code in the agent notification on display. */
+    private var notified: String? = null
+
+    private fun TestScope.model(b: VaultBackend): AppViewModel {
+        val vm = AppViewModel(b, dispatcher, now = { testScheduler.currentTime }, agentNotified = { notified },
+            onAgentShown = {
+                shown = it
+                if (notified == it) notified = null
+            }).also { models += it }
+        runCurrent()
+        return vm
+    }
 
     private fun TestScope.unlocked(b: FakeBackend): AppViewModel {
-        val vm = AppViewModel(b, dispatcher, now = { testScheduler.currentTime }, onAgentShown = { shown++ })
-            .also { models += it }
-        runCurrent()
+        val vm = model(b)
         vm.unlock()
         runCurrent()
         return vm
@@ -83,7 +97,7 @@ class AgentsViewModelTest {
         assertEquals("K7F3-QX9M", s.agentShown?.confirm)
         assertEquals(2, s.agents.size)
         assertFalse(s.agentArmed)
-        assertEquals(1, shown)
+        assertEquals(proxyRequest.confirm, shown)
         // A tap on "Freigeben" before it is armed approves nothing.
         vm.decideAgent(true)
         runCurrent()
@@ -97,7 +111,7 @@ class AgentsViewModelTest {
         // The next request is a new screen: armed anew. Deny needs no arming.
         assertEquals("h2", vm.state.value.agentShown?.hash)
         assertFalse(vm.state.value.agentArmed)
-        assertEquals(2, shown)
+        assertEquals(totpRequest.confirm, shown)
         vm.decideAgent(false)
         runCurrent()
         assertEquals(listOf("agent approve a1 h1", "agent deny a2 h2"), decisions(b))
@@ -137,7 +151,7 @@ class AgentsViewModelTest {
     }
 
     @Test
-    fun aChangedRequestIsShownAnewAndArmedAnew() = test {
+    fun aChangedRequestIsNotReplacedByTheNewOne() = test {
         val swapped = totpRequest.copy(id = "a1", hash = "h9", confirm = "NEW0-C0DE")
         val b = FakeBackend(withTotp = false).apply {
             agents = listOf(proxyRequest)
@@ -149,11 +163,14 @@ class AgentsViewModelTest {
         runCurrent()
         assertEquals(listOf("agent approve a1 h1"), decisions(b))
         assertEquals(Texts.AGENT_CHANGED, vm.state.value.message)
-        assertEquals(swapped, vm.state.value.agentShown)
-        assertFalse(vm.state.value.agentArmed)
+        assertTrue(vm.state.value.agentMissed)
+        arm()
         vm.decideAgent(true)
         runCurrent()
         assertEquals(1, decisions(b).size)
+        vm.showOtherAgents()
+        assertEquals(swapped, vm.state.value.agentShown)
+        assertFalse(vm.state.value.agentArmed)
         arm()
         vm.decideAgent(true)
         runCurrent()
@@ -171,10 +188,13 @@ class AgentsViewModelTest {
         runCurrent()
         assertEquals("h1", vm.state.value.agentShown?.hash)
         assertTrue(vm.state.value.agentArmed)
-        // Swapped under the same id: a new screen with the new code, not armed.
+        // Swapped under the same id: no longer open; the new one is a new screen with its code, not armed.
         b.agents = listOf(proxyRequest.copy(hash = "h8", confirm = "ZZZZ-1111", mode = "plain"))
         advanceTimeBy(AGENT_POLL_MS)
         runCurrent()
+        assertTrue(vm.state.value.agentMissed)
+        assertNull(vm.state.value.agentShown)
+        vm.showOtherAgents()
         assertEquals("ZZZZ-1111", vm.state.value.agentShown?.confirm)
         assertFalse(vm.state.value.agentArmed)
         // A newer request does not push the one shown away.
@@ -185,10 +205,15 @@ class AgentsViewModelTest {
         assertEquals("h8", vm.state.value.agentShown?.hash)
         assertTrue(vm.state.value.agentArmed)
         assertEquals(2, vm.state.value.agents.size)
-        // Decided elsewhere: the next one shows.
+        // Decided elsewhere or expired: the next one shows only after a tap.
         b.agents = listOf(totpRequest)
         advanceTimeBy(AGENT_POLL_MS)
         runCurrent()
+        assertTrue(vm.state.value.agentMissed)
+        vm.decideAgent(true)
+        runCurrent()
+        assertEquals(emptyList<String>(), decisions(b))
+        vm.showOtherAgents()
         assertEquals("h2", vm.state.value.agentShown?.hash)
     }
 
@@ -210,6 +235,43 @@ class AgentsViewModelTest {
         // Still listed by the core: shown again, armed anew.
         assertEquals("h1", vm.state.value.agentShown?.hash)
         assertFalse(vm.state.value.agentArmed)
+    }
+
+    /** A decision that fails keeps its request on the screen, also when the list fails too: no second tap hits another. */
+    @Test
+    fun aFailedDecisionBringsNoOtherRequest() = test {
+        val b = FakeBackend(withTotp = false).apply {
+            agents = listOf(proxyRequest, totpRequest)
+            decideError = ErrorCode.UNAVAILABLE
+        }
+        notified = totpRequest.confirm
+        val vm = unlocked(b)
+        for (listing in listOf(null, ErrorCode.UNAVAILABLE)) {
+            b.agentsError = listing
+            arm()
+            vm.decideAgent(true)
+            runCurrent()
+            assertEquals(totpRequest, vm.state.value.agentShown)
+            assertFalse(vm.state.value.agentArmed)
+        }
+        b.agentsError = null
+        advanceTimeBy(AGENT_POLL_MS)
+        runCurrent()
+        assertEquals(totpRequest, vm.state.value.agentShown)
+        assertTrue(vm.state.value.agentArmed)
+        // Gone meanwhile: the decision finds that out, and the screen says so.
+        b.decideError = ErrorCode.NOT_FOUND
+        b.agents = listOf(proxyRequest)
+        vm.decideAgent(true)
+        runCurrent()
+        assertTrue(vm.state.value.agentMissed)
+        assertNull(vm.state.value.agentShown)
+        // The check goes on.
+        b.agents = emptyList()
+        advanceTimeBy(AGENT_POLL_MS)
+        runCurrent()
+        assertTrue(vm.state.value.agents.isEmpty())
+        assertEquals(List(3) { "agent approve a2 h2" }, decisions(b))
     }
 
     @Test
@@ -282,6 +344,258 @@ class AgentsViewModelTest {
         vm.resumed()
         runCurrent()
         assertTrue(vm.state.value.screen is Screen.Item)
+    }
+
+    /** The user compared the code in the notification: unlocking shows its request first, with or without a tap on it. */
+    @Test
+    fun theUnlockShowsTheRequestOfTheNotification() = test {
+        for (tap in listOf(true, false)) {
+            val b = FakeBackend(withTotp = false).apply { agents = listOf(proxyRequest, sshRequest, totpRequest) }
+            notified = totpRequest.confirm
+            val vm = model(b)
+            if (tap) vm.agentsRequested()
+            vm.focused()
+            runCurrent()
+            assertEquals(Screen.Locked, vm.state.value.screen)
+            assertEquals(totpRequest.confirm, notified) // it stays until the app took it over
+            vm.unlock()
+            runCurrent()
+            assertEquals(totpRequest, vm.state.value.agentShown)
+            assertFalse(vm.state.value.agentArmed)
+            assertNull(notified)
+            // Only the order changed: the check keeps it, and after the decision the oldest follows.
+            advanceTimeBy(AGENT_POLL_MS)
+            runCurrent()
+            assertEquals(totpRequest, vm.state.value.agentShown)
+            vm.decideAgent(false)
+            runCurrent()
+            assertEquals(listOf("agent deny a2 h2"), decisions(b))
+            assertEquals(proxyRequest, vm.state.value.agentShown)
+        }
+    }
+
+    /** The prompt of the unlock takes the focus and gives it back; the request the user came for stays the first. */
+    @Test
+    fun aNotificationReplacedDuringTheUnlockDoesNotChangeTheRequest() = test {
+        val b = FakeBackend(withTotp = false).apply { agents = listOf(proxyRequest, sshRequest, totpRequest) }
+        lateinit var vm: AppViewModel
+        vm = model(object : VaultBackend by b {
+            override fun unlock() {
+                notified = totpRequest.confirm
+                vm.focused()
+                b.unlock()
+            }
+        })
+        notified = sshRequest.confirm
+        vm.focused()
+        vm.unlock()
+        runCurrent()
+        assertEquals(sshRequest, vm.state.value.agentShown)
+    }
+
+    @Test
+    fun aRequestNoLongerOpenIsNotReplacedByAnother() = test {
+        val b = FakeBackend(withTotp = false).apply { agents = listOf(proxyRequest) }
+        notified = totpRequest.confirm
+        val vm = unlocked(b)
+        assertEquals(Screen.Agents, vm.state.value.screen)
+        assertTrue(vm.state.value.agentMissed)
+        assertNull(vm.state.value.agentShown)
+        assertNull(notified)
+        // Neither the check nor a tap decides on or shows another one.
+        advanceTimeBy(AGENT_POLL_MS)
+        runCurrent()
+        arm()
+        vm.decideAgent(true)
+        runCurrent()
+        assertNull(vm.state.value.agentShown)
+        assertEquals(emptyList<String>(), decisions(b))
+        vm.showOtherAgents()
+        runCurrent()
+        assertEquals(proxyRequest, vm.state.value.agentShown)
+        assertFalse(vm.state.value.agentMissed)
+        assertFalse(vm.state.value.agentArmed)
+        // Nothing else open: the app says so too, and the next visit starts without it.
+        vm.back()
+        runCurrent()
+        b.agents = emptyList()
+        notified = totpRequest.confirm
+        vm.agentsRequested()
+        runCurrent()
+        assertTrue(vm.state.value.agentMissed)
+        vm.back()
+        runCurrent()
+        vm.openAgents()
+        runCurrent()
+        assertFalse(vm.state.value.agentMissed)
+    }
+
+    @Test
+    fun onlyATapOnTheNotificationReplacesTheRequestShown() = test {
+        val b = FakeBackend(withTotp = false).apply { agents = listOf(proxyRequest, totpRequest) }
+        val vm = unlocked(b)
+        arm()
+        notified = totpRequest.confirm
+        vm.focused() // the notification shade was open, or a split screen
+        vm.resumed()
+        advanceTimeBy(AGENT_POLL_MS)
+        runCurrent()
+        assertEquals(proxyRequest, vm.state.value.agentShown)
+        assertTrue(vm.state.value.agentArmed)
+        vm.agentsRequested()
+        runCurrent()
+        assertEquals(totpRequest, vm.state.value.agentShown)
+        assertFalse(vm.state.value.agentArmed)
+        assertNull(notified)
+        vm.decideAgent(false)
+        runCurrent()
+        assertEquals(proxyRequest, vm.state.value.agentShown)
+        // A decision takes the notification of the same request along, also when no other one follows.
+        notified = proxyRequest.confirm
+        vm.decideAgent(false)
+        runCurrent()
+        assertNull(vm.state.value.agentShown)
+        assertNull(notified)
+    }
+
+    /** A sync asked for the list before the decision and gets it while that runs: it chooses nothing. */
+    @Test
+    fun aListFromBeforeTheDecisionChoosesNothing() = test {
+        val b = FakeBackend(withTotp = false).apply {
+            agents = listOf(proxyRequest, totpRequest)
+            decideError = ErrorCode.UNAVAILABLE
+        }
+        lateinit var vm: AppViewModel
+        var decide = false
+        vm = model(object : VaultBackend by b {
+            override fun agentRequests(): AgentRequests {
+                if (decide) vm.decideAgent(false)
+                decide = false
+                return b.agentRequests()
+            }
+        })
+        notified = totpRequest.confirm
+        vm.focused()
+        vm.unlock()
+        runCurrent()
+        assertEquals(totpRequest, vm.state.value.agentShown)
+        decide = true
+        vm.syncNow()
+        runCurrent()
+        assertEquals(listOf("agent deny a2 h2"), decisions(b))
+        assertEquals(totpRequest, vm.state.value.agentShown)
+    }
+
+    /** What the notification said before an unlock counts for that unlock only. */
+    @Test
+    fun aTapOnANewerNotificationCounts() = test {
+        val b = FakeBackend(withTotp = false).apply {
+            agents = listOf(proxyRequest, sshRequest, totpRequest)
+            syncing = true
+        }
+        val vm = model(b)
+        notified = sshRequest.confirm
+        vm.focused()
+        vm.unlock()
+        runCurrent()
+        notified = totpRequest.confirm
+        vm.agentsRequested()
+        runCurrent()
+        assertEquals(totpRequest, vm.state.value.agentShown)
+        vm.back()
+        b.endFirstSync()
+        runCurrent()
+        assertEquals(proxyRequest, vm.state.value.agentShown)
+        // The same after an unlock whose list failed.
+        vm.lock()
+        runCurrent()
+        notified = sshRequest.confirm
+        vm.focused()
+        b.agentsError = ErrorCode.UNAVAILABLE
+        vm.unlock()
+        runCurrent()
+        assertEquals(Screen.Vault, vm.state.value.screen)
+        b.agentsError = null
+        notified = totpRequest.confirm
+        vm.resumed()
+        runCurrent()
+        assertEquals(totpRequest, vm.state.value.agentShown)
+    }
+
+    @Test
+    fun aNewerNotificationStaysUntilItsOwnRequestShows() = test {
+        val b = FakeBackend(withTotp = false).apply { agents = listOf(proxyRequest, totpRequest) }
+        val vm = model(b)
+        notified = proxyRequest.confirm
+        vm.focused()
+        notified = totpRequest.confirm
+        vm.unlock()
+        runCurrent()
+        assertEquals(proxyRequest, vm.state.value.agentShown)
+        assertEquals(totpRequest.confirm, notified)
+        vm.decideAgent(false)
+        runCurrent()
+        assertEquals(totpRequest, vm.state.value.agentShown)
+        assertNull(notified)
+    }
+
+    /** Decided on the desktop meanwhile: only who tapped the notification is told; for the others it just goes. */
+    @Test
+    fun withNothingOpenOnlyATapOpensTheScreen() = test {
+        for (tap in listOf(false, true)) {
+            val vm = model(FakeBackend(withTotp = false))
+            notified = totpRequest.confirm
+            if (tap) vm.agentsRequested()
+            vm.focused()
+            vm.unlock()
+            runCurrent()
+            assertEquals(if (tap) Screen.Agents else Screen.Vault, vm.state.value.screen)
+            assertEquals(tap, vm.state.value.agentMissed)
+            assertNull(notified)
+        }
+    }
+
+    /** While the first sync of an unlock runs, the list may be incomplete: the return to the app leaves it to its end. */
+    @Test
+    fun theFirstSyncEndsBeforeTheListIsAsked() = test {
+        val b = FakeBackend(withTotp = false).apply { syncing = true }
+        notified = totpRequest.confirm
+        val vm = unlocked(b)
+        vm.resumed()
+        runCurrent()
+        assertEquals(totpRequest.confirm, notified)
+        b.agents = listOf(proxyRequest, totpRequest)
+        b.endFirstSync()
+        runCurrent()
+        assertEquals(totpRequest, vm.state.value.agentShown)
+    }
+
+    /** Any app can send the intent of the tap: without a notification it is the menu's way, and decides nothing. */
+    @Test
+    fun aForeignIntentOnlyOpensTheScreen() = test {
+        val b = FakeBackend(withTotp = false)
+        val vm = unlocked(b)
+        b.agents = listOf(proxyRequest, totpRequest)
+        vm.agentsRequested()
+        runCurrent()
+        assertEquals(proxyRequest, vm.state.value.agentShown)
+        assertFalse(vm.state.value.agentArmed)
+        arm()
+        vm.agentsRequested()
+        runCurrent()
+        assertEquals(proxyRequest, vm.state.value.agentShown)
+        assertEquals(emptyList<String>(), decisions(b))
+    }
+
+    /** The core was unlocked already (autofill) when the window opens: the request shows too. */
+    @Test
+    fun aWindowOfAnUnlockedCoreShowsTheRequest() = test {
+        val b = FakeBackend(withTotp = false).apply {
+            agents = listOf(proxyRequest, totpRequest)
+            lockState.value = LockState.UNLOCKED
+        }
+        notified = totpRequest.confirm
+        assertEquals(totpRequest, model(b).state.value.agentShown)
     }
 
     /** The list of agents (AG-5): one is revoked after a confirmation; a failure shows what the server has now. */

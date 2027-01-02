@@ -3,10 +3,16 @@
  * login, pairing with the two codes. Plain DOM without a framework or raw HTML: every string from the app or the page
  * is set as text (spec/14 BX-28). The popup talks only to the background (send).
  */
-import type { PendingSave, PopupAnswer, PopupRequest, PopupState } from '../background/service';
+import type { PasskeyState, PendingSave, PopupAnswer, PopupRequest, PopupState } from '../background/service';
 import { text, type TextKey } from './text';
 
 export type Send = (r: PopupRequest) => Promise<PopupAnswer>;
+
+/** The browser's own question for a host (BX-43): only the popup may ask it, in the click itself. */
+export interface Permissions {
+  request(host: string): Promise<boolean>;
+  remove(host: string): Promise<boolean>;
+}
 
 type Child = Node | string | null | false;
 
@@ -63,6 +69,7 @@ export class Popup {
     private readonly root: HTMLElement,
     private readonly send: Send,
     private readonly close: () => void,
+    private readonly permissions: Permissions,
   ) {}
 
   /** Loads the state and renders it. */
@@ -218,8 +225,37 @@ export class Popup {
         }, 'link'),
       );
     }
+    if (s.passkeys !== null) {
+      out.push(this.passkeyBox(s.passkeys, site.host));
+    }
     out.push(this.footer());
     return out;
+  }
+
+  /** Passkeys on this page: the browser asks before they go on; the background follows its answer. */
+  private passkeyBox(p: PasskeyState, host: string): HTMLElement {
+    const change = (ask: (host: string) => Promise<boolean>) => () => {
+      this.message = null;
+      void ask(host).catch(() => false).then(async (done) => {
+        await this.reload();
+        // The browser allowed all pages before, so it neither asked nor made a permission for this one (BX-43).
+        if (!p.on && done && this.state?.passkeys?.on === false) {
+          this.message = { key: 'passkeys.allSites', tone: 'bad' };
+          this.render();
+        }
+      });
+    };
+    const lines = p.on ? [text[p.verifies ? 'passkeys.use' : 'passkeys.noVerify']] : p.stored ? [text['passkeys.stored']] : [];
+    return el(
+      'div',
+      { class: 'save', role: 'group', 'aria-label': text['passkeys'] },
+      el('b', {}, text['passkeys']),
+      el('p', { class: 'muted' }, withValue(p.on ? 'passkeys.on' : 'passkeys.off', 'host', host)),
+      ...lines.map((l) => el('p', {}, l)),
+      p.on
+        ? button(text['passkeys.disable'], change((h) => this.permissions.remove(h)), 'btn sm')
+        : button(text['passkeys.enable'], change((h) => this.permissions.request(h)), p.stored ? 'btn p sm' : 'btn sm'),
+    );
   }
 
   /** Fills the current code, or shows it with the reason why it is not in the page. */

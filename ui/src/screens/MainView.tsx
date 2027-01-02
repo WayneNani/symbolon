@@ -28,6 +28,7 @@ import { ContactsSection } from './ContactsView';
 import { SettingsSection } from './SettingsView';
 import { KeyAuthorityOffer } from './SecurityKeyCard';
 import { BrowserPairMount } from './BrowserPairDialog';
+import { PasskeyMount } from './PasskeyDialog';
 import { IconSettingsSection } from './IconSettingsView';
 import { SshAgentSection } from './SshAgentView';
 import { SshConfirmMount } from './SshConfirmDialog';
@@ -390,6 +391,12 @@ export function MainView({ onInterrupted }: { onInterrupted: (what: 'move' | 'co
       <SshConfirmMount />
       <AgentApprovalMount />
       <BrowserPairMount />
+      <PasskeyMount
+        onChanged={() => {
+          setRevision((n) => n + 1);
+          refresh();
+        }}
+      />
       <ItemEditor
         mode={editor}
         vaults={vaults}

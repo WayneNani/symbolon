@@ -46,13 +46,14 @@ func FuzzParseRequest(f *testing.F) {
 	f.Add([]byte(`{"op":"candidates","origin":"https://example.org"}`))
 	f.Add([]byte(`{"op":"save","origin":"https://example.org","title":"t","username":"u","password":"p"}`))
 	f.Add([]byte(`{"op":"status"}`))
+	f.Add([]byte(`{"op":"passkey-begin","origin":"https://example.org","kind":"get","request":"{}"}`))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		r, err := ParseRequest(b)
-		if err != nil {
+		if err != nil || len(r.Marshal()) > MaxRequest { // the encoder escapes more than the sender has to
 			return
 		}
 		again, err := ParseRequest(r.Marshal())
-		if err != nil || again.Op != r.Op || again.Password != r.Password || again.Origin != r.Origin {
+		if err != nil || again.Op != r.Op || again.Options != r.Options || again.Password != r.Password || again.Origin != r.Origin {
 			t.Fatalf("round trip of %q", b)
 		}
 	})

@@ -83,8 +83,8 @@ object Device {
 
     fun awaitText(text: String): AccessibilityNodeInfo = await("“$text”") { find(text) }
 
-    fun find(text: String): AccessibilityNodeInfo? = roots()
-        .flatMap { it.findAccessibilityNodeInfosByText(text) }.firstOrNull { it.text?.toString() == text }
+    /** Goes through the tree itself: the search by text finds nothing in the window of the Credential Manager. */
+    fun find(text: String): AccessibilityNodeInfo? = roots().flatMap(::tree).firstOrNull { it.text?.toString() == text }
 
     fun tap(text: String) {
         val at = Rect().also { awaitText(text).getBoundsInScreen(it) }

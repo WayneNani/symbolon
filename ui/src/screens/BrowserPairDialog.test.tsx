@@ -192,6 +192,34 @@ describe('BrowserPairHost', () => {
     });
   });
 
+  it('keeps a request that ended until the user closes it, and only then shows the next one', async () => {
+    const { backend, user } = await renderApp({ now: () => Date.now() });
+    const browser = backend.browser as FakeBrowser;
+    act(() => {
+      browser.request();
+    });
+    await screen.findByRole('dialog');
+    await user.type(codeInput(), FAKE_EXTENSION_CODE);
+    await waitFor(
+      () => {
+        expect(button('Koppeln').disabled).toBe(false);
+      },
+      { timeout: ARM_MS + 1000 },
+    );
+    act(() => {
+      browser.expire();
+      browser.request();
+    });
+    expect((await screen.findByRole('alert')).textContent).toBe('Diese Frage ist nicht mehr offen. Nach „Schließen“ kommt die nächste.');
+    expect(codeInput().value).toBe(FAKE_EXTENSION_CODE);
+    expect(screen.queryByText(/Wird in/)).toBeNull();
+    expect(button('Koppeln').disabled).toBe(true);
+    await user.click(button('Schließen'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(codeInput().value).toBe('');
+    expect(await browser.getPairing()).not.toBeNull();
+  });
+
   it('shows nothing when the backend refuses to report and without a channel', async () => {
     const { backend } = await renderApp({ now: () => Date.now() });
     const browser = backend.browser as FakeBrowser;

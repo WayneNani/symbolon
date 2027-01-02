@@ -45,3 +45,7 @@ func (x *App) SaveAttachment(itemID, attachmentID string, fd int) error {
 func (x *App) RemoveAttachment(itemID, attachmentID string) error {
 	return x.b.RemoveAttachment(itemID, attachmentID)
 }
+
+// RemovePasskey writes a revision without the passkey for the website (29); earlier revisions keep it, and a restore
+// brings it back with the whole item (04 HI-8).
+func (x *App) RemovePasskey(itemID string) error { return x.b.RemovePasskey(itemID) }

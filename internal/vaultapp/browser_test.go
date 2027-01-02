@@ -28,6 +28,7 @@ type bdesk struct {
 	*desk
 	sock      string
 	attention chan bool
+	prompts   chan PromptEvent
 	untracked chan struct{}
 	mailID    string
 }
@@ -65,9 +66,9 @@ func browserDesk(t *testing.T) *bdesk {
 	dir, err := os.MkdirTemp("", "bx")
 	must(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	b := &bdesk{desk: x, sock: filepath.Join(dir, "s", "browser.sock"), attention: make(chan bool, 64),
+	b := &bdesk{desk: x, sock: filepath.Join(dir, "s", "browser.sock"), attention: make(chan bool, 64), prompts: make(chan PromptEvent, 64),
 		untracked: make(chan struct{}, 256), mailID: itemID(key{vault: pv, item: mail})}
-	must(t, x.app.ServeBrowser(b.sock, func(on bool) { b.attention <- on }))
+	must(t, x.app.ServeBrowser(b.sock, func(on bool) { b.attention <- on }, func(e PromptEvent) { b.prompts <- e }))
 	x.app.mu.Lock()
 	x.app.browser.untracked = func() {
 		select {
@@ -76,7 +77,7 @@ func browserDesk(t *testing.T) *bdesk {
 		}
 	}
 	x.app.mu.Unlock()
-	must(t, x.app.ServeBrowser(b.sock, nil)) // a second call keeps the first channel
+	must(t, x.app.ServeBrowser(b.sock, nil, nil)) // a second call keeps the first channel
 	return b
 }
 
@@ -665,7 +666,7 @@ func TestBrowserEdges(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	must(t, os.Chmod(dir, 0o777))
 	_, y := paired(t)
-	if err := y.app.ServeBrowser(filepath.Join(dir, "browser.sock"), func(bool) {}); err == nil {
+	if err := y.app.ServeBrowser(filepath.Join(dir, "browser.sock"), func(bool) {}, func(PromptEvent) {}); err == nil {
 		t.Fatal("served in an open directory")
 	}
 	// A connection that never attaches, or attaches with garbage.

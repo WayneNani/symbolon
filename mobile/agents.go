@@ -69,6 +69,7 @@ type AgentHint struct {
 	Handle      string
 	Destination string
 	Purpose     string // "" without one
+	Confirm     string // the confirmation code of the request in the hint (AG-27)
 }
 
 // OpenAgentHint opens the slot of a checked ping with the stored table (AG-30) and needs no unlocked app.
@@ -79,12 +80,13 @@ func OpenAgentHint(table, slot []byte) (*AgentHint, error) {
 	if err != nil {
 		return nil, vaultapp.CodeNotFound
 	}
-	return &AgentHint{Agent: name, Handle: r.Handle, Destination: r.Destination(), Purpose: r.Purpose}, nil
+	return &AgentHint{Agent: name, Handle: r.Handle, Destination: r.Destination(), Purpose: r.Purpose,
+		Confirm: r.ConfirmCode()}, nil
 }
 
 // DecideAgent approves (approve) or denies the request the screen showed, named by its ID and Hash (AG-10, AG-11).
 // The core lists and checks the requests again and decides only if the request under the id still has that hash:
-// otherwise CodeChanged and nothing is decided (the app shows the request anew). CodeNotFound: the request is no
+// otherwise CodeChanged and nothing is decided (the app says that it is no longer open). CodeNotFound: the request is no
 // longer open (decided elsewhere or expired); CodeInvalid: an id or hash that is not hex of the right length.
 func (x *App) DecideAgent(id, requestHash string, approve bool) error {
 	return x.m.DecideAgent(id, requestHash, approve)

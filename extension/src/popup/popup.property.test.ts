@@ -29,6 +29,7 @@ const state: fc.Arbitrary<PopupState> = fc
     candidates: s.candidates,
     pending: s.pending === null ? null : { origin: `https://${s.pending.host}`, username: s.pending.username, existing: s.pending.existing },
     pairCode: null,
+    passkeys: null,
   }));
 
 const tags = ['DIV', 'B', 'SPAN', 'P', 'UL', 'LI', 'BUTTON', 'LABEL', 'INPUT', 'svg', 'path'];
@@ -41,7 +42,7 @@ async function show(s: PopupState): Promise<{ root: HTMLElement; calls: PopupReq
     calls.push(r);
     return Promise.resolve(r.kind === 'state' ? { ok: true, state: s } : { ok: true, result: 'filled' });
   };
-  await new Popup(root, answer, () => undefined).load();
+  await new Popup(root, answer, () => undefined, { request: () => Promise.resolve(false), remove: () => Promise.resolve(false) }).load();
   return { root, calls };
 }
 

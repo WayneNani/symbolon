@@ -4,6 +4,7 @@ import { deAlerts } from './de-alerts';
 import { deAgents } from './de-agents';
 import { deAutoType } from './de-autotype';
 import { deBrowser } from './de-browser';
+import { dePasskey } from './de-passkey';
 import { deImport } from './de-import';
 import { deConsent } from './de-consent';
 import { deContacts } from './de-contacts';
@@ -28,6 +29,7 @@ export const de = {
   'meta.locale': 'de-DE',
   ...deSsh,
   ...deBrowser,
+  ...dePasskey,
   ...deImport,
   ...deConsent,
   ...deContacts,
@@ -295,8 +297,16 @@ export const de = {
   'detail.totpRemaining': '{seconds} s',
   'detail.totpRemainingLabel': 'noch {seconds} Sekunden gültig',
   'detail.passkey': 'Passkey',
-  'detail.passkeyStored': 'gespeichert für {rpId}',
-  'detail.passkeyUsed': 'gespeichert für {rpId} · zuletzt benutzt {when}',
+  'detail.passkeyStored': 'gespeichert in Symbolon',
+  'detail.passkeyAccount': '{account} · gespeichert in Symbolon',
+  'detail.passkeyRemove': 'Passkey entfernen',
+  'detail.passkeyRemoved': 'Passkey für {rpId} entfernt',
+  'detail.passkeyConfirm.title': 'Passkey entfernen?',
+  'detail.passkeyConfirm.body':
+    'Danach kannst du dich damit bei {rpId} nicht mehr anmelden. Prüfe vorher, ob du noch anders hineinkommst. Entferne den Passkey auch auf der Webseite.',
+  'detail.passkeyConfirm.undo':
+    'Zurückholen geht nur über den Verlauf. Dann kommt der ganze Eintrag von damals zurück, auch das alte Passwort.',
+  'detail.passkeyConfirm.remove': 'Entfernen',
   'detail.url': 'Webseite',
   'detail.openLabel': '{url} im Browser öffnen',
   'detail.notes': 'Notizen',
@@ -343,6 +353,8 @@ export const de = {
   'rename.hint.key': 'Zum Beispiel „USB-C am Schlüsselbund“. Der Name steht nur auf diesem Gerät, und du kannst ihn jederzeit ändern.',
   'rename.hint.account': 'Alle deine Geräte zeigen den neuen Namen. Der Server sieht ihn nicht.',
   'confirm.cancel': 'Abbrechen',
+  'question.ended': 'Diese Frage ist nicht mehr offen. Nach „Schließen“ kommt die nächste.',
+  'question.close': 'Schließen',
 
   'history.version.files': 'Anhänge von Version {rev}',
   'history.version.noFiles': 'Diese Version hat keine Anhänge.',

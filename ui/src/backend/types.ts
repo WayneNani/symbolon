@@ -263,8 +263,6 @@ export interface TotpView {
 export interface PasskeyView {
   rpId: string;
   userName: string | null;
-  /** ISO 8601 timestamp or null. */
-  lastUsed: string | null;
 }
 
 /** Ways to sign in that are outside the item (spec/04 IT-16), in the order the editor offers them. */
@@ -726,6 +724,11 @@ export interface VaultBackend extends TransferMethods {
   saveToPersonal(itemId: string | null, draft: ItemDraft): Promise<string>;
   /** Writes a new revision without the attachment; earlier versions keep it until the item is purged (AT-11). */
   removeAttachment(itemId: string, attachmentId: string): Promise<void>;
+  /**
+   * Writes a new revision without the passkey for the website; earlier versions keep it. Rejects "not-found" when the item has
+   * none, or another one than the app showed.
+   */
+  removePasskey(itemId: string): Promise<void>;
 
   /** Items in the trash, most recently trashed first. */
   listTrash(): Promise<TrashedItem[]>;

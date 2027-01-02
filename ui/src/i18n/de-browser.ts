@@ -42,10 +42,11 @@ export const deBrowser = {
   'browser.releases.show': 'Freigaben',
   'browser.releases.title': 'Freigaben an diese Erweiterung',
   'browser.releases.hint':
-    'Jedes Passwort und jeder Einmalcode, den die Erweiterung bekommen hat. Steht hier etwas, das du nicht ausgewählt hast, entferne die Kopplung.',
+    'Jedes Passwort, jeder Einmalcode und jede Anmeldung mit Passkey, die an die Erweiterung ging. Steht hier etwas, das du nicht ausgewählt hast, entferne die Kopplung.',
   'browser.releases.empty': 'Noch keine Freigaben.',
   'browser.releases.since':
     'Das Protokoll war beschädigt und wurde am {date} neu begonnen. Ältere Freigaben sind nicht mehr bekannt.',
   'browser.releases.kind.login': 'Anmeldung',
   'browser.releases.kind.totp': 'Einmalcode',
+  'browser.releases.kind.passkey': 'Passkey',
 } as const;

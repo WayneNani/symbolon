@@ -41,7 +41,8 @@ import space.symbolon.android.qr.QrScanner
  * recent apps (they all show vault data, the pairing code, the approval of an agent's request or the camera preview
  * of the scanner). The screens are Compose; no WebView. Besides the launcher it takes the IdP's redirect (a verified
  * app link, spec/24 IP-8b) and hands it to the core, which checks it, and the tap on the agent notification
- * ([ACTION_AGENTS]), which only opens the approval screen; any app can send such intents.
+ * ([ACTION_AGENTS]), which only opens the approval screen; any app can send such intents, so this one carries nothing:
+ * which request shows first comes from the app's own notification.
  */
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels {
@@ -50,11 +51,9 @@ class MainActivity : ComponentActivity() {
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 (application as SymbolonApp).let { app ->
                     AppViewModel(app.backend, Dispatchers.IO, push = app.pushController,
-                        onUnlocked = {
-                            LockedNotification.cancel(app)
-                            AgentNotification.cancel(app)
-                        },
-                        onAgentShown = { AgentNotification.cancel(app) })
+                        onUnlocked = { LockedNotification.cancel(app) },
+                        agentNotified = { AgentNotification.confirm(app) },
+                        onAgentShown = { AgentNotification.cancel(app, it) })
                 } as T
         }
     }
@@ -110,6 +109,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.resumed()
+    }
+
+    /** Also when the notification shade closes over the lock screen, which is no resume. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) vm.focused()
     }
 
     /**

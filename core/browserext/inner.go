@@ -15,6 +15,24 @@ const (
 	OpSave       = "save"
 	OpUpdate     = "update"
 	OpUnpair     = "unpair"
+	// OpPasskeyBegin asks whether the app takes a request of the page for a passkey, OpPasskeyFinish shows it to the user
+	// (BX-46).
+	OpPasskeyBegin  = "passkey-begin"
+	OpPasskeyFinish = "passkey-finish"
+)
+
+// Kinds of a passkey request: the function of navigator.credentials that the page called.
+const (
+	PasskeyCreate = "create"
+	PasskeyGet    = "get"
+)
+
+// Results of passkey-finish (BX-44).
+const (
+	PasskeyDone      = "done"      // with the response for the page
+	PasskeyElsewhere = "elsewhere" // the user wants another key or device: the browser goes on
+	PasskeyCancelled = "cancelled"
+	PasskeyExists    = "exists" // the page excluded a passkey that is here, and the user saw it
 )
 
 // Limits of the inner messages (BX-18, BX-24).
@@ -29,6 +47,8 @@ const (
 	MaxTitle = 200
 	// maxItemID bounds an item id (the app's ids are far shorter).
 	maxItemID = 128
+	// maxOp bounds the name of an operation.
+	maxOp = 16
 	// maxOrigin bounds an origin before it is parsed (scheme, 253-byte host, port).
 	maxOrigin = 300
 )
@@ -42,6 +62,9 @@ type Request struct {
 	Title    string
 	Username string
 	Password string
+	// Kind is PasskeyCreate or PasskeyGet, Options the JSON of the page's options, which this package does not read.
+	Kind    string
+	Options string
 }
 
 // requestKeys are the keys of each operation besides "op".
@@ -53,13 +76,16 @@ var requestKeys = map[string][]string{
 	OpSave:       {"origin", "title", "username", "password"},
 	OpUpdate:     {"origin", "id", "password"},
 	OpUnpair:     {},
+
+	OpPasskeyBegin:  {"origin", "kind", "request"},
+	OpPasskeyFinish: {},
 }
 
 // ParseRequest parses an inner request (§6). An origin outside 04 AF-1, a value outside its limits or a key the
 // operation does not have is ErrMessage.
 func ParseRequest(b []byte) (Request, error) {
 	o, _ := parseObject(b, MaxRequest) // nil on error: no operation
-	op, _ := o.str("op", 1, 16)
+	op, _ := o.str("op", 1, maxOp)
 	keys, ok := requestKeys[op]
 	if !ok {
 		return Request{}, ErrMessage
@@ -89,6 +115,10 @@ func (r *Request) set(o object, k string) error {
 		r.Title, err = o.str(k, 1, MaxTitle)
 	case "username":
 		r.Username, err = o.str(k, 0, MaxSecret)
+	case "kind":
+		r.Kind, err = passkeyKind(o)
+	case "request":
+		r.Options, err = o.str(k, 1, MaxRequest)
 	default: // "password"
 		r.Password, err = o.str(k, 1, MaxSecret)
 	}
@@ -96,6 +126,16 @@ func (r *Request) set(o object, k string) error {
 		return ErrMessage
 	}
 	return nil
+}
+
+func passkeyKind(o object) (string, error) {
+	switch o["kind"] {
+	case PasskeyCreate:
+		return PasskeyCreate, nil
+	case PasskeyGet:
+		return PasskeyGet, nil
+	}
+	return "", ErrMessage
 }
 
 // Marshal encodes a request with exactly the keys of its operation (the extension's encoder; used in tests and
@@ -118,6 +158,10 @@ func (r Request) value(k string) string {
 		return r.Title
 	case "username":
 		return r.Username
+	case "kind":
+		return r.Kind
+	case "request":
+		return r.Options
 	}
 	return r.Password
 }
@@ -157,8 +201,9 @@ func ErrorAnswer(code string) []byte {
 func EmptyAnswer() []byte { return marshal(okAnswer{struct{}{}}) }
 
 // CandidatesAnswer returns the answer of candidates (BX-18, BX-23): at most MaxCandidates items, titles and user
-// names cut to MaxShown bytes, and only as many items as fit into MaxAnswer.
-func CandidatesAnswer(items []Candidate) []byte {
+// names cut to MaxShown bytes, and only as many items as fit into MaxAnswer. passkey tells whether a passkey fits the origin,
+// verifies whether the app can verify the user (BX-48).
+func CandidatesAnswer(items []Candidate, passkey, verifies bool) []byte {
 	items = items[:min(len(items), MaxCandidates)]
 	out := make([]Candidate, 0, len(items))
 	for _, c := range items {
@@ -167,8 +212,10 @@ func CandidatesAnswer(items []Candidate) []byte {
 	}
 	for {
 		b := marshal(okAnswer{struct {
-			Items []Candidate `json:"items"`
-		}{out}})
+			Items    []Candidate `json:"items"`
+			Passkey  bool        `json:"passkey"`
+			Verifies bool        `json:"verifies"`
+		}{out, passkey, verifies}})
 		if len(b) <= MaxAnswer {
 			return b
 		}
@@ -186,6 +233,24 @@ func cut(s string) string {
 		n--
 	}
 	return s[:n]
+}
+
+// PasskeyBeginAnswer returns the answer of passkey-begin: whether the app takes the request, and verifies as in
+// CandidatesAnswer.
+func PasskeyBeginAnswer(accepted, verifies bool) []byte {
+	return marshal(okAnswer{struct {
+		Accepted bool `json:"accepted"`
+		Verifies bool `json:"verifies"`
+	}{accepted, verifies}})
+}
+
+// PasskeyAnswer returns the answer of passkey-finish. response is the JSON for the page with PasskeyDone, else "". It fits
+// into MaxAnswer: of the request only the challenge comes back, and that is part of a MaxRequest.
+func PasskeyAnswer(result, response string) []byte {
+	return marshal(okAnswer{struct {
+		Result   string `json:"result"`
+		Response string `json:"response"`
+	}{result, response}})
 }
 
 // LoginAnswer returns the answer of login, or ErrMessage if it would exceed MaxAnswer (BX-18).

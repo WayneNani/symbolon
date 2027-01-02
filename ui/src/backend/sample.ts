@@ -151,8 +151,7 @@ export function fakeItem(spec: Spec, now: number): FakeItem {
       tags: spec.tags ?? [],
       signIn: spec.signIn ?? [],
       totp: totp === null ? null : { issuer: spec.title, account: null },
-      passkey:
-        passkey === null ? null : { rpId: passkey, userName: null, lastUsed: new Date(now - DAY / 4).toISOString() },
+      passkey: passkey === null ? null : { rpId: passkey, userName: fields.find(({ kind }) => kind === 'username')?.value ?? null },
       attachments: attachments(spec.id, spec.attachments),
       favorite: spec.favorite ?? false,
       sharing: spec.sharing ?? { kind: 'private' },

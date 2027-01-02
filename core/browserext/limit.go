@@ -38,6 +38,12 @@ func (l *Limiter) Full(now time.Time) bool {
 	return false
 }
 
+// Idle reports whether no window holds an event at now: the limiter is as good as new.
+func (l *Limiter) Idle(now time.Time) bool {
+	l.drop(now)
+	return len(l.times) == 0
+}
+
 // Add records an event at now (the denials of BX-11 are recorded after the fact).
 func (l *Limiter) Add(now time.Time) { l.times = append(l.times, now) }
 

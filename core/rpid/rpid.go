@@ -4,9 +4,8 @@
 // verifies assertions for its configured one.
 //
 // Check accepts only a lowercase ASCII host name with at least two labels: no scheme, port, path, trailing dot or IP
-// literal. It cannot tell a registrable domain from a public suffix ("co.uk"): the public suffix list is not a
-// dependency of the project (docs/entscheidungen.md, 2026-11-25), and an authenticator refuses such an RP ID for
-// any real origin anyway.
+// literal. It does not tell a registrable domain from a public suffix ("co.uk"): an authenticator refuses such an RP ID
+// for any real origin anyway (docs/entscheidungen.md, 2026-11-25). For the passkeys of websites, core/webauthn does.
 package rpid
 
 import (

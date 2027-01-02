@@ -46,8 +46,9 @@ describe('the bridge to the Go side (properties)', () => {
     backend.onLockChange(() => undefined);
     backend.ssh.onRequest(() => undefined);
     backend.browser.onPairing(() => undefined);
+    backend.browser.onPasskey(() => undefined);
     backend.securityKey.onTouch(() => undefined);
-    expect(names).toEqual(['symbolon:lock', 'symbolon:ssh', 'symbolon:browser', 'symbolon:touch']);
+    expect(names).toEqual(['symbolon:lock', 'symbolon:ssh', 'symbolon:browser', 'symbolon:passkey', 'symbolon:touch']);
   });
 
   it('reports exactly the two lock states', () => {

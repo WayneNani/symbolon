@@ -25,7 +25,7 @@ func fullLogin() *Plain {
 		TOTP: &TOTP{Secret: []byte("12345678901234567890"), Algorithm: TOTPSHA256, Digits: 8, Period: 60,
 			Issuer: "Example", Account: "alice"},
 		Passkey: &Passkey{CredentialID: []byte{1}, RPID: "example.org", UserHandle: []byte{2}, UserName: "alice",
-			PrivateKey: []byte{3}, Counter: 4},
+			PrivateKey: []byte{3}, Counter: 4, DeviceBound: true},
 		Tags:        []string{"work"},
 		Attachments: []AttachmentRef{validRef()},
 		SignIn:      []SignIn{{Kind: SignInSecurityKey, Where: "key A"}},

@@ -26,6 +26,7 @@ export type ToApp =
   | { t: 'pair-commit'; commit: Bytes }
   | { t: 'pair-reveal'; pk: Bytes; nonce: Bytes }
   | { t: 'hello'; id: Bytes; nonce: Bytes }
+  | { t: 'wake' }
   | { t: 'req'; c: number; box: Bytes };
 
 /** Messages the app sends. */
@@ -33,6 +34,7 @@ export type FromApp =
   | { t: 'pair-keys'; pk: Bytes; nonce: Bytes }
   | { t: 'pair-done'; id: Bytes; mac: Bytes }
   | { t: 'hello-ok'; nonce: Bytes }
+  | { t: 'awake' }
   | { t: 'res'; c: number; box: Bytes }
   | { t: 'error'; code: OuterCode };
 
@@ -45,6 +47,8 @@ export function encode(m: ToApp): Record<string, string | number> {
       return { t: m.t, pk: b64(m.pk), nonce: b64(m.nonce) };
     case 'hello':
       return { t: m.t, v: 1, id: b64(m.id), nonce: b64(m.nonce) };
+    case 'wake':
+      return { t: m.t, v: 1 };
     case 'req':
       return { t: m.t, c: m.c, box: b64(m.box) };
   }
@@ -95,6 +99,9 @@ export function decodeFromApp(v: unknown): FromApp {
       const o = object(v, ['t', 'nonce']);
       return { t, nonce: bytes(o, 'nonce', 32, 32) };
     }
+    case 'awake':
+      object(v, ['t']);
+      return { t };
     case 'res': {
       const o = object(v, ['t', 'c', 'box']);
       return { t, c: counter(o), box: bytes(o, 'box', minBox, maxResBox) };

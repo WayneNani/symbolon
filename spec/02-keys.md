@@ -332,8 +332,8 @@ the account, not of the server: clients pin it and compare the server with it; t
 - RI-1 (format): an RP ID is a lowercase ASCII host name of at most 253 bytes with at least two dot-separated labels
   of 1…63 bytes from `a–z`, `0–9` and `-`, no label starting or ending with `-`; no scheme, port, path or trailing
   dot, and the last label is not all digits (no IP literal). Clients and the server refuse anything else
-  (`core/rpid`). A public suffix (`co.uk`) is not detected: the public suffix list is not a dependency of the project,
-  and authenticators refuse such an RP ID for every real origin.
+  (`core/rpid`). A public suffix (`co.uk`) is not detected here: authenticators refuse such an RP ID for every real
+  origin. The public suffix list is used only for the passkeys of websites (29 PA-7).
 - RI-2 (pinned per account): the user chooses the RP ID when the account is created (`symbolon init --rp-id`, default
   `symbolon.space`); it never changes for the account. Every holder pins it in its client state (07 §2 `rp_id`, absent
   for the default). Nothing a server sends sets or changes it. The account log does not carry it (no change of the

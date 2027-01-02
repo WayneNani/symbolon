@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.util.Base64
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.LinkedBlockingQueue
@@ -22,14 +23,17 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import space.symbolon.android.core.AgentHint
+import space.symbolon.android.core.AgentRequest
 import space.symbolon.android.core.LockState
 import space.symbolon.android.core.VaultBackend
+import space.symbolon.android.push.AgentNotification
 import space.symbolon.android.push.PingVector
 import space.symbolon.android.push.PushHandler
 import space.symbolon.android.push.PushProblem
 import space.symbolon.android.push.PushStatus
 import space.symbolon.android.push.UnifiedPushActions
 import space.symbolon.android.ui.FakeBackend
+import space.symbolon.android.ui.MainActivity
 import space.symbolon.android.ui.Texts
 
 /**
@@ -185,10 +189,45 @@ class PushTest {
         assertEquals("synced while locked", 0, fake.pushes)
         fake.lockState.value = LockState.UNLOCKED
         pinged("2", Texts.agentNotificationText(AgentHint("claude-ci", "Forgejo token", "api.forgejo.example.org",
-            "Release-Tag v1.4.0 pushen")))
+            "Release-Tag v1.4.0 pushen", "K7F3-QX9M")))
         val n = notifications.activeNotifications.first { it.id == 2 }.notification
         assertEquals(Notification.VISIBILITY_PRIVATE, n.visibility)
         assertEquals(Texts.AGENT_NOTIFICATION, n.publicVersion.extras.getString("android.text"))
+        assertFalse(n.publicVersion.extras.toString().contains("K7F3-QX9M"))
+        assertEquals("a tap leaves it until the app took it over", 0, n.flags and Notification.FLAG_AUTO_CANCEL)
+        assertEquals("K7F3-QX9M", AgentNotification.confirm(app))
+        AgentNotification.cancel(app, "R2D2-C3P0")
+        assertEquals("the notification of another request stays", "K7F3-QX9M", AgentNotification.confirm(app))
+        AgentNotification.cancel(app, "K7F3-QX9M")
+        Device.awaitTrue("no notification, no code") { AgentNotification.confirm(app) == null }
+    }
+
+    /** Two open requests: a tap shows the one of the notification; reading another notification changes nothing. */
+    @Test
+    fun theTapShowsTheRequestOfTheNotification() {
+        fun notified(r: AgentRequest) = AgentHint(r.agent, r.handle, r.destination, r.purpose, r.confirm).also {
+            AgentNotification.show(app, it)
+            Device.awaitTrue("notification") { AgentNotification.confirm(app) == r.confirm }
+            Device.shell("cmd statusbar expand-notifications")
+            Device.awaitText(Texts.agentNotificationTitle(it))
+        }
+        fake.agents = listOf(FakeBackend.proxyRequest, FakeBackend.totpRequest)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            Device.awaitText("Symbolon ist gesperrt")
+            val first = notified(FakeBackend.totpRequest)
+            Device.tap(Texts.agentNotificationTitle(first))
+            Device.awaitTrue("closed shade") { Device.find(Texts.agentNotificationTitle(first)) == null }
+            Device.tap("Entsperren")
+            Device.awaitText(FakeBackend.totpRequest.confirm)
+            Device.awaitTrue("taken over") { AgentNotification.confirm(app) == null }
+            val other = notified(FakeBackend.proxyRequest)
+            Device.shell("cmd statusbar collapse")
+            Device.awaitTrue("closed shade") { Device.find(Texts.agentNotificationTitle(other)) == null }
+            Device.awaitText(FakeBackend.totpRequest.confirm)
+            notified(FakeBackend.proxyRequest)
+            Device.tap(Texts.agentNotificationTitle(other))
+            Device.awaitText(FakeBackend.proxyRequest.confirm)
+        }
     }
 
     /** The hint table is kept encrypted under a Keystore key and read back; garbage and no table are none. */

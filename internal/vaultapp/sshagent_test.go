@@ -603,6 +603,7 @@ func TestSSHAgentWithoutSocket(t *testing.T) {
 		t.Fatal("confirmation")
 	}
 	wantCode(t, y.b.AnswerSshConfirmation("1", "once"), CodeNotFound)
+	must(t, y.trash(id)) // a write without an agent
 	y.app.Shutdown()
 }
 

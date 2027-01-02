@@ -3,18 +3,11 @@ package crypto
 import (
 	"bytes"
 	"crypto/aes"
-	"crypto/ecdh"
-	"crypto/ecdsa"
-	"crypto/ed25519"
-	"crypto/elliptic"
 	"crypto/hkdf"
 	"crypto/hmac"
 	"crypto/pbkdf2"
-	"crypto/rand"
-	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/sha512"
-	"crypto/x509"
 	"encoding/binary"
 	"testing"
 
@@ -276,35 +269,6 @@ func TestEncThenMAC(t *testing.T) {
 	wantErr(t, err, ErrKeySize)
 	_, _, err = EncThenMACSeal(enc[:31], mac, iv, nil)
 	wantErr(t, err, ErrKeySize)
-}
-
-func TestCheckPasskeyKey(t *testing.T) {
-	p256, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	_, ed, _ := ed25519.GenerateKey(rand.Reader)
-	p224, _ := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
-	x, _ := ecdh.X25519().GenerateKey(rand.Reader)
-	rk, _ := rsa.GenerateKey(rand.Reader, 1024)
-	der := func(k any) []byte { b, _ := x509.MarshalPKCS8PrivateKey(k); return b }
-	if CheckPasskeyKey(der(p256)) != nil || CheckPasskeyKey(der(ed)) != nil {
-		t.Fatal("valid keys")
-	}
-	for _, b := range [][]byte{der(p224), der(x), []byte("junk"), der(rk), make([]byte, MaxPasskeyKey+1)} {
-		wantErr(t, CheckPasskeyKey(b), ErrPasskeyKey)
-	}
-	// The size bound comes before the parser: an oversized key (here a valid RSA PKCS#8 key) is refused without an
-	// allocation, a sequence of exactly the limit reaches the parser.
-	over := der(rk)
-	if len(over) <= MaxPasskeyKey {
-		t.Fatal("test bug: the RSA key is not above the limit")
-	}
-	if n := testing.AllocsPerRun(10, func() { _ = CheckPasskeyKey(over) }); n != 0 {
-		t.Fatalf("oversized key: %v allocations, want 0 (parsed despite the limit)", n)
-	}
-	exact := append([]byte{0x30, 0x82, 0x01, 0xfc}, make([]byte, MaxPasskeyKey-4)...)
-	wantErr(t, CheckPasskeyKey(exact), ErrPasskeyKey)
-	if n := testing.AllocsPerRun(10, func() { _ = CheckPasskeyKey(exact) }); n == 0 {
-		t.Fatal("a key of exactly the limit must reach the parser")
-	}
 }
 
 func TestParseSSHPKCS8(t *testing.T) {

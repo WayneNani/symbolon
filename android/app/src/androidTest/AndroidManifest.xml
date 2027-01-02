@@ -1,11 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The test APK is an app of its own (space.symbolon.android.test, own UID and process): for Symbolon it plays the
-     foreign app with a login form (AutofillTest) and the UnifiedPush distributor (PushTest). -->
+     foreign app with a login form (AutofillTest), the browser (PasskeyTest) and the UnifiedPush distributor (PushTest). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Any app gets this one; it lets PageActivity claim the origin of a page. -->
+    <uses-permission android:name="android.permission.CREDENTIAL_MANAGER_SET_ORIGIN" />
 
     <application>
         <activity
             android:name="space.symbolon.testapp.LoginActivity"
+            android:exported="true" />
+
+        <activity
+            android:name="space.symbolon.testapp.PageActivity"
             android:exported="true" />
 
         <receiver

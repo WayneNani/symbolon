@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import golden from '../../../core/browserext/testdata/messages.golden?raw';
 import { unb64 } from './bytes';
-import { AnswerError, candidates, empty, login, parseAnswer, saved, totp, updated, type Request } from './inner';
+import { AnswerError, candidates, empty, login, parseAnswer, passkeyBegin, passkeyFinish, saved, totp, updated, type Request } from './inner';
 import { encodeRequest } from './session';
 import { decodeFromApp, encode, type ToApp } from './wire';
 
@@ -35,6 +35,9 @@ describe('messages.golden', () => {
       case 'hello':
         m = { t: 'hello', id: b(v['id']), nonce: b(v['nonce']) };
         break;
+      case 'wake':
+        m = { t: 'wake' };
+        break;
       default:
         m = { t: 'req', c: v['c'] as number, box: b(v['box']) };
     }
@@ -48,7 +51,13 @@ describe('messages.golden', () => {
 
   it('reads every answer', () => {
     const a = g['answers']!;
-    expect(candidates(parseAnswer(a['candidates']!))).toEqual([{ id: 'vault:item', title: 'Forgejo', username: 'alex', totp: true }]);
+    expect(candidates(parseAnswer(a['candidates']!))).toEqual({
+      items: [{ id: 'vault:item', title: 'Forgejo', username: 'alex', totp: true }],
+      passkey: true,
+      verifies: false,
+    });
+    expect(passkeyBegin(parseAnswer(a['passkey-begin']!))).toEqual({ accepted: true, verifies: false });
+    expect(passkeyFinish(parseAnswer(a['passkey-finish']!))).toEqual({ result: 'done', response: '{"id":"AQ"}' });
     expect(login(parseAnswer(a['login']!))).toEqual({ username: 'alex', password: 'pw' });
     expect(totp(parseAnswer(a['totp']!))).toEqual({ code: '123456', validFor: 17 });
     expect(saved(parseAnswer(a['save']!))).toBe('vault:item');

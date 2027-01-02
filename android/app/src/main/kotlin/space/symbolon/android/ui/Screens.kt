@@ -211,6 +211,13 @@ private fun ConfirmDialog(c: Confirm, confirm: (String) -> Unit, dismiss: () -> 
             "Der Eintrag bekommt eine neue Version ohne den Anhang. Ältere Versionen im Verlauf behalten ihn.",
             "Entfernen",
         )
+        is Confirm.RemovePasskey -> Triple(
+            "Passkey entfernen?",
+            "Danach kannst du dich damit bei ${c.rpId} nicht mehr anmelden. Prüfe vorher, ob du noch anders hineinkommst. " +
+                "Entferne den Passkey auch auf der Webseite.\n\nZurückholen geht nur über den Verlauf. Dann kommt der ganze " +
+                "Eintrag von damals zurück, auch das alte Passwort.",
+            "Entfernen",
+        )
         is Confirm.RevokeLink -> Triple(
             "Link widerrufen?",
             "Der Server löscht die geteilte Kopie; der Link öffnet danach nichts mehr. Was schon angesehen wurde, " +
@@ -509,7 +516,12 @@ private fun ItemScreen(item: ItemDetail, state: UiState, vm: AppViewModel, platf
                     item.urls.forEachIndexed { i, url ->
                         ValueRow("Website", url) { IconAction(Icons.open, "$url öffnen") { vm.openUrl(item.id, i) } }
                     }
-                    item.passkey?.let { ValueRow("Passkey für", it.rpId) }
+                    item.passkey?.let {
+                        val account = listOf(it.userName, "gespeichert in Symbolon").filter(String::isNotEmpty)
+                        ValueRow("Passkey", it.rpId, hint = account.joinToString(" · ")) {
+                            if (writable) IconAction(Icons.trash, "Passkey entfernen", !state.busy, vm::askRemovePasskey)
+                        }
+                    }
                     for (w in item.signIn) {
                         ValueRow("Anmeldeweg", listOf(Texts.signIn(w.kind), w.where).filter { it.isNotEmpty() }.joinToString(" · "))
                     }

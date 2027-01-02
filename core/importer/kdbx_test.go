@@ -677,6 +677,29 @@ func TestKDBXPasskeyCases(t *testing.T) {
 	}
 }
 
+// TestRule_PA_4_KeePassXCFlag: a KeePassXC passkey is device-bound unless its BE flag is 1, and the flags do not stay
+// behind as fields.
+func TestRule_PA_4_KeePassXCFlag(t *testing.T) {
+	keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: passkeyFixture(t)}))
+	for _, c := range []struct {
+		flags [][3]string
+		bound bool
+	}{
+		{nil, true},
+		{[][3]string{{"KPEX_PASSKEY_FLAG_BE", "0"}, {"KPEX_PASSKEY_FLAG_BS", "0"}}, true},
+		{[][3]string{{"KPEX_PASSKEY_FLAG_BE", "1"}, {"KPEX_PASSKEY_FLAG_BS", "1"}}, false},
+	} {
+		strs := append([][3]string{{"Title", "P"}, {"KPEX_PASSKEY_PRIVATE_KEY_PEM", keyPEM}, {"KPEX_PASSKEY_CREDENTIAL_ID", "AQID"},
+			{"KPEX_PASSKEY_RELYING_PARTY", "example.org"}, {"KPEX_PASSKEY_USER_HANDLE", "AQ"}}, c.flags...)
+		s := defaultSpec()
+		s.xml = kdbxXML("", kgroup{name: "R", uuid: "cg==", entries: []kentry{{strs: strs}}})
+		p := byTitle(t, mustParse(t, FormatKDBX, s.write(t), opts("pw")), "P").Plain
+		if p.Passkey == nil || p.Passkey.DeviceBound != c.bound || len(p.Fields) != 0 {
+			t.Fatalf("flags %v: passkey %v, fields %d", c.flags, p.Passkey != nil, len(p.Fields))
+		}
+	}
+}
+
 func TestKDBXAttachmentLimits(t *testing.T) {
 	var bins [][2]string
 	var data [][]byte

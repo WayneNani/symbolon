@@ -17,6 +17,9 @@ func TestParseRequest(t *testing.T) {
 		{Op: OpSave, Origin: "https://example.org", Title: "example.org", Username: "", Password: "pw"},
 		{Op: OpUpdate, Origin: "https://example.org", ID: "v:i", Password: strings.Repeat("p", MaxSecret)},
 		{Op: OpUnpair},
+		{Op: OpPasskeyBegin, Origin: "https://example.org", Kind: PasskeyCreate, Options: `{"challenge":"AQ"}`},
+		{Op: OpPasskeyBegin, Origin: "https://example.org", Kind: PasskeyGet, Options: "x"},
+		{Op: OpPasskeyFinish},
 	}
 	for _, r := range ok {
 		got, err := ParseRequest(r.Marshal())
@@ -46,6 +49,13 @@ func TestParseRequest(t *testing.T) {
 		`{"op":"save","origin":"https://example.org","title":"t","username":"u","password":""}`,
 		`{"op":"update","origin":"https://example.org","id":"i","password":"` + strings.Repeat("p", MaxSecret+1) + `"}`,
 		`{"op":"update","origin":"https://example.org","id":"i"}`,
+		`{"op":"passkey-begin","origin":"https://example.org","kind":"get"}`,
+		`{"op":"passkey-begin","origin":"https://example.org","kind":"store","request":"x"}`,
+		`{"op":"passkey-begin","origin":"https://example.org","kind":1,"request":"x"}`,
+		`{"op":"passkey-begin","origin":"https://example.org","kind":"get","request":""}`,
+		`{"op":"passkey-begin","origin":"https://example.org","kind":"get","request":{}}`,
+		`{"op":"passkey-begin","origin":"null","kind":"get","request":"x"}`,
+		`{"op":"passkey-finish","origin":"https://example.org"}`,
 		`{"op":"status"} {}`, `{"op":"status"`, strings.Repeat(" ", MaxRequest+1),
 	}
 	for _, s := range bad {
@@ -71,6 +81,21 @@ func TestAnswers(t *testing.T) {
 	if string(UpdateAnswer(true)) != `{"ok":{"changed":true}}` {
 		t.Error("update")
 	}
+	if b := CandidatesAnswer(nil, true, false); string(b) != `{"ok":{"items":[],"passkey":true,"verifies":false}}` {
+		t.Errorf("candidates %s", b)
+	}
+	if b := CandidatesAnswer(nil, false, true); string(b) != `{"ok":{"items":[],"passkey":false,"verifies":true}}` {
+		t.Errorf("candidates %s", b)
+	}
+	if b := PasskeyBeginAnswer(true, false); string(b) != `{"ok":{"accepted":true,"verifies":false}}` {
+		t.Errorf("passkey-begin %s", b)
+	}
+	if b := PasskeyBeginAnswer(false, true); string(b) != `{"ok":{"accepted":false,"verifies":true}}` {
+		t.Errorf("passkey-begin %s", b)
+	}
+	if b := PasskeyAnswer(PasskeyDone, `{"id":"AQ"}`); string(b) != `{"ok":{"result":"done","response":"{\"id\":\"AQ\"}"}}` {
+		t.Errorf("passkey-finish %s", b)
+	}
 	b, err := LoginAnswer("u", "p")
 	if err != nil || string(b) != `{"ok":{"username":"u","password":"p"}}` {
 		t.Errorf("login %s %v", b, err)
@@ -88,7 +113,7 @@ func TestCandidatesAnswer(t *testing.T) {
 	var got struct {
 		OK struct{ Items []Candidate }
 	}
-	if err := json.Unmarshal(CandidatesAnswer(many), &got); err != nil {
+	if err := json.Unmarshal(CandidatesAnswer(many, false, false), &got); err != nil {
 		t.Fatal(err)
 	}
 	if len(got.OK.Items) != MaxCandidates || !got.OK.Items[0].TOTP {
@@ -96,7 +121,7 @@ func TestCandidatesAnswer(t *testing.T) {
 	}
 	// Long titles are cut at a character boundary; escaping that inflates the answer drops items.
 	long := Candidate{ID: "v:x", Title: "x" + strings.Repeat("ä", MaxShown), Username: strings.Repeat("<", MaxShown+3)}
-	b := CandidatesAnswer([]Candidate{long})
+	b := CandidatesAnswer([]Candidate{long}, false, false)
 	_ = json.Unmarshal(b, &got)
 	if l := len(got.OK.Items[0].Title); l != MaxShown-1 || !utf8.ValidString(got.OK.Items[0].Title) {
 		t.Fatalf("title cut to %d bytes", l)
@@ -108,13 +133,13 @@ func TestCandidatesAnswer(t *testing.T) {
 	for range MaxCandidates {
 		big = append(big, Candidate{ID: strings.Repeat("i", 100), Title: strings.Repeat("<", MaxShown), Username: strings.Repeat(">", MaxShown)})
 	}
-	b = CandidatesAnswer(big)
+	b = CandidatesAnswer(big, false, false)
 	_ = json.Unmarshal(b, &got)
 	if len(b) > MaxAnswer || len(got.OK.Items) == 0 || len(got.OK.Items) == MaxCandidates {
 		t.Fatalf("answer of %d bytes with %d items", len(b), len(got.OK.Items))
 	}
-	if string(CandidatesAnswer(nil)) != `{"ok":{"items":[]}}` {
-		t.Error(string(CandidatesAnswer(nil)))
+	if string(CandidatesAnswer(nil, false, false)) != `{"ok":{"items":[],"passkey":false,"verifies":false}}` {
+		t.Error(string(CandidatesAnswer(nil, false, false)))
 	}
 }
 
@@ -129,8 +154,10 @@ func TestAnswerLimits(t *testing.T) {
 	}
 	size := func(c []Candidate) int {
 		return len(marshal(okAnswer{struct {
-			Items []Candidate `json:"items"`
-		}{c}}))
+			Items    []Candidate `json:"items"`
+			Passkey  bool        `json:"passkey"`
+			Verifies bool        `json:"verifies"`
+		}{c, false, false}}))
 	}
 	var items []Candidate
 	for size(append(items, item(strings.Repeat("<", MaxShown)))) <= MaxAnswer {
@@ -153,8 +180,21 @@ func TestAnswerLimits(t *testing.T) {
 		t.Fatalf("could not build an answer of exactly %d bytes (%d)", MaxAnswer, size(items))
 	}
 	var got struct{ OK struct{ Items []Candidate } }
-	_ = json.Unmarshal(CandidatesAnswer(items), &got)
+	_ = json.Unmarshal(CandidatesAnswer(items, false, false), &got)
 	if len(got.OK.Items) != len(items) {
 		t.Fatalf("answer of exactly MaxAnswer lost items: %d", len(got.OK.Items))
+	}
+}
+
+// TestPasskeyLimits: the options may fill a request (BX-18).
+func TestPasskeyLimits(t *testing.T) {
+	r := Request{Op: OpPasskeyBegin, Origin: "https://example.org", Kind: PasskeyGet}
+	r.Options = strings.Repeat("o", MaxRequest-len(r.Marshal()))
+	if got, err := ParseRequest(r.Marshal()); err != nil || got.Options != r.Options {
+		t.Errorf("a request of exactly MaxRequest: %v", err)
+	}
+	r.Options += "o"
+	if _, err := ParseRequest(r.Marshal()); !errors.Is(err, ErrMessage) {
+		t.Errorf("a larger request: %v", err)
 	}
 }

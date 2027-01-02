@@ -1,11 +1,11 @@
-import { useCallback } from 'react';
+import { useCallback, useContext } from 'react';
 import { useBackend } from '../backend/context';
 import type { BrokenChain } from '../backend/types';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogContent } from '../components/ui/dialog';
 import { useI18n } from '../i18n';
 import { useArmed } from '../lib/useArmed';
-import { useQuestion } from '../lib/useQuestion';
+import { QuestionEnded, useQuestion } from '../lib/useQuestion';
 
 /**
  * Shows the question about a vault with damaged changes whenever a running operation asks it (spec/04 HD-12). The
@@ -15,7 +15,7 @@ export function BrokenChainMount() {
   const backend = useBackend();
   const load = useCallback(() => backend.getBrokenChain(), [backend]);
   const subscribe = useCallback((changed: () => void) => backend.onBrokenChain(changed), [backend]);
-  const { question, done } = useQuestion(load, subscribe);
+  const { question, ended, done } = useQuestion(load, subscribe);
 
   if (question === null) {
     return null;
@@ -25,7 +25,11 @@ export function BrokenChainMount() {
     // "not-found": the question was closed in the meantime, which counts as a no.
     backend.answerBrokenChain(question.id, confirmed).catch(() => undefined);
   };
-  return <BrokenChainDialog key={question.id} question={question} onAnswer={answer} />;
+  return (
+    <QuestionEnded value={ended}>
+      <BrokenChainDialog key={question.id} question={question} onAnswer={answer} />
+    </QuestionEnded>
+  );
 }
 
 /**
@@ -35,6 +39,7 @@ export function BrokenChainMount() {
 export function BrokenChainDialog({ question: q, onAnswer }: { question: BrokenChain; onAnswer: (confirmed: boolean) => void }) {
   const { t } = useI18n();
   const armed = useArmed();
+  const ended = useContext(QuestionEnded);
 
   return (
     <Dialog
@@ -64,7 +69,7 @@ export function BrokenChainDialog({ question: q, onAnswer }: { question: BrokenC
               onAnswer(false);
             }}
           >
-            {t('broken.no')}
+            {t(ended ? 'question.close' : 'broken.no')}
           </Button>
           <Button
             variant="danger"

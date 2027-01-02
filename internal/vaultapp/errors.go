@@ -163,6 +163,7 @@ var codeMap = []struct {
 	{devicelayer.ErrSecretAuthor, CodeInvalid},
 	{devicelayer.ErrSecretShort, CodeInvalid},
 	{agent.ErrSecretItem, CodeInvalid},
+	{crypto.ErrPasskeyKey, CodeInvalid},
 	{machine.ErrTrust, CodeInvalid},
 	{machine.ErrFingerprint, CodeInvalid},
 	{devicelayer.ErrNotSaved, CodeVaultBusy},

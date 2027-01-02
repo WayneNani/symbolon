@@ -11,6 +11,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -210,17 +211,19 @@ type keyPrompt struct {
 	used    bool
 	touches int
 	onTouch func(number int)
+	tries   *atomic.Int64 // App.keyTries
 }
 
 func (a *App) keyPrompt(pin string) *keyPrompt {
-	return &keyPrompt{pin: []byte(pin), onTouch: a.cfg.OnTouch}
+	return &keyPrompt{pin: []byte(pin), onTouch: a.cfg.OnTouch, tries: &a.keyTries}
 }
 
-func (p *keyPrompt) PIN(int) ([]byte, error) {
+func (p *keyPrompt) PIN(retries int) ([]byte, error) {
 	if len(p.pin) == 0 {
 		return nil, CodePINRequired
 	}
 	if p.used {
+		p.tries.Store(int64(retries))
 		return nil, CodePINInvalid
 	}
 	p.used = true

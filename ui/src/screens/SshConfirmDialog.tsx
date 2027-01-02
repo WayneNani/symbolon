@@ -1,12 +1,13 @@
-import { useCallback } from 'react';
+import { useCallback, useContext } from 'react';
 import { useBackend } from '../backend/context';
 import type { SshAgentBackend, SshConfirmation, SshDecision } from '../backend/ssh-types';
+import { useToast } from '../components/toast';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogContent } from '../components/ui/dialog';
 import { useI18n } from '../i18n';
 import { useArmed } from '../lib/useArmed';
 import { useNow } from '../lib/useNow';
-import { useQuestion } from '../lib/useQuestion';
+import { QuestionEnded, useQuestion } from '../lib/useQuestion';
 
 /** Mounts the confirmation dialog where the backend has an SSH agent (MainView: only while unlocked). */
 export function SshConfirmMount() {
@@ -19,22 +20,31 @@ export function SshConfirmMount() {
 
 /**
  * Shows the SSH agent's confirmation dialog whenever the backend reports one (spec/09 SA-18). The backend decides
- * the timeout and keeps one dialog at a time; the UI only shows the current one and passes the answer.
+ * the timeout and keeps one dialog at a time; the UI shows it (useQuestion) and passes the answer.
  */
 export function SshConfirmHost({ ssh }: { ssh: SshAgentBackend }) {
   const load = useCallback(() => ssh.getConfirmation(), [ssh]);
   const subscribe = useCallback((changed: () => void) => ssh.onRequest(changed), [ssh]);
-  const { question: confirmation, done } = useQuestion(load, subscribe);
+  const { question: confirmation, ended, done } = useQuestion(load, subscribe);
+  const { t } = useI18n();
+  const notify = useToast();
 
   if (confirmation === null) {
     return null;
   }
   const answer = (decision: SshDecision) => {
     done(confirmation.id);
-    // A dialog that ran out in the meantime is "not-found": nothing to do, the backend denied it already.
-    ssh.answerConfirmation(confirmation.id, decision).catch(() => undefined);
+    if (!ended) {
+      ssh.answerConfirmation(confirmation.id, decision).catch(() => {
+        notify(t('ssh.confirm.failed'));
+      });
+    }
   };
-  return <SshConfirmDialog key={confirmation.id} confirmation={confirmation} onAnswer={answer} />;
+  return (
+    <QuestionEnded value={ended}>
+      <SshConfirmDialog key={confirmation.id} confirmation={confirmation} onAnswer={answer} />
+    </QuestionEnded>
+  );
 }
 
 interface DialogProps {
@@ -58,6 +68,7 @@ function cacheable(c: SshConfirmation): boolean {
 export function SshConfirmDialog({ confirmation: c, onAnswer }: DialogProps) {
   const { t } = useI18n();
   const armed = useArmed();
+  const ended = useContext(QuestionEnded);
   const now = useNow(1000);
   const seconds = Math.max(0, Math.ceil((Date.parse(c.expiresAt) - now) / 1000));
   const what = c.kind === 'login' ? t('ssh.kind.login', { user: c.user }) : t('ssh.kind.signature', { namespace: c.namespace });
@@ -89,7 +100,7 @@ export function SshConfirmDialog({ confirmation: c, onAnswer }: DialogProps) {
         {c.unbound && <p className="m-0 px-[18px] pb-2 text-[13px] text-warn">{t('ssh.confirm.unbound')}</p>}
         {c.forwarded && <p className="m-0 px-[18px] pb-2 text-[13px] text-warn">{t('ssh.confirm.forwarded')}</p>}
         <p className="m-0 px-[18px] text-xs text-muted" aria-live="off">
-          {t('ssh.confirm.remaining', { seconds })}
+          {!ended && t('ssh.confirm.remaining', { seconds })}
         </p>
         <div className="flex justify-end gap-2 px-[18px] py-3">
           <Button
@@ -97,7 +108,7 @@ export function SshConfirmDialog({ confirmation: c, onAnswer }: DialogProps) {
               onAnswer('deny');
             }}
           >
-            {t('ssh.confirm.deny')}
+            {t(ended ? 'question.close' : 'ssh.confirm.deny')}
           </Button>
           {cacheable(c) && (
             <Button

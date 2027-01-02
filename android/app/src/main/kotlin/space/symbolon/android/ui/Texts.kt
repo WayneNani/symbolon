@@ -654,15 +654,21 @@ object Texts {
 
     fun agentNotificationTitle(r: AgentHint): String = "${r.agent} möchte „${r.secret}“"
 
-    /** The purpose is the agent's own claim and marked as such (AG-10). */
-    fun agentNotificationText(r: AgentHint): String = "Für ${r.destination}." +
+    /**
+     * The code comes first, so that the collapsed notification shows it too. The purpose is the agent's own claim and
+     * marked as such (AG-10).
+     */
+    fun agentNotificationText(r: AgentHint): String = "Code ${r.confirm} · für ${r.destination}." +
         (if (r.purpose.isEmpty()) "" else " Begründung des Agenten (ungeprüft): „${r.purpose}“.") +
         " Zum Entscheiden entsperren."
 
+    /** The request shown, or named by the notification, is not among the open ones; the others show only after a tap. */
+    const val AGENT_GONE = "Die Anfrage ist nicht mehr offen: abgelaufen, geändert, schon entschieden oder " +
+        "nicht erlaubt."
+    const val AGENT_OTHERS = "Andere offene Anfragen ansehen"
+
     /** After a decision was refused because another request was listed under the id (AG-10). */
-    const val AGENT_CHANGED = "Die Anfrage hat sich geändert; es wurde nichts entschieden. Sie wird neu angezeigt – " +
-        "prüfe sie noch einmal."
-    const val AGENT_GONE = "Die Anfrage ist nicht mehr offen: abgelaufen oder auf einem anderen Gerät entschieden."
+    const val AGENT_CHANGED = "Die Anfrage hat sich geändert; es wurde nichts entschieden."
 
     fun agentFingerprint(fingerprint: String): String = "Fingerabdruck $fingerprint"
 

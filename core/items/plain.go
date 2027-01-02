@@ -138,6 +138,9 @@ type Passkey struct {
 	UserName     string `cbor:"user_name,omitempty"`
 	PrivateKey   []byte `cbor:"private_key"`
 	Counter      uint64 `cbor:"counter,omitempty"`
+	// DeviceBound marks an imported credential that was registered as not backup-eligible, which stays fixed for its
+	// life (29 PA-4).
+	DeviceBound bool `cbor:"device_bound,omitempty"`
 }
 
 // keySet is a bit set of the optional Plain keys.

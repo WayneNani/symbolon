@@ -55,7 +55,7 @@ can repair. Rules are `CM-`, worst cases `W-`.
 | TLS | transport; not part of the security argument (00) | – | – |
 | OS CSPRNG | every seed, key, nonce and code | none | – |
 
-Out of scope: keys the user stores as items (SSH keys, 09; TOTP secrets) and external identity providers (24). They
+Out of scope: keys the user stores as items (SSH keys, 09; passkeys of websites, 29; TOTP secrets) and external identity providers (24). They
 are content, not protection; their owners replace them.
 
 ## 3. Worst cases

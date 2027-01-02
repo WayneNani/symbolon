@@ -22,10 +22,12 @@ const (
 	TPairReveal = "pair-reveal"
 	THello      = "hello"
 	TReq        = "req"
+	TWake       = "wake"
 	TPairKeys   = "pair-keys"
 	TPairDone   = "pair-done"
 	THelloOK    = "hello-ok"
 	TRes        = "res"
+	TAwake      = "awake"
 	TError      = "error"
 	TAttach     = "attach"
 )
@@ -67,7 +69,7 @@ const (
 var outerCodes = map[string]bool{CodeLocked: true, CodeUnpaired: true, CodeBusy: true, CodeRate: true,
 	CodeDenied: true, CodeInvalid: true, CodeNoApp: true}
 
-// ParseFromExtension parses a message of the extension's direction (pair-commit, pair-reveal, hello, req).
+// ParseFromExtension parses a message of the extension's direction (pair-commit, pair-reveal, hello, req, wake).
 func ParseFromExtension(b []byte) (Outer, error) {
 	o, t := parseOuter(b)
 	switch t {
@@ -79,11 +81,13 @@ func ParseFromExtension(b []byte) (Outer, error) {
 		return parseHello(o)
 	case TReq:
 		return parseBoxed(o, TReq, maxReqBox)
+	case TWake:
+		return parseWake(o)
 	}
 	return Outer{}, ErrMessage
 }
 
-// ParseFromApp parses a message of the app's direction (pair-keys, pair-done, hello-ok, res, error).
+// ParseFromApp parses a message of the app's direction (pair-keys, pair-done, hello-ok, res, awake, error).
 func ParseFromApp(b []byte) (Outer, error) {
 	o, t := parseOuter(b)
 	switch t {
@@ -95,6 +99,8 @@ func ParseFromApp(b []byte) (Outer, error) {
 		return parseHelloOK(o)
 	case TRes:
 		return parseBoxed(o, TRes, maxResBox)
+	case TAwake:
+		return Outer{T: TAwake}, o.exact("t")
 	case TError:
 		return parseError(o)
 	}
@@ -201,6 +207,14 @@ func parseBoxed(o object, t string, max int) (Outer, error) {
 	return Outer{T: t, C: c, Box: box}, nil
 }
 
+// parseWake parses the message that asks a locked app to unlock. It says nothing about why (BX-47).
+func parseWake(o object) (Outer, error) {
+	if err := o.exact("t", "v"); err != nil {
+		return Outer{}, err
+	}
+	return Outer{T: TWake}, version(o)
+}
+
 func parsePairDone(o object) (Outer, error) {
 	if err := o.exact("t", "id", "mac"); err != nil {
 		return Outer{}, err
@@ -277,6 +291,15 @@ func (m Outer) Marshal() []byte {
 			T     string `json:"t"`
 			Nonce string `json:"nonce"`
 		}{m.T, b64(m.Nonce)})
+	case TWake:
+		return marshal(struct {
+			T string `json:"t"`
+			V int    `json:"v"`
+		}{m.T, 1})
+	case TAwake:
+		return marshal(struct {
+			T string `json:"t"`
+		}{m.T})
 	case TAttach:
 		return marshal(struct {
 			T       string `json:"t"`

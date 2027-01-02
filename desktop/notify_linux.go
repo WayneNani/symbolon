@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/godbus/dbus/v5"
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"github.com/WayneNani/symbolon/desktop/internal/portal"
 )
@@ -38,5 +39,12 @@ func (n *notifier) show(id, text string) {
 func (n *notifier) withdraw(id string) {
 	if c := n.client.Load(); c != nil {
 		c.Withdraw(id)
+	}
+}
+
+// stepBack minimises the window if it is in front; the compositor gives the focus to the window before it.
+func stepBack(ctx context.Context) {
+	if windowFocused() {
+		runtime.WindowMinimise(ctx)
 	}
 }

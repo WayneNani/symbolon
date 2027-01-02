@@ -36,6 +36,9 @@ export const deAgents = {
   'agents.purpose.note': 'Vom Agenten angegeben, nicht geprüft.',
   'agents.deny': 'Ablehnen',
   'agents.approve': 'Freigeben',
+  'agents.close': 'Schließen',
+  'agents.gone': 'Die Anfrage ist nicht mehr offen: abgelaufen, geändert, schon entschieden oder nicht erlaubt.',
+  'agents.failed': 'Das hat nicht geklappt. Prüfe die Anfrage und versuche es noch einmal.',
 
   'nav.agents': 'KI-Agenten',
   'agents.list.title': 'KI-Agenten',

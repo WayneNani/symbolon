@@ -10,8 +10,8 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
-// The release log of the browser extension's pairings (spec/14 BX-42, 07 CS-14, OI-136): every login and TOTP code
-// a pairing received, so that the user can notice a pairing that is used without them.
+// The release log of the browser extension's pairings (spec/14 BX-42, 07 CS-14, OI-136): every login, TOTP
+// code and passkey signature a pairing received, so that the user can notice a pairing that is used without them.
 
 const (
 	fileReleases = "browser-releases"
@@ -45,7 +45,7 @@ type BrowserRelease struct {
 	Origin string `json:"origin"`
 	ItemID string `json:"itemId"`
 	Title  string `json:"title"`
-	// Kind is "login" or "totp".
+	// Kind is "login", "totp" or "passkey" (a sign-in with it).
 	Kind string `json:"kind"`
 }
 
@@ -138,8 +138,8 @@ func (s *session) browserReleases(pid string) (BrowserReleaseLog, error) {
 	return out, nil
 }
 
-// ListBrowserReleases returns the release log of a pairing, newest first (spec/14 BX-42): every login and TOTP code
-// it received, with the time, the origin, the item and its title then. No value.
+// ListBrowserReleases returns the release log of a pairing, newest first (spec/14 BX-42): every login, TOTP code
+// and passkey signature it received, with the time, the origin, the item and its title then. No value.
 func (b *Bindings) ListBrowserReleases(id string) (BrowserReleaseLog, error) {
 	return on(b, func(_ context.Context, s *session) (BrowserReleaseLog, error) { return s.browserReleases(id) })
 }

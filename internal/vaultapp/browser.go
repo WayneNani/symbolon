@@ -19,6 +19,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/sshagent"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/webauthn"
 	"github.com/WayneNani/symbolon/internal/agentsock"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/nmhost"
@@ -82,9 +83,9 @@ func (d *pairDialog) deny() {
 }
 
 // ServeBrowser opens the socket of the extension channel at path (agentsock.BrowserPath) and serves it until
-// Shutdown. attention is called with true when a pairing dialog opens and with false when it closes; it must not
-// call back into the App synchronously.
-func (a *App) ServeBrowser(path string, attention func(bool)) error {
+// Shutdown. attention is called with true when a pairing dialog opens and with false when it closes, passkeys for every change
+// of the passkey prompt; they must not call back into the App synchronously.
+func (a *App) ServeBrowser(path string, attention func(bool), passkeys func(PromptEvent)) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.browser != nil {
@@ -99,6 +100,9 @@ func (a *App) ServeBrowser(path string, attention func(bool)) error {
 		conns: map[net.Conn]string{}, denials: browserext.NewLimiter(browserext.DenialWindows...),
 		limits: map[string]*pairLimits{}}
 	a.browser = h
+	a.passkeys.mu.Lock()
+	a.passkeys.tell = passkeys
+	a.passkeys.mu.Unlock()
 	go func() {
 		defer close(h.done)
 		agentsock.Serve(ctx, l, func(ctx context.Context, c *net.UnixConn, _ sshagent.Peer) { a.serveBrowserConn(ctx, c) })
@@ -169,6 +173,9 @@ func (a *App) serveBrowserConn(ctx context.Context, c net.Conn) {
 	if err != nil {
 		return
 	}
+	browser, _ := browserext.BrowserOf(attach.Caller) // checked by ParseAttach
+	pk := &ceremony{a: a, bc: bc, browser: browser}
+	defer pk.close()
 	for {
 		b, err := bc.read()
 		if err != nil {
@@ -184,8 +191,12 @@ func (a *App) serveBrowserConn(ctx context.Context, c net.Conn) {
 				return
 			}
 		case browserext.THello:
-			a.browserSession(ctx, bc, attach, m)
+			a.browserSession(ctx, bc, attach, m, pk)
 			return
+		case browserext.TWake:
+			if pk.held != nil || !pk.wake(ctx) {
+				return
+			}
 		default:
 			return
 		}
@@ -260,23 +271,31 @@ func (a *App) browserPair(ctx context.Context, bc bconn, attach, commit browsere
 // dialog is open denies it at once: it neither keeps the dialog on screen nor holds a connection slot until the
 // dialog times out (BX-5, BX-11).
 func (a *App) awaitDialog(ctx context.Context, bc bconn, d *pairDialog) bool {
-	_ = bc.c.SetReadDeadline(time.Time{}) // the dialog's own timer ends the wait
-	left := make(chan struct{})
-	go func() {
-		var b [1]byte
-		_, _ = bc.c.Read(b[:]) // returns on data, a closed port or the deadline set below
-		close(left)
-	}()
-	ok := false
+	left, stop := bc.watch()
+	defer stop()
 	select {
-	case ok = <-d.answer:
+	case ok := <-d.answer:
+		return ok
 	case <-ctx.Done():
 	case <-left:
-		return false
 	}
-	_ = bc.c.SetReadDeadline(time.Now()) // stops the watcher
-	<-left
-	return ok
+	return false
+}
+
+// watch reports through left that the extension went away or sent something while it has to wait; the prompt's own timer ends
+// the wait. stop ends the watch, before the next message is read.
+func (b bconn) watch() (left <-chan struct{}, stop func()) {
+	_ = b.c.SetReadDeadline(time.Time{})
+	gone := make(chan struct{})
+	go func() {
+		var one [1]byte
+		_, _ = b.c.Read(one[:]) // returns on data, a closed port or the deadline that stop sets
+		close(gone)
+	}()
+	return gone, func() {
+		_ = b.c.SetReadDeadline(time.Now())
+		<-gone
+	}
 }
 
 // openDialog reserves the pairing dialog (BX-11): only while unlocked, one at a time, not after three denials.
@@ -448,8 +467,8 @@ func (a *App) denyPairing(id string) error {
 	return nil
 }
 
-// browserSession runs one session (BX-14…BX-17).
-func (a *App) browserSession(ctx context.Context, bc bconn, attach, hello browserext.Outer) {
+// browserSession runs one session (BX-14…BX-17); pk is the passkey request that the connection may carry.
+func (a *App) browserSession(ctx context.Context, bc bconn, attach, hello browserext.Outer, pk *ceremony) {
 	rec, code := a.lookupPairing(hello.ID, attach.Caller, bc.c)
 	if code != "" {
 		_ = bc.write(browserext.ErrorMessage(code))
@@ -472,7 +491,18 @@ func (a *App) browserSession(ctx context.Context, bc bconn, attach, hello browse
 		if err != nil {
 			return
 		}
-		answer, end := a.browserRequest(ctx, bc.c, pid, req)
+		var answer []byte
+		end := false
+		switch req.Op { // the passkey requests wait for the user and take App.mu only in between
+		case browserext.OpPasskeyBegin:
+			answer = pk.begin(pid, req)
+		case browserext.OpPasskeyFinish:
+			if answer = pk.finish(ctx); answer == nil {
+				return
+			}
+		default:
+			answer, end = a.browserRequest(ctx, bc.c, pid, req)
+		}
 		res, err := ss.Seal(answer)
 		invariant(err) // every answer is within MaxAnswer (core/browserext)
 		_ = bc.write(res)
@@ -540,7 +570,7 @@ func (a *App) browserRequest(ctx context.Context, self net.Conn, pid string, r b
 		if !lim.candidates.Allow(now) {
 			return browserext.ErrorAnswer(browserext.AnswerRate), false
 		}
-		return browserext.CandidatesAnswer(s.browserCandidates(r.Target)), false
+		return browserext.CandidatesAnswer(s.browserCandidates(r.Target), s.passkeyFits(r.Origin), s.rec.verifier() != ""), false
 	case browserext.OpLogin, browserext.OpTOTP:
 		if !lim.secrets.Allow(now) {
 			return browserext.ErrorAnswer(browserext.AnswerRate), false
@@ -618,6 +648,19 @@ func (s *session) browserCandidates(t autofill.Target) []browserext.Candidate {
 		return strings.Compare(a.ID, b.ID)
 	})
 	return out
+}
+
+// passkeyFits reports whether a passkey may be asked for from origin (BX-48).
+func (s *session) passkeyFits(origin string) bool {
+	site, err := webauthn.NewSite(origin, "")
+	for err == nil {
+		if len(s.passkeys(site.RPID, allowed(nil))) > 0 {
+			return true
+		}
+		_, site.RPID, _ = strings.Cut(site.RPID, ".")
+		err = site.CheckRPID()
+	}
+	return false
 }
 
 // browserSecret answers login and totp (BX-23) after it logged the release (BX-42): a release that cannot be logged

@@ -170,7 +170,7 @@ func browserSetup() string {
 func serveBrowser(app *vaultapp.App, rt *runtimeShell) {
 	p, err := agentsock.BrowserPath(os.Getenv, goruntime.GOOS)
 	if err == nil {
-		err = app.ServeBrowser(p, rt.emitBrowser)
+		err = app.ServeBrowser(p, rt.emitBrowser, rt.emitPasskey)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "symbolon-desktop: no browser extension channel:", err)

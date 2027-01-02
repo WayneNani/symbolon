@@ -44,18 +44,22 @@ func goldenMessages(t *testing.T) []byte {
 		{Op: OpSave, Origin: "https://example.org", Title: "example.org", Username: "alex", Password: "pw"},
 		{Op: OpUpdate, Origin: "https://example.org", ID: "vault:item", Password: "pw"},
 		{Op: OpUnpair},
+		{Op: OpPasskeyBegin, Origin: "https://example.org", Kind: PasskeyGet, Options: `{"challenge":"AQ"}`},
+		{Op: OpPasskeyFinish},
 	} {
 		g.Requests[r.Op] = string(r.Marshal())
 	}
 	login, _ := LoginAnswer("alex", "pw")
 	for k, v := range map[string][]byte{
-		"empty":      EmptyAnswer(),
-		"candidates": CandidatesAnswer([]Candidate{{ID: "vault:item", Title: "Forgejo", Username: "alex", TOTP: true}}),
-		"login":      login,
-		"totp":       TOTPAnswer("123456", 17),
-		"save":       SaveAnswer("vault:item"),
-		"update":     UpdateAnswer(false),
-		"error":      ErrorAnswer(AnswerNotFound),
+		"empty":         EmptyAnswer(),
+		"candidates":    CandidatesAnswer([]Candidate{{ID: "vault:item", Title: "Forgejo", Username: "alex", TOTP: true}}, true, false),
+		"login":         login,
+		"totp":          TOTPAnswer("123456", 17),
+		"save":          SaveAnswer("vault:item"),
+		"update":        UpdateAnswer(false),
+		OpPasskeyBegin:  PasskeyBeginAnswer(true, false),
+		OpPasskeyFinish: PasskeyAnswer(PasskeyDone, `{"id":"AQ"}`),
+		"error":         ErrorAnswer(AnswerNotFound),
 	} {
 		g.Answers[k] = string(v)
 	}

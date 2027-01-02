@@ -37,7 +37,7 @@ type ExportAccount struct {
 // Notes of exports.
 const (
 	OmitAttachments = "attachments are not part of the file"
-	OmitPasskey     = "passkey with a signature counter (CXF forbids exporting it)"
+	OmitPasskey     = "passkey with a signature counter or bound to its device (CXF cannot carry it)"
 	OmitSSHKey      = "SSH key that does not load"
 	OmitSignIn      = "ways to sign in outside the item"
 	OmitFields      = "fields that the format has no column for (in the notes)"
@@ -266,13 +266,13 @@ func (x *cxfExport) identity() {
 	}
 }
 
-// passkey exports a passkey with a zero counter (CXF excludes the others).
+// passkey exports a passkey with a zero counter that is not device-bound (CXF excludes or cannot express the others).
 func (x *cxfExport) passkey() {
 	k := x.p.Passkey
 	if k == nil {
 		return
 	}
-	if k.Counter != 0 {
+	if k.Counter != 0 || k.DeviceBound {
 		x.notes = append(x.notes, Note{Title: x.p.Title, Code: OmitPasskey, Partial: true})
 		return
 	}

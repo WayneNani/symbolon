@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { bytes, fc, scaled } from '../test/property';
 import { b64, concat, equalBytes, len16, u64be, unb64 } from './bytes';
-import { AnswerError, candidates, empty, login, parseAnswer, saved, totp, updated } from './inner';
+import { AnswerError, candidates, empty, login, parseAnswer, passkeyBegin, passkeyFinish, saved, totp, updated } from './inner';
 import { decodeFromApp, encode, ProtocolError, type ToApp } from './wire';
 
 /** base64url without padding by the platform, as an independent reference. */
@@ -95,6 +95,7 @@ const toApp: fc.Arbitrary<ToApp> = fc.oneof(
   fc.record({ t: fc.constant('pair-commit' as const), commit: bytes(32) }),
   fc.record({ t: fc.constant('pair-reveal' as const), pk: bytes(32), nonce: bytes(32) }),
   fc.record({ t: fc.constant('hello' as const), id: bytes(16), nonce: bytes(32) }),
+  fc.constant({ t: 'wake' as const }),
   fc.record({ t: fc.constant('req' as const), c: fc.integer({ min: 1 }), box: bytes(61, 200) }),
 );
 
@@ -186,11 +187,13 @@ const text = fc.string({ unit: 'binary' });
 const candidate = fc.record({ id: text, title: text, username: text, totp: fc.boolean() });
 /** Every answer with its reader (spec/14 §6). */
 const answers: fc.Arbitrary<{ ok: Json; read: (ok: Json) => unknown; want: unknown }> = fc.oneof(
-  fc.array(candidate, { maxLength: 50 }).map((items) => ({ ok: { items }, read: candidates, want: items })),
+  fc.record({ items: fc.array(candidate, { maxLength: 50 }), passkey: fc.boolean(), verifies: fc.boolean() }).map((ok) => ({ ok, read: candidates, want: ok })),
   fc.record({ username: text, password: text }).map((ok) => ({ ok, read: login, want: ok })),
   fc.record({ code: text, validFor: fc.integer({ min: 0, max: 300 }) }).map((ok) => ({ ok, read: totp, want: ok })),
   text.map((id) => ({ ok: { id }, read: saved, want: id })),
   fc.boolean().map((changed) => ({ ok: { changed }, read: updated, want: changed })),
+  fc.record({ accepted: fc.boolean(), verifies: fc.boolean() }).map((ok) => ({ ok, read: passkeyBegin, want: ok })),
+  fc.record({ result: fc.constantFrom('done', 'elsewhere', 'cancelled', 'exists'), response: text }).map((ok) => ({ ok, read: passkeyFinish, want: ok })),
   fc.constant({ ok: {}, read: empty, want: undefined }),
 );
 

@@ -136,8 +136,17 @@ describe('useQuestion', () => {
     expect(result.current.question).toBeNull();
     await next({ id: 'b' });
     expect(result.current.question).toEqual({ id: 'b' });
-    await next(null);
+    await next(null); // nothing else waits: it goes by itself
     expect(result.current.question).toBeNull();
+    await next({ id: 'c' });
+    await next({ id: 'd' });
+    expect(result.current).toMatchObject({ question: { id: 'c' }, ended: true });
+    await next({ id: 'e' });
+    expect(result.current).toMatchObject({ question: { id: 'c' }, ended: true });
+    act(() => {
+      result.current.done('c');
+    });
+    expect(result.current).toMatchObject({ question: { id: 'e' }, ended: false });
     unmount();
     expect(off).toHaveBeenCalledOnce();
   });

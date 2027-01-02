@@ -121,13 +121,13 @@ describe('pairing', () => {
 describe('session', () => {
   it('sends requests in order and reads the answers', async () => {
     const { app, pairing } = await paired();
-    app.answers.set('candidates', { items: [{ id: 'v:i', title: 'Mail', username: 'alice', totp: false }] });
+    app.answers.set('candidates', { items: [{ id: 'v:i', title: 'Mail', username: 'alice', totp: false }], passkey: false, verifies: false });
     app.answers.set('login', 'not-found');
     const pipe = new Pipe();
     const served = app.serve(pipe, caller, 3);
     const s = await Session.open(subtle, random, pipe.ext, pairing, caller);
     const [a, b] = await Promise.all([s.call({ op: 'candidates', origin: 'https://example.org' }), s.call({ op: 'status' })]);
-    expect(candidates(a)).toHaveLength(1);
+    expect(candidates(a).items).toHaveLength(1);
     expect(b).toEqual({});
     await expect(s.call({ op: 'login', origin: 'https://example.org', id: 'x' })).rejects.toEqual(new AnswerError('not-found'));
     await served;

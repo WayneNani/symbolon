@@ -150,6 +150,7 @@ sealed interface Confirm {
     data class Purge(val itemId: String, val title: String) : Confirm
     data class RestoreVersion(val itemId: String, val rev: Long) : Confirm
     data class RemoveAttachment(val itemId: String, val attachmentId: String, val name: String) : Confirm
+    data class RemovePasskey(val itemId: String, val rpId: String) : Confirm
     data class RevokeLink(val id: String) : Confirm
     data class RevokeAgent(val agent: AgentInfo) : Confirm
 
@@ -292,6 +293,8 @@ data class UiState(
     val agentShown: AgentRequest? = null,
     /** "Freigeben" works only a moment after the request shown appeared, so a tap meant elsewhere never approves. */
     val agentArmed: Boolean = false,
+    /** The request shown, or named by the notification, is no longer open; no other one takes its place by itself. */
+    val agentMissed: Boolean = false,
     /** The vaults that wait as far as they are loaded, and where the next page starts ("" at the end). */
     val waiting: List<WaitingVault> = emptyList(),
     val waitingNext: String = "",
@@ -354,8 +357,10 @@ class AppViewModel(
     internal val now: () -> Long = System::currentTimeMillis,
     private val push: PushController? = null,
     private val onUnlocked: () -> Unit = {},
-    /** The approval screen shows a request (the agent notification is no longer needed). */
-    private val onAgentShown: () -> Unit = {},
+    /** The confirmation code in the agent notification on display, if any. */
+    private val agentNotified: () -> String? = { null },
+    /** The approval screen took over the request with this code: a notification that names it is no longer needed. */
+    private val onAgentShown: (String) -> Unit = {},
 ) : ViewModel() {
     private val store = UiStore(backend)
     val state: StateFlow<UiState> = store.state
@@ -363,6 +368,15 @@ class AppViewModel(
     private var agentArmJob: Job? = null
     private var agentPollJob: Job? = null
     private var brokenArmJob: Job? = null
+
+    /** The code the agent notification had when the user came to the locked app: a newer ping may replace it since. */
+    private var agentAsked: String? = null
+
+    /** The notification was tapped while the app was locked: the unlock also says when nothing is open any more. */
+    private var agentTapped = false
+
+    /** A decision is under way: a list asked for before it must not choose what shows next. */
+    private var agentDeciding = false
 
     init {
         viewModelScope.launch { backend.locks.collect { onLocked() } }
@@ -384,6 +398,7 @@ class AppViewModel(
         if (screen == Screen.Vault) {
             refreshList()
             refreshOverview()
+            refreshAgents(open = true)
         }
     }
 
@@ -689,7 +704,7 @@ class AppViewModel(
     /** Without what the pages show. */
     private fun UiState.left() = copy(trash = emptyList(), report = null, settings = null, alerts = emptyList(),
         transparency = null, confirm = null, links = emptyList(), pairRequest = null, idpOrgs = emptyList(), agentShown = null,
-        agentArmed = false, agentList = emptyList(), agentChoices = emptyList(), agentForm = null, waiting = emptyList(), waitingNext = "", acceptProblem = null,
+        agentArmed = false, agentMissed = false, agentList = emptyList(), agentChoices = emptyList(), agentForm = null, waiting = emptyList(), waitingNext = "", acceptProblem = null,
         account = AccountState(), sharing = SharingState())
 
     fun toggleReveal(fieldId: String) = launch {
@@ -878,6 +893,11 @@ class AppViewModel(
             is Confirm.RemoveAttachment -> {
                 call { backend.removeAttachment(c.itemId, c.attachmentId) } ?: return@launch
                 tell("Anhang „${c.name}“ entfernt.")
+                reloadItem(c.itemId)
+            }
+            is Confirm.RemovePasskey -> {
+                call { backend.removePasskey(c.itemId) } ?: return@launch
+                tell("Passkey für ${c.rpId} entfernt.")
                 reloadItem(c.itemId)
             }
             is Confirm.RevokeLink -> {
@@ -1258,6 +1278,12 @@ class AppViewModel(
         action().show { it.copy(confirm = Confirm.RemoveAttachment(item.id, a.id, a.name)) }
     }
 
+    fun askRemovePasskey() {
+        val item = state.value.item ?: return
+        val passkey = item.passkey ?: return
+        action().show { it.copy(confirm = Confirm.RemovePasskey(item.id, passkey.rpId)) }
+    }
+
     // Share links (spec/08), as the desktop app: the link goes to the clipboard in the core.
 
     fun openShare() {
@@ -1418,19 +1444,32 @@ class AppViewModel(
 
     // AI agents (spec/23 §5, AG-10, OI-243): one request at a time, keyed by its hash; approve and deny are explicit,
     // back decides nothing. The core checks every request again at the decision and refuses another one under the id
-    // (CHANGED): the screen then shows what the core finds now, with "Freigeben" armed anew.
+    // (CHANGED). The screen opens with the request of the notification, whose code the user may have compared already.
+    // From then on no other request takes the place of the one shown by itself: only the user's own decision that went
+    // through brings the next one, or a tap. If the one shown is no longer open, the screen says so.
 
     /** Opens the approval screen (menu, the notification, after unlock) with the open requests. */
     fun openAgents() = launch {
+        val code = agentNotified()
         val list = call { backend.agentRequests() } ?: return@launch
         if (!goTo(Screen.Agents)) return@launch
-        showAgents(list)
+        showAgents(list, code)
         startAgentPoll()
     }
 
     /** The app came to the front: open requests show if the vault list is up (no busy state, nothing else moves). */
     fun resumed() {
-        if (state.value.screen == Screen.Vault) viewModelScope.launch { action().refreshAgents(open = true) }
+        // While the first sync of an unlock runs, unlocked() does it at its end.
+        if (state.value.screen == Screen.Vault && !opening) viewModelScope.launch { action().refreshAgents(open = true) }
+    }
+
+    /**
+     * The window of the locked app has the focus (again): the user may have read the notification until now. The unlock
+     * shows its request, also if another one replaces it while the unlock runs.
+     */
+    fun focused() {
+        val s = state.value
+        if (!s.screen.unlocked && !s.busy) agentAsked = agentNotified()
     }
 
     /**
@@ -1439,6 +1478,8 @@ class AppViewModel(
      * points to the menu.
      */
     fun agentsRequested() {
+        agentTapped = !state.value.screen.unlocked
+        if (!agentTapped) agentAsked = null // what the notification says now counts
         when (state.value.screen) {
             Screen.Vault, is Screen.Menu, Screen.Agents -> openAgents()
             else -> if (state.value.screen.unlocked) {
@@ -1448,10 +1489,17 @@ class AppViewModel(
     }
 
     /**
-     * Asks the core for the open requests. [open]: go to the approval screen if there are any and the vault list is
-     * shown (after unlock, a sync, the app coming to the front), never away from another screen or a selection.
+     * Asks the core for the open requests. [open]: go to the approval screen if there are any, or the user tapped the
+     * notification of one, and the vault list is shown (after unlock, a sync, the app coming to the front), never away
+     * from another screen or a selection.
      */
     private suspend fun Action.refreshAgents(open: Boolean) {
+        val code = if (open && state.value.screen == Screen.Vault) agentAsked ?: agentNotified() else null
+        val tapped = agentTapped
+        if (open) {
+            agentAsked = null
+            agentTapped = false
+        }
         val list = try {
             withContext(io) { backend.agentRequests() }
         } catch (_: BackendException) {
@@ -1459,32 +1507,53 @@ class AppViewModel(
         }
         if (!show { it.copy(agents = list.open, agentsRefused = list.refused) }) return
         if (state.value.screen == Screen.Agents) {
-            showAgents(list)
-        } else if (open && list.open.isNotEmpty() && state.value.screen == Screen.Vault && state.value.selection == null) {
+            if (!agentDeciding) showAgents(list)
+        } else if (code != null && list.open.isEmpty() && !tapped) {
+            onAgentShown(code) // decided elsewhere or expired, and nobody asked for it
+        } else if (open && (code != null || list.open.isNotEmpty()) && state.value.screen == Screen.Vault &&
+            state.value.selection == null) {
             goTo(Screen.Agents)
-            showAgents(list)
+            showAgents(list, code)
             startAgentPoll()
         }
     }
 
     /**
-     * Shows the request on screen if it is still open with the same hash, else the oldest. A request with another
-     * hash (a new one, or one swapped under the shown id) is a new screen: "Freigeben" is armed only after
-     * [AGENT_ARM_MS].
+     * Shows the request with the [code] of the notification, without one that on the screen (the same hash), or that it
+     * is no longer open. Only if there is neither, the oldest. A request that appears is a new screen: "Freigeben" is
+     * armed only after [AGENT_ARM_MS].
      */
-    private fun Action.showAgents(list: AgentRequests) {
+    private fun Action.showAgents(list: AgentRequests, code: String? = null) {
         val shown = state.value.agentShown
-        val next = list.open.firstOrNull { it.hash == shown?.hash } ?: list.open.firstOrNull()
-        if (!show { it.copy(agents = list.open, agentsRefused = list.refused) }) return
-        if (next?.hash == shown?.hash) return
+        val wanted = code != null || shown != null || state.value.agentMissed
+        val next = when {
+            code != null -> list.open.firstOrNull { it.confirm == code }
+            wanted -> list.open.firstOrNull { it.hash == shown?.hash }
+            else -> list.open.firstOrNull()
+        }
+        val missed = wanted && next == null
+        if (!show { it.copy(agents = list.open, agentsRefused = list.refused, agentMissed = missed) }) return
+        if (code != null) onAgentShown(code)
+        if (next?.hash != shown?.hash) putAgent(next)
+    }
+
+    /** Puts [next] on the screen, or nothing, and arms its approval after a moment. */
+    private fun Action.putAgent(next: AgentRequest?) {
         agentArmJob?.cancel()
         show { it.copy(agentShown = next, agentArmed = false) }
         if (next == null) return
-        onAgentShown()
+        onAgentShown(next.confirm)
         agentArmJob = viewModelScope.launch {
             delay(AGENT_ARM_MS)
             show { if (it.agentShown?.hash == next.hash) it.copy(agentArmed = true) else it }
         }
+    }
+
+    /** After a request was no longer open: shows the oldest of the others. */
+    fun showOtherAgents() {
+        val a = action()
+        a.show { it.copy(agentMissed = false) }
+        a.showAgents(AgentRequests(state.value.agents, state.value.agentsRefused))
     }
 
     /** While the approval screen is up, the open requests are checked again every [AGENT_POLL_MS] (like the desktop). */
@@ -1502,19 +1571,22 @@ class AppViewModel(
     private fun stopAgents() {
         agentArmJob?.cancel()
         agentPollJob?.cancel()
-        action().show { it.copy(agentShown = null, agentArmed = false) }
+        action().show { it.copy(agentShown = null, agentArmed = false, agentMissed = false) }
     }
 
     /**
      * Approves ([approve]) or denies exactly the request shown; approval only once armed. The request leaves the
-     * screen at once (one request per decision); the next one, or the same one swapped, is shown after the answer.
+     * screen at once (one request per decision). Only after a decision that went through the next one shows; otherwise
+     * the same one is back, armed anew, until the list says that it is no longer open.
      */
     fun decideAgent(approve: Boolean) = launch {
         val st = state.value
         val r = st.agentShown ?: return@launch
-        if (st.screen != Screen.Agents || (approve && !st.agentArmed)) return@launch
-        agentArmJob?.cancel()
-        show { it.copy(agentShown = null, agentArmed = false) }
+        if (agentDeciding || st.screen != Screen.Agents || (approve && !st.agentArmed)) return@launch
+        agentDeciding = true
+        agentPollJob?.cancel()
+        putAgent(null)
+        onAgentShown(r.confirm)
         val done = call({ e ->
             when (e.code) {
                 ErrorCode.CHANGED -> Texts.AGENT_CHANGED
@@ -1524,9 +1596,14 @@ class AppViewModel(
         }) { backend.decideAgent(r.id, r.hash, approve) }
         if (done != null) {
             if (approve) tell("Freigegeben für ${r.agent}.") else say("Abgelehnt.")
+        } else if (state.value.let { it.screen == Screen.Agents && it.agentShown == null && !it.agentMissed }) {
+            putAgent(r)
         }
-        val list = call { backend.agentRequests() } ?: return@launch
-        showAgents(list)
+        val list = call { backend.agentRequests() }
+        agentDeciding = false
+        if (!live || state.value.screen != Screen.Agents) return@launch
+        if (list != null) showAgents(list)
+        startAgentPoll()
     }
 
     // Vaults, contacts and sharing (spec/05 §8, §9), as the desktop app. A result counts only for the vault or the

@@ -129,7 +129,8 @@ func TestAgentHint(t *testing.T) {
 	slot := append(bytes.Clone(r.Agent[:]), r.SealHint(d.HintKey)...)
 	h, err := OpenAgentHint(table, slot)
 	must(t, err)
-	if *h != (AgentHint{Agent: "claude-ci", Handle: "forgejo", Destination: "api.example.org", Purpose: "push the tag"}) {
+	if *h != (AgentHint{Agent: "claude-ci", Handle: "forgejo", Destination: "api.example.org", Purpose: "push the tag",
+		Confirm: agent.ConfirmCode(r.Hash())}) {
 		t.Fatalf("hint %+v", h)
 	}
 	_, err = OpenAgentHint(table, make([]byte, len(slot)))

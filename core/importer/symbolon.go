@@ -116,6 +116,7 @@ type SymPasskey struct {
 	UserName     string `json:"user_name,omitempty"`
 	PrivateKey   string `json:"private_key"`
 	Counter      uint64 `json:"counter,omitempty"`
+	DeviceBound  bool   `json:"device_bound,omitempty"`
 }
 
 // SymAttachment is an attachment reference without its key. Data is the content (unpadded base64url) at the
@@ -185,7 +186,7 @@ func SymRevisionOf(rev uint64, p *items.Plain) SymRevision {
 	if k := p.Passkey; k != nil {
 		r.Passkey = &SymPasskey{CredentialID: b64url.EncodeToString(k.CredentialID), RPID: k.RPID,
 			UserHandle: b64url.EncodeToString(k.UserHandle), UserName: k.UserName,
-			PrivateKey: b64url.EncodeToString(k.PrivateKey), Counter: k.Counter}
+			PrivateKey: b64url.EncodeToString(k.PrivateKey), Counter: k.Counter, DeviceBound: k.DeviceBound}
 	}
 	for _, a := range p.Attachments {
 		r.Attachments = append(r.Attachments, SymAttachment{ID: hex.EncodeToString(a.ID[:]), Name: a.Name,
@@ -508,7 +509,7 @@ func (s *SymRevision) plain() (*items.Plain, bool) {
 	if k := s.Passkey; k != nil {
 		p.Passkey = &items.Passkey{CredentialID: errs.decode(b64url, k.CredentialID), RPID: k.RPID,
 			UserHandle: errs.decode(b64url, k.UserHandle), UserName: k.UserName,
-			PrivateKey: errs.decode(b64url, k.PrivateKey), Counter: k.Counter}
+			PrivateKey: errs.decode(b64url, k.PrivateKey), Counter: k.Counter, DeviceBound: k.DeviceBound}
 	}
 	if h := s.SSH; h != nil {
 		p.SSH = &items.SSHRules{Confirm: h.Confirm, Namespaces: h.Namespaces}

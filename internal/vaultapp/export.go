@@ -45,18 +45,22 @@ var exportNoteCodes = map[string]string{importer.OmitAttachments: "attachment", 
 	importer.OmitSSHKey: "ssh-key"}
 
 // present asks again for what opens this device: the key store's prompt, or one of its security keys when the key store has no
-// copy (07 KS-11, KS-14). pin is that of the TPM (CodeTPMPINRequired) or the key (CodePINRequired).
-func (a *App) present(ctx context.Context, pin string) error {
+// copy (07 KS-11, KS-14). pin is that of the TPM (CodeTPMPINRequired) or the key (CodePINRequired). verified reports whether
+// what opened it verified the user by PIN, biometrics or device credential; with verifying a key store that does not is not
+// asked (29 PA-5).
+func (a *App) present(ctx context.Context, pin string, verifying bool) (verified bool, err error) {
 	rec, err := with(a, func(s *session) (*record, error) { return s.rec, nil })
 	if err != nil {
-		return err
+		return false, err
 	}
 	var ps crypto.Secret
+	verified = keystore.Verifies(rec.KeyStore)
 	err = keystore.ErrNotFound
-	if rec.StoreID != "" {
+	if rec.StoreID != "" && (verified || !verifying) {
 		ps, err = a.storedPlatformSecret(ctx, rec, pin)
 	}
 	if errors.Is(err, keystore.ErrNotFound) {
+		verified = true // a security key signs only with UV (05 SK-3)
 		var end func()
 		_, err = with(a, func(*session) (_ struct{}, err error) {
 			ctx, end, err = a.beginKeyCeremony(ctx)
@@ -68,6 +72,12 @@ func (a *App) present(ctx context.Context, pin string) error {
 		}
 	}
 	ps.Wipe()
+	return verified, err
+}
+
+// ask is present for what any key store may answer.
+func (a *App) ask(ctx context.Context, pin string) error {
+	_, err := a.present(ctx, pin, false)
 	return err
 }
 
@@ -120,7 +130,7 @@ func (s *session) writeExport(ctx context.Context, w io.Writer, format string, v
 // saveSecret asks for the user (present) and the user for a file, and fills the file with write. As for an attachment, the
 // file appears when it is complete, and a lock meanwhile ends it without one. It reports whether the user chose a file.
 func (a *App) saveSecret(ctx context.Context, pin, title, name string, write func(context.Context, *session, io.Writer) error) (bool, error) {
-	return a.saveFile(ctx, func() error { return a.present(ctx, pin) }, title, name, write)
+	return a.saveFile(ctx, func() error { return a.ask(ctx, pin) }, title, name, write)
 }
 
 // saveFile runs ask and then asks the user for a file, which it fills with write (saveSecret).
@@ -185,7 +195,7 @@ func (b *Bindings) ExportData(format string, vaultIDs []string, pin string) (Exp
 // the app removes the document it created.
 func (m *Mobile) Backup(f *os.File) (ExportResult, error) {
 	r, err := run(m.b, func(ctx context.Context) (ExportResult, error) {
-		return stillOpen(m.b.app, ctx, func() error { return m.b.app.present(ctx, "") },
+		return stillOpen(m.b.app, ctx, func() error { return m.b.app.ask(ctx, "") },
 			func(ctx context.Context, s *session) (ExportResult, error) {
 				return s.writeExport(ctx, f, formatBackup, nil)
 			})

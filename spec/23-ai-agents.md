@@ -16,7 +16,7 @@ Rules are numbered AG-1… (approval) and PX-1… (proxy); allow rules restrict 
 PX-13); a broker can mint short-lived tokens (AG-17…AG-19) and SSH certificates for a key that never leaves the agent
 side (AG-20…AG-22, PX-14…PX-18); a secret can release TOTP one-time codes whose key never leaves the device
 (AG-23…AG-26); a confirmation code lets the human match a dialog to the session that asked (AG-27, PX-19). A hint in
-the push ping lets the notification of a locked phone name the request (AG-28…AG-30).
+the push ping lets the notification of a locked phone name the request and its code (AG-28…AG-30).
 Models: M16 (`formal/m16-agent-approval.pv`, §8), M18 and M18b (§9).
 Implementation: `core/agent` (formats, checks; strict package), `core/items` (the agent record, §2.2), `core/sync`
 (the device side), `core/machine` (the agent side's account log), `server` (`AgentService`),
@@ -201,7 +201,8 @@ request a second time, under a symmetric key that serves this purpose only:
   K_hint}]}`, built from the live agent records of the own account (AG-6), and stores it under a Keystore key that
   needs no user authentication; switching notifications off deletes it. It holds no handle, title or value. While locked
   the app opens the slot of a checked ping with it: a known machine id, a hint that opens and decodes strictly (§3),
-  `created` within the bounds of AG-9. Then it shows the notification of 17 NT-24, otherwise the one of 17 NT-13.
+  `created` within the bounds of AG-9. Then it shows the notification of 17 NT-24, with the confirmation code (AG-27)
+  it computes from the request in the hint, otherwise the one of 17 NT-13.
 - A hint **decides nothing**. It proves only that the agent (or a device of the account) wrote it, not that the record
   allows the request: approval needs the unlocked app, the request envelope and every check of AG-9, and `request_hash`
   is taken from there (AG-10). No key, value or grant depends on `K_hint`; whoever learns it (the agent identity, L3; a
@@ -254,11 +255,12 @@ of this section.
   explicit action; there is no default button and no approval that covers more than one request. The answer names
   the request shown by its id **and its `request_hash`**: at the decision the device lists and checks the requests
   again (AG-9) and decides only if the request it re-opens under that id has exactly that hash, otherwise nothing is
-  decided (`sync.ErrAgentChanged`) and the request is shown anew. An agent identity can seal several requests under
+  decided (`sync.ErrAgentChanged`) and the client says so. An agent identity can seal several requests under
   one id and the server chooses which envelope it lists; without the hash a human who approved one request could
   release another (another allowed secret, `plain` mode, the longest window). The hash binds the account, the
-  agent's machine id, the request id and every parameter (§3). The desktop dialog is keyed by the hash, so a
-  request swapped while the dialog is open is shown as a new dialog (approval armed anew).
+  agent's machine id, the request id and every parameter (§3). The desktop dialog and
+  the Android screen are keyed by the hash: a request swapped while one is shown counts as another request, which never
+  takes the place of the one shown by itself (§5).
 - AG-31 (refused requests): a request that opened under the record's bundle but asks for a handle, a host or a mode the
   record does not allow (`agent.ErrNotAllowed`) may be shown as refused, so that the human learns why the agent gets
   nothing. An unlocked client raises no dialog and no notification for it (a locked one cannot tell, AG-30), it is not shown beside a request that waits for a decision, and
@@ -271,7 +273,10 @@ of this section.
   `CreateAgentRequest` succeeded and before it waits: `symbolon agent request` prints it on stderr with the agent's
   fingerprint (stdout stays the value only, AG-15), symbolon-proxy logs it and names it in its answers (PX-19). The
   device computes it from the request it opened and checked (AG-9), never from anything the server lists, and shows
-  it in the dialog (AG-10, CLI `agent list`/`approve`/`deny` and desktop). The server cannot compute it before the
+  it in the dialog (AG-10, CLI `agent list`/`approve`/`deny` and desktop). The Android notification shows it as well, on
+  a locked phone computed from the request in the hint, which passed no check of AG-9 (AG-30): a first look that spares
+  an unlock for a request nobody expects. The code is no secret, so a notification may hold it; the code in the dialog
+  is the one that counts. The server cannot compute it before the
   decision (it knows neither the request nor its hash; `request_hash` appears in the clear ctx of the decision
   envelope only, ctx_dec), and the code would not help it anyway: it cannot make requests and shows nothing to the
   human. Why: one agent identity often serves several sessions (terminals running the
@@ -283,7 +288,9 @@ of this section.
   below 2^-30); the label separates the code from every other use of the hash (01 §13); 8 symbols are what a human
   compares at a glance for every request (the 28 symbols of a fingerprint are for the one-time comparison of an
   identity). The code is a **comparison aid, not an authenticator**: no decision of the device or the agent depends
-  on it, AGG1–AGG3 rest on the signatures and on `request_hash` (AG-10), and M16 (§8) does not model it. Whoever
+  on it, AGG1–AGG3 rest on the signatures and on `request_hash` (AG-10), and M16 (§8) does not model it. An agent can
+  make two requests of its own with the same code with about 2^20 attempts; that gains little, because the dialog shows
+  the checked secret, destination and mode of the one that is approved. Whoever
   holds the agent identity (L3) makes requests of its own; one that also sees the code the human compares with (it
   reads the proxy's log or the session's terminal) can make a request with the same code with about 2^40 hash
   evaluations within the request's ten minutes, which dedicated hardware can do, and one that controls the output
@@ -429,6 +436,12 @@ request stays open and that request (its `request_hash`) is not shown again unti
 agent's fingerprint under its name and the confirmation code (AG-27) with the note to compare it with the agent's
 output ("Bestätigungscode … vergleiche ihn mit der Ausgabe des Agenten").
 
+**No request takes the place of the one on the screen by itself** (desktop and Android), or a second click could approve
+a request the human never compared. The next one follows only a decision of the human that went through, or their closing
+the one shown. If the one shown expired, was decided elsewhere or was swapped, the app says that it is no longer open,
+cannot approve it any more and shows another one only after a click. After a decision that failed the same request is
+back, armed anew. A list that could not be read changes nothing; the lock takes everything off the screen.
+
 The desktop app also sets up a symbolon-broker (22 BR-1): the machine window with one command for the broker's host, the
 fingerprint typed (MK-2), then one secrets vault that only this account ever held (MA-6), whose items it lists before the grant,
 because the broker reads them without asking. The view shows each machine that reads a vault, with the roles of its policy (the
@@ -450,15 +463,25 @@ decided). A ping only starts the normal sync (17 NT-12):
   app is locked (it locks when the screen turns off) the same notification comes from the hint in the ping (AG-30) and
   names the handle instead of the item's title; without a hint that opens, the ping shows only the content-free
   notification of 17 NT-13. A lock screen that hides sensitive content shows the fixed text "Ein Agent fragt nach einem
-  Geheimnis. Entsperren, um zu entscheiden." instead. The notification goes with the unlock and when the approval screen
-  shows a request; the confirmation code is never in it.
+  Geheimnis. Entsperren, um zu entscheiden." instead. The confirmation code (AG-27) comes first in the text, so that the
+  collapsed notification shows it; the fixed text has none. The notification has no button to decide. It goes when the
+  approval screen took its request over, not with the tap or the unlock alone.
+- The human may have compared the code in the notification already, and it need not name the oldest request (17 NT-4).
+  So when the approval screen opens (by a tap on the notification, after an unlock without one, on the return to the
+  vault list, from the menu), it opens with the request whose code the notification on display has. If that one is not
+  among the open requests, the screen says so. Only when nothing at all is open and the human did not tap the
+  notification, the app just takes the notification back. On every other screen nothing opens by itself, and on
+  an item or in the editor a tap on the notification only leads to a message. The app reads the code from its own
+  notification; the intent of the tap, which any app can send, carries no value. The code only picks which checked
+  request shows first: the dialog, its code and the second before "Freigeben" stay the same. After a notification was
+  dismissed the oldest request comes first, as without one.
+- A notification read over the open screen does not replace the request shown either (see above); only a tap on it does.
 - After an unlock, a sync, the app's return to the front from the vault list and a tap on the notification, the app
   shows the approval screen (also reachable from the menu, "Anfragen von Agenten"): one request at a time with
   everything of AG-10, the fingerprint under the agent's name and the confirmation code with the note to compare it.
   The screen is keyed by `request_hash`: while it is shown the app lists the requests again every 5 seconds (not user
-  activity, like the desktop's poll), and a request swapped under the shown id, or one the decision found changed,
-  appears as a new screen. "Ablehnen" and "Freigeben" are explicit buttons; nothing is preselected, "Freigeben" is
-  armed one second after a request appeared (again after every swap), back and the lock decide nothing. The window
+  activity, like the desktop's poll). "Ablehnen" and "Freigeben" are explicit buttons; nothing is preselected,
+  "Freigeben" is armed one second after a request appeared (every time), back and the lock decide nothing. The window
   carries `FLAG_SECURE` like every window of the app.
 
 ## 6. The egress proxy `symbolon-proxy`
@@ -640,7 +663,7 @@ HTTP socket (PX-20). TLS interception stays an open option for tools that can do
 | Server compares envelope sizes (approve vs deny, which secret) | requests and decisions are padded to one size each (§3, AG-11) |
 | Agent process uses the echo redaction as an oracle (makes the API reflect guesses) | PX-12: no value shorter than 16 bytes in mode `proxy`; random tokens only (L2) |
 | Agent process writes a misleading purpose ("routine check") | AG-10: marked as unverified, the authenticated facts (agent, secret, host, window) come first |
-| Server or push service makes up a notification to lure the human into an approval | a hint opens only under `K_hint`, bound to the agent, and only for 10 minutes (AG-28…AG-30); it decides nothing: the dialog after the unlock shows only requests that passed AG-9 (`TestRule_AG_HintForDevicesOnly`) |
+| Server or push service makes up a notification to lure the human into an approval | a hint opens only under `K_hint`, bound to the agent, and only for 10 minutes (AG-28…AG-30); it decides nothing, its code neither: the dialog after the unlock shows only requests that passed AG-9, and says so if the one of the notification is not among them (`TestRule_AG_HintForDevicesOnly`) |
 | Agent process floods the human with requests | 4 open requests per machine at the server, one open approval per handle in the proxy |
 | Other local processes use the proxy | PX-2 token, kept out of stdout and the journal (only the proxy's user reads the token file) |
 | The network between agent and broker (or the agent process) has another SSH key certified than the one the human saw | the key travels in the signed request (fingerprint in the dialog, AG-10, AG-20) and, sealed to the broker, in the grant; the redemption has no key; the agent side refuses a certificate for another key (AG-21; 22 BR-42; M18b K1, S6) |
@@ -648,7 +671,7 @@ HTTP socket (PX-20). TLS interception stays an open option for tools that can do
 | Another local user uses the SSH agent socket | PX-18 (09 SA-10, SA-27): peer UID check, only the proxy's user and the listed UIDs |
 | The agent (process or identity) wants the TOTP key of a secret, to make codes without asking | the device releases a code computed at the approval, never the configuration (AG-24); tested on the decision payloads and the envelopes the server stores (`TestRule_AG_TOTPKeyStaysOnDevice`) |
 | The agent asks for a TOTP code through the proxy, or a device signs a code for a proxy request | refused on the device before the human is asked (AG-23) and by the agent identity (AG-25); a code is too short for the proxy's redaction (PX-12) |
-| Another session or process that uses the same agent identity asks at the same time as the one the human expects, and the human approves the wrong dialog (or a request they did not trigger at all) | the dialog shows the agent's fingerprint and the confirmation code of the checked request (AG-10, AG-27); the agent side shows the same code for its own request (CLI stderr, proxy log and `X-Symbolon-Confirm`, PX-19); a request swapped in under the shown id has another code (`TestRule_AG_ConfirmCodeMatches`). A comparison aid only: no help against a holder of the identity that sees the code the human compares with and grinds 40 bits, or that controls that output (L3) |
+| Another session or process that uses the same agent identity asks at the same time as the one the human expects, and the human approves the wrong dialog (or a request they did not trigger at all) | the dialog shows the agent's fingerprint and the confirmation code of the checked request (AG-10, AG-27); the agent side shows the same code for its own request (CLI stderr, proxy log and `X-Symbolon-Confirm`, PX-19); a request swapped in under the shown id has another code (`TestRule_AG_ConfirmCodeMatches`); while its notification stands, the phone shows the request it names first, and no other one takes the place of the request on its screen by itself (§5). A comparison aid only: no help against a holder of the identity that sees the code the human compares with and grinds 40 bits, or that controls that output (L3) |
 | A code released near the end of its period ends before it reaches the agent | the next period's code once fewer than 10 seconds are left (AG-24) |
 | An SSH certificate outlives the approval | valid before = now + min(ttl, the rest of the window) (22 BR-42); the proxy drops the key at the window's end (PX-17); open sessions: L8 |
 

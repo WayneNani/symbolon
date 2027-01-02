@@ -209,12 +209,21 @@ fun AgentsScreen(state: UiState, vm: AppViewModel) {
     if (r == null) {
         // Not beside a request to decide: what a refused one says comes from the agent alone.
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { Text(if (state.agents.isEmpty()) Texts.AGENT_NONE else "Wird geprüft …") }
+            item {
+                Text(when {
+                    state.agentMissed -> Texts.AGENT_GONE
+                    state.agents.isEmpty() -> Texts.AGENT_NONE
+                    else -> "Wird geprüft …"
+                })
+            }
+            if (state.agentMissed && state.agents.isNotEmpty()) {
+                item { SideButton(onClick = vm::showOtherAgents, enabled = !state.busy) { Text(Texts.AGENT_OTHERS) } }
+            }
             if (state.agents.isEmpty()) items(state.agentsRefused) { Refused(it, state.busy, vm) }
         }
         return
     }
-    // Keyed by the request's hash: a request swapped under the same id is a new screen (AG-10).
+    // Keyed by the request's hash: every other request is a new screen (AG-10).
     key(r.hash) { AgentRequestView(r, state, vm) }
 }
 

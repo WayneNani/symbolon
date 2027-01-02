@@ -79,11 +79,11 @@ class AgentTextsTest {
     @Test
     fun confirmationCodeAndNotification() {
         assertTrue(Texts.AGENT_CONFIRM_NOTE.startsWith("Vergleiche ihn mit der Ausgabe des Agenten"))
-        val hint = AgentHint("claude-ci", "forgejo", "api.example.org", "Tag pushen")
+        val hint = AgentHint("claude-ci", "forgejo", "api.example.org", "Tag pushen", "SDDS-PB63")
         assertEquals("claude-ci möchte „forgejo“", Texts.agentNotificationTitle(hint))
-        assertEquals("Für api.example.org. Begründung des Agenten (ungeprüft): „Tag pushen“. Zum Entscheiden entsperren.",
-            Texts.agentNotificationText(hint))
-        assertEquals("Für api.example.org. Zum Entscheiden entsperren.",
+        assertEquals("Code SDDS-PB63 · für api.example.org. Begründung des Agenten (ungeprüft): „Tag pushen“. " +
+            "Zum Entscheiden entsperren.", Texts.agentNotificationText(hint))
+        assertEquals("Code SDDS-PB63 · für api.example.org. Zum Entscheiden entsperren.",
             Texts.agentNotificationText(hint.copy(purpose = "")))
         // Where the lock screen hides sensitive content: a fixed text without agent, secret, host or code.
         assertEquals("Ein Agent fragt nach einem Geheimnis. Entsperren, um zu entscheiden.", Texts.AGENT_NOTIFICATION)

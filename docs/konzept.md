@@ -85,7 +85,7 @@ laufen:
 
 | Funktion | Angriffsfläche | Wo und wie | Standard |
 |---|---|---|---|
-| Autofill | Erweiterung und Webseiten-DOM | Erweiterung ohne Schlüssel, nur angefragte Einträge (9.2). Passkey-Anbieter in der Erweiterung erst nach 1.0 | an |
+| Autofill | Erweiterung und Webseiten-DOM | Erweiterung ohne Schlüssel, nur angefragte Einträge (9.2). Passkeys nur auf Seiten, die man selbst einschaltet; der Schlüssel bleibt in der App (spec/29) | an |
 | Import | Parser für fremde Formate | isolierter Prozess (Namespaces, leeres Root, Landlock, rlimits, kein Schlüssel), Fuzzing; umgesetzt in AP 3.7 (spec/11) | an, auf Klick |
 | Icons (Phase 3) | Netzwerk, Datenschutz | eigener Dienst `symbolon-icons` ohne Kontobezug, nur der Host aus dem URL-Feld (R13), Bilder neu kodiert (spec/19, AP 3.11) | nicht installiert; wenn installiert: pro Gerät aus, Team per Richtlinie `icons` |
 | Leak-Prüfung (HIBP) | Netzwerk | k-Anonymität, aus dem Client; nur `api.pwnedpasswords.com`, Padding, verschlüsselter Cache, pro Gerät abschaltbar (spec/10, umgesetzt in AP 2.8) | an |
@@ -738,8 +738,9 @@ Prüfung von Rollen und Signaturen. Die Oberflächen sind dünn und sehen nur fe
     aufrufenden Browsers, wo das Betriebssystem es erlaubt.
 - **Passkeys und PRF im Browser** gehen ohne Web-Tresor ohnehin nicht direkt. Die Anmeldung per Passkey übernimmt die
   Desktop-App über die Plattform-APIs mit der RP-ID des Kontos, Standard `symbolon.space` (5.1, 9.5).
-- **Passkey-Anbieter in der Erweiterung** (Passkeys fremder Seiten speichern und ausfüllen) kommt erst nach 1.0 und
-  nur für Linux. Auf macOS, Windows, iOS und Android kommen zuerst die Anbieter-Schnittstellen der Betriebssysteme.
+- **Passkeys fremder Seiten** speichern und benutzen die Apps selbst (spec/29): auf Android über die Schnittstelle des
+  Betriebssystems, am Computer über die Erweiterung auf Seiten, die man dafür einschaltet. Anbieter für iOS und macOS
+  kommen nach 1.0.
 - **Keine eigene Admin-Weboberfläche.** Die Admin-Funktionen (Einladungen, Mitglieder, Gruppen, Rollen, Richtlinien,
   Geräte, Audit-Log) stecken in der Desktop-App, die wichtigsten zusätzlich in den mobilen Apps. Fast jede Admin-Aktion
   braucht ohnehin eine Signatur mit dem Schlüssel des Admins, und der liegt in der App. Betrieb der Instanz
@@ -884,7 +885,7 @@ Umsetzungsplan.
 | Import (Bitwarden, 1Password, KeePass, CSV); Export verschlüsselt oder im Klartext (mit erneuter Bestätigung) | 1 |
 | Offline-Zugriff über einen verschlüsselten lokalen Cache | 1 |
 | Browser-Erweiterung: Autofill, Speichern beim Anmelden | 2 |
-| Passkey-Anbieter in der Browser-Erweiterung (nur Linux; sonst die Anbieter der Betriebssysteme) | nach 1.0 |
+| Passkeys fremder Seiten: Android (Browser) und Browser-Erweiterung (spec/29); Anbieter für iOS und macOS nach 1.0 | 5 |
 | Anhänge | 2 |
 | Passwort-Gesundheit (schwach, mehrfach, alt); Leak-Prüfung über HIBP mit k-Anonymität (umgesetzt, spec/10) | 2 |
 | ✚ Hinweise „Diese Seite kann Passkeys oder 2FA“, aus öffentlichen Verzeichnissen und lokal abgeglichen (Mechanismus umgesetzt; vollständige Listen offen, OI-63) | 2 |
@@ -1156,7 +1157,7 @@ Detailliert mit Arbeitspaketen, Abhängigkeiten, Gates und Risiken: [umsetzungsp
 | 2 | **Desktop-App (Wails) für macOS, Windows und Linux** und Browser-Erweiterungen über Native Messaging (ohne Passkey-Anbieter). Teilen mit Tresor-Log und Sicherheitsnummern, Gruppen im Client aufgelöst, Familien-Organisation, Anhänge, Freigabe-Links, Konto löschen, Audit pro Abruf, SSH-Agent und Git-Signatur, TUF | Du nutzt es täglich auf allen Rechnern statt des bisherigen Managers |
 | 3 | iOS- und Android-Apps, Credential Provider für macOS, CXP-Import. Team mit Quorum, Richtlinien und CA; Notfallzugriff mit Shamir; Anfrage-Links, E-Mail-Bestätigung, befristete Freigaben, Zugriffsanfragen, Break-Glass, Icon-Proxy | **Familie und Team können umsteigen**, weil die Handys versorgt sind |
 | 4 | Broker (OIDC, dynamische Secrets, SSH-CA), Transparenz-Log und Abgleich der Köpfe, Auto-Type, Verzeichnis-Anbindung | CI-Jobs ohne langlebige Secrets |
-| 5 | Audit, reproduzierbare Builds durch Dritte, Version 1.0; danach Passkey-Anbieter in der Erweiterung (Linux) | Audit ohne offene kritische Befunde |
+| 5 | Audit, reproduzierbare Builds durch Dritte, Version 1.0; Passkeys fremder Seiten (spec/29) | Audit ohne offene kritische Befunde |
 
 ## 15. Entscheidungen und offene Fragen
 

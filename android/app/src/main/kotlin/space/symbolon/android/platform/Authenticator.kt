@@ -15,6 +15,17 @@ import kotlin.concurrent.withLock
 import space.symbolon.android.R
 import space.symbolon.mobile.Mobile
 
+/**
+ * What the system's prompt asks the user for, in place of the unlock. With the device PIN Android 17 shows the title only: what the
+ * user has to know stands on a page of the app before.
+ */
+data class Purpose(val title: String, val subtitle: String)
+
+/** An activity that asks for more than the unlock while [purpose] is set. */
+interface AsksFor {
+    val purpose: Purpose?
+}
+
 /** Asks the user to authenticate for one use of a Keystore key (spec/07 KA-2). */
 fun interface Authenticator {
     /** Returns [mac] unlocked for one use, or throws with a KeyStore* message (mobile.KeyStore). */
@@ -25,7 +36,8 @@ fun interface Authenticator {
  * [Authenticator] with the platform's BiometricPrompt (strong biometrics or the device credential), shown over
  * the app's activity in the foreground. The core calls it on its own thread and waits; the prompt runs on the main
  * thread. An activity that is just opening is waited for: autofill and credential requests unlock from onCreate.
- * Without a resumed activity of the app there is no prompt: the call fails as cancelled.
+ * Without a resumed activity of the app there is no prompt: the call fails as cancelled. The prompt names the [Purpose] of
+ * that activity.
  */
 class BiometricAuthenticator(app: Application) : Authenticator, Application.ActivityLifecycleCallbacks {
     private val lock = ReentrantLock()
@@ -49,9 +61,11 @@ class BiometricAuthenticator(app: Application) : Authenticator, Application.Acti
         var failure: String = Mobile.KeyStoreCancelled
         val cancel = CancellationSignal()
         activity.runOnUiThread {
+            val purpose = (activity as? AsksFor)?.purpose
+                ?: Purpose(activity.getString(R.string.unlock_title), activity.getString(R.string.unlock_subtitle))
             val prompt = BiometricPrompt.Builder(activity)
-                .setTitle(activity.getString(R.string.unlock_title))
-                .setSubtitle(activity.getString(R.string.unlock_subtitle))
+                .setTitle(purpose.title)
+                .setSubtitle(purpose.subtitle)
                 .setAllowedAuthenticators(Authenticators.BIOMETRIC_STRONG or Authenticators.DEVICE_CREDENTIAL)
                 .setConfirmationRequired(false)
                 .build()

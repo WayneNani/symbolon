@@ -140,10 +140,13 @@ therefore never cause another ping by itself (`TestRule_NT_PingOnlySyncs`).
   ("There is something new. Unlock to sync.") and a fixed id, so any number of pings shows one notification; it
   disappears when the app is unlocked. No content, no count, no sound beyond the platform default for the channel.
 - NT-24 (agent request, locked app): if the slot of the ping opens with the app's hint table to a fresh request of a
-  known agent (23 AG-30), the locked app posts, in place of the text of NT-13, the agent notification with the agent's
-  name, the handle, the destination and the purpose, the last marked as stated by the agent. On a lock screen that hides
-  sensitive content the system shows the fixed text of 23 §5 instead. Whatever does not open leads to NT-13. The
-  notification has no action but opening the app: a decision needs the unlocked app and the checks of 23 AG-9.
+  known agent (23 AG-30), the locked app posts, in place of the text of NT-13, the agent notification with the
+  confirmation code of that request (23 AG-27), the agent's name, the handle, the destination and the purpose, the last
+  marked as stated by the agent. On a lock screen that hides sensitive content the system shows the fixed text of 23 §5
+  instead, without the code. Whatever does not open leads to NT-13. The code is a comparison aid and no secret; here it
+  comes from a hint nobody checked, so the dialog of the unlocked app is what counts. The notification has no action but
+  opening the app: a decision needs the unlocked app and the checks of 23 AG-9. The app then shows the request the
+  notification named first (23 §5), because the slot holds the newest one (NT-4) and the app lists the oldest first.
 - NT-14 (local coalescing): the app schedules the sync as one job with a fixed id (a pending job absorbs further
   pings) that needs network; the job syncs once. A ping while it runs may have come too late for it and is followed by
   one more job.

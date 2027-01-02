@@ -36,6 +36,7 @@ CompareDirectory(string, DirectorySource) ([]DirectorySuggestion, error)
 ConfirmAccount(string) (RecoveryCodesResult, error)
 ConfirmByHistory(string, string) (error)
 ConfirmGeneration(int) (error)
+ConfirmPasskey(string, string, string, string) (error)
 ConfirmRecoveryCodes(string) (RecoveryCodesResult, error)
 CopyAgentCommand(bool) (CopyResult, error)
 CopyBrowserSetup() (error)
@@ -55,6 +56,7 @@ DenyBrowserPairing(string) (error)
 DenyRequest(string, string) (error)
 DiscardRecoveryCodes() (error)
 DiscardSubmission(string, int) (error)
+DismissPasskey(string, string) (error)
 EndBreakGlass(string, string) ([]ExposedItem, error)
 EnrollSecurityKey(string) (error)
 EnrollSetupKey(string) (KeySetup, error)
@@ -92,6 +94,7 @@ GetLogFork(string) (LogForkView, error)
 GetOrgAdmin(string) (OrgAdminView, error)
 GetOverview() (Overview, error)
 GetOwnAccessRequests() ([]OwnAccessRequest, error)
+GetPasskeyPrompt() (*PasskeyPrompt, error)
 GetRemovalPlan(string) (RemovalPlan, error)
 GetRequestInbox() ([]RequestInboxView, error)
 GetSecurityKey() (SecurityKeyUnlock, error)
@@ -159,6 +162,7 @@ RemoveBrowserExtension(string) (error)
 RemoveDevice(string) (error)
 RemoveKeyStoreCopy(string) (error)
 RemoveMember(string, string) (ApprovalResult, error)
+RemovePasskey(string) (error)
 RemoveSecurityKey(string) (error)
 RemoveSetupKey(string) (KeySetup, error)
 RenameDevice(string, string) (error)
@@ -182,6 +186,7 @@ RevokeShareLink(string) (error)
 SaveAgent(AgentDraft) (error)
 SaveAttachment(string, string) (bool, error)
 SaveBroker(string) (error)
+SavePasskey(string, string, string) (error)
 SaveSshKey(string, string) (bool, error)
 SaveToPersonal(string, ItemDraft) (string, error)
 SaveTransparencyEvidence() (bool, error)
@@ -323,7 +328,13 @@ OwnAccessRequest {vaultId: string, emergency: bool, role: string, until: *string
 PairingCode {code: string}
 PairingRequest {server: string, handle: string, deviceName: string, rpId: string, tpmPin: *string}
 PairingRequestView {authorityId: string, name: string, storage: string}
-PasskeyView {rpId: string, userName: *string, lastUsed: *string}
+PasskeyChoice {itemId: string, credentialId: string, account: string, title: string, vault: string, foreign: bool}
+PasskeyCreationOffer {: PasskeySite, account: string, excluded: bool, existing: *PasskeyChoice, items: []PasskeyTarget, vaults: []PasskeyTarget}
+PasskeyOffer {: PasskeySite, choices: []PasskeyChoice}
+PasskeyPrompt {id: string, kind: string, browser: string, rpId: string, itemId: string, signIn: *PasskeyOffer, creation: *PasskeyCreationOffer, maybeSaved: bool, verified: bool, keyTries: number}
+PasskeySite {rpId: string, host: string, verify: string, unverifiable: bool}
+PasskeyTarget {id: string, title: string, username: string, vault: string, shared: bool, suggested: bool}
+PasskeyView {rpId: string, userName: *string}
 PastAuthority {name: string, kind: string, count: number, addedAt: *string, addedBy: string, removedAt: *string, current: bool}
 PlacedLogin {itemId: string, title: string, kinds: []string, only: bool}
 PlannedVault {name: string, action: string}

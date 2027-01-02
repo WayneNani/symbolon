@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { b64, concat, equalBytes, len16, u64be, unb64 } from './bytes';
-import { AnswerError, candidates, empty, login, parseAnswer, totp, updated } from './inner';
+import { AnswerError, candidates, empty, login, parseAnswer, passkeyBegin, passkeyFinish, totp, updated } from './inner';
 import { decodeFromApp, ProtocolError } from './wire';
 
 const k32 = b64(new Uint8Array(32).fill(1));
@@ -29,6 +29,7 @@ describe('decodeFromApp', () => {
     expect(decodeFromApp({ t: 'pair-keys', pk: k32, nonce: k32 }).t).toBe('pair-keys');
     expect(decodeFromApp({ t: 'pair-done', id: k16, mac: k32 }).t).toBe('pair-done');
     expect(decodeFromApp({ t: 'hello-ok', nonce: k32 }).t).toBe('hello-ok');
+    expect(decodeFromApp({ t: 'awake' })).toEqual({ t: 'awake' });
     expect(decodeFromApp({ t: 'res', c: 3, box: b64(new Uint8Array(61)) })).toMatchObject({ t: 'res', c: 3 });
     expect(decodeFromApp({ t: 'error', code: 'no-app' })).toEqual({ t: 'error', code: 'no-app' });
   });
@@ -41,6 +42,7 @@ describe('decodeFromApp', () => {
     ['extension type', { t: 'hello', v: 1, id: k16, nonce: k32 }],
     ['missing key', { t: 'hello-ok' }],
     ['extra key', { t: 'hello-ok', nonce: k32, x: 1 }],
+    ['extra key without others', { t: 'awake', v: 1 }],
     ['short key', { t: 'pair-keys', pk: k16, nonce: k32 }],
     ['bytes as number', { t: 'hello-ok', nonce: 1 }],
     ['padding', { t: 'hello-ok', nonce: `${k32}=` }],
@@ -65,13 +67,23 @@ describe('answers', () => {
     for (const code of ['locked', 'not-found', 'invalid', 'rate', 'unavailable', 'integrity', 'withheld', 'unknown']) {
       expect(() => parseAnswer(JSON.stringify({ error: code }))).toThrow(expect.objectContaining({ name: 'AnswerError', code }) as Error);
     }
-    expect(() => candidates({ items: 'x' })).toThrow(ProtocolError);
-    expect(() => candidates({ items: [null] })).toThrow(ProtocolError);
-    expect(candidates({ items: new Array(50).fill({ id: 'i', title: 't', username: 'u', totp: true }) })).toHaveLength(50);
-    expect(() => candidates({ items: [1] })).toThrow(ProtocolError);
-    expect(() => candidates({ items: [{ id: 'i', title: 't', username: 'u', totp: 'yes' }] })).toThrow(ProtocolError);
-    expect(() => candidates({ items: [{ id: 1, title: 't', username: 'u', totp: true }] })).toThrow(ProtocolError);
-    expect(() => candidates({ items: new Array(51).fill({ id: 'i', title: 't', username: 'u', totp: true }) })).toThrow(ProtocolError);
+    const bits = { passkey: false, verifies: true };
+    expect(() => candidates({ items: 'x', ...bits })).toThrow(ProtocolError);
+    expect(() => candidates({ items: [null], ...bits })).toThrow(ProtocolError);
+    expect(candidates({ items: new Array(50).fill({ id: 'i', title: 't', username: 'u', totp: true }), ...bits }).items).toHaveLength(50);
+    for (const wrong of [{ items: [] }, { items: [], ...bits, passkey: 1 }, { items: [], ...bits, verifies: null }]) {
+      expect(() => candidates(wrong)).toThrow(ProtocolError);
+    }
+    for (const wrong of [{ accepted: true }, { accepted: 'yes', verifies: true }, { accepted: true, verifies: 1 }]) {
+      expect(() => passkeyBegin(wrong)).toThrow(ProtocolError);
+    }
+    for (const wrong of [{ result: 'done' }, { result: 'other', response: '' }, { result: 'done', response: null }]) {
+      expect(() => passkeyFinish(wrong)).toThrow(ProtocolError);
+    }
+    expect(() => candidates({ items: [1], ...bits })).toThrow(ProtocolError);
+    expect(() => candidates({ items: [{ id: 'i', title: 't', username: 'u', totp: 'yes' }], ...bits })).toThrow(ProtocolError);
+    expect(() => candidates({ items: [{ id: 1, title: 't', username: 'u', totp: true }], ...bits })).toThrow(ProtocolError);
+    expect(() => candidates({ items: new Array(51).fill({ id: 'i', title: 't', username: 'u', totp: true }), ...bits })).toThrow(ProtocolError);
     expect(() => login({ username: 'u' })).toThrow(ProtocolError);
     expect(() => totp({ code: '1', validFor: '2' })).toThrow(ProtocolError);
     expect(() => updated({ changed: 1 })).toThrow(ProtocolError);

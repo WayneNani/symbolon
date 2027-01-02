@@ -193,10 +193,12 @@ func TestExportOmitsAbsent(t *testing.T) {
 		{ID: []byte{3}, Plain: &items.Plain{Type: items.TypeIdentity, Title: "Address only",
 			Fields: []items.Field{f(items.KindAddress, "Street 1")}}},
 		{ID: []byte{4}, Plain: &items.Plain{Type: items.TypeLogin, Title: "Counter", Passkey: &items.Passkey{
-			CredentialID: []byte{1}, RPID: "example.org", UserHandle: []byte{2}, PrivateKey: pk, Counter: 4}}},
+			CredentialID: []byte{1}, RPID: "example.org", UserHandle: []byte{2}, PrivateKey: pk, Counter: 4, DeviceBound: true}}},
+		{ID: []byte{5}, Plain: &items.Plain{Type: items.TypeLogin, Title: "Bound", Passkey: &items.Passkey{
+			CredentialID: []byte{1}, RPID: "example.org", UserHandle: []byte{2}, PrivateKey: pk, DeviceBound: true}}},
 	}}}
 	doc, notes := ExportCXF(ExportAccount{ID: []byte{9}, Handle: "h"}, vaults, 7)
-	if len(notes) != 1 || notes[0].Code != OmitPasskey {
+	if len(notes) != 2 || notes[0].Code != OmitPasskey || notes[1] != (Note{Title: "Bound", Code: OmitPasskey, Partial: true}) {
 		t.Fatalf("notes %+v", notes)
 	}
 	var h struct {

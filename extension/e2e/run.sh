@@ -15,7 +15,12 @@ mkdir -m 0700 "$XDG_RUNTIME_DIR"
 # looks for user-level manifests in <user data dir>/NativeMessagingHosts; the profile below is ~/.config/chromium.
 "$out/symbolon-nm" install >/dev/null
 
-export E2E_EXTENSION="$src/extension/dist/chromium" \
+# Nobody can click the browser's question for a host here (spec/14 BX-43): the copy has the test site's from the start.
+cp -R "$src/extension/dist/chromium" "$work/extension"
+node -e 'const fs = require("fs"), f = process.argv[1], m = JSON.parse(fs.readFileSync(f));
+  fs.writeFileSync(f, JSON.stringify({ ...m, host_permissions: ["https://login.localhost/*"] }))' "$work/extension/manifest.json"
+
+export E2E_EXTENSION="$work/extension" \
   E2E_APP="$out/vaultapp.test" \
   E2E_PROFILE="$HOME/.config/chromium" \
   E2E_SOCKET="$XDG_RUNTIME_DIR/symbolon-browser/browser.sock" \

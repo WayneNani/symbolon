@@ -24,6 +24,7 @@ specification in `spec/`.
 | `core/importer` | Import and export of foreign formats (spec/11): KDBX, 1pux, Bitwarden, CSV, CXF, PuTTY parsers with limits before allocation, the worker stream and its validation (strict package, no I/O; runs only in the import worker) |
 | `core/icons` | Website icons (spec/19): icon host of an item URL with Punycode and internal names excluded, the padded CBOR request and response of the icon service, the client's image check and the canonical PNG encoder (shared with the service), the encrypted icon file with the device's switch (strict package, no I/O) |
 | `core/tuf` | TUF client for updates (spec/16): metadata parsing and canonical JSON, signature thresholds (SSHSIG itself, FIDO2 flags included, is in `core/crypto/sshsig.go`), the refresh workflow with rotation, rollback, freeze and mix-and-match checks over an injected mirror and store, release selection and the release signature on `SHA256SUMS` (strict package, no I/O) |
+| `core/webauthn` | Passkeys of websites, the authenticator side (spec/29): strict reading of the page's WebAuthn options, RP ID against the origin (the only user of the public suffix list), client data, authenticator data, registration and assertion responses; the keys are in `core/crypto/passkey.go` (strict package, no I/O) |
 | `core/rpid` | WebAuthn RP IDs (spec/02 §13 RI-1): the format check shared by the clients and the server (lowercase host name, at least two labels, no IP literal), the default `symbolon.space` and the origin `https://<RP ID>` (strict package, no I/O) |
 | `core/autotype` | Auto-Type (spec/25): the strict sequence grammar without text (TY-4), the check of typed values and their keysyms (TY-6, TY-7), a run over an injected keyboard and window with the focus check before every key and the abort rules (strict package, no I/O; the RemoteDesktop portal client is `desktop/internal/portal`) |
 | `core/tlog` | Transparency log (spec/20): RFC 9162 tree, frontier, inclusion and consistency proofs, leaves with the account tag, the strict parser of C2SP checkpoints, verifier keys, the counting of co-signers (the signatures are in `core/crypto/note.go`), the witness's append-only decision, the client's view with per-account sequences and conflicts (strict package, no I/O) |
@@ -60,7 +61,7 @@ specification in `spec/`.
 | `testing/conformance` | Independent recomputation of the test vectors with the standard library only (R1-9, no Symbolon imports) |
 | `server/` | API server |
 | `cmd/symbolon` | CLI |
-| `internal/vaultapp` | Logic of the desktop and mobile apps without Wails, gomobile or cgo: device record, pairing, unlock and lock, sync, the narrow bindings (`Bindings`, golden-tested), the two-step autofill surface (`Autofill`), clipboard clearing (`docs/desktop.md`) |
+| `internal/vaultapp` | Logic of the desktop and mobile apps without Wails, gomobile or cgo: device record, pairing, unlock and lock, sync, the narrow bindings (`Bindings`, golden-tested), the two-step autofill surface (`Autofill`), the passkeys of websites (`Passkeys`, spec/29), clipboard clearing (`docs/desktop.md`) |
 | `mobile/` | gomobile surface of the core for the mobile apps (AP 3.1, `docs/android.md`): a thin layer over `internal/vaultapp` with results as JSON, golden tests of the exports and of the JSON (`mobile/testdata`), gobco ≥ 95 %; bound to an `.aar` by `make android-aar` from the module `android/gobind` |
 | `internal/keystore` | Key stores of the platform secret (spec/07 §2.4): Secret Service logic over a small interface, explicit file fallback, the Secure Enclave store of macOS over `EnclaveAPI` (spec/07 §2.4b); `internal/keystore/tpmstore` is the TPM2 store of the CLI and the desktop app (spec/07 §2.4a: sealed object file, PIN, dictionary-attack errors) |
 | `internal/tpm2` | TPM 2.0 client of the TPM2 key store (spec/07 KS-17…KS-24, OI-72), a thin layer over go-tpm: templates, policy, salted sessions with parameter encryption (go-tpm checks the response HMACs), checks of the storage key and the loaded object, retries, error mapping, `/dev/tpmrm0`; `internal/tpm2/relay` passes only the commands of the key store to the Flatpak (KS-25); `internal/tpm2/swtpm` runs swtpm for the tests (only with `SYMBOLON_TEST_SWTPM`, depguard: tests only) |
@@ -128,7 +129,9 @@ client; it links no server code).
   vectors and the seed order of PQ-1. It brings no further module; in every binary that links `core/crypto` it adds
   circl's `sign/slhdsa`, `sign`, `xof`, `xof/k12`, `simd/keccakf1600`, `internal/sha3` and `internal/conv`, and
   `blake2s` and `sha3` of `golang.org/x/crypto` (the linker keeps only what is called: about 80 circl symbols in the
-  CLI, 3 in the server). `github.com/fxamacker/cbor/v2` is used
+  CLI, 3 in the server). `golang.org/x/net` (Go team, pinned) is a direct dependency of `core/webauthn` only and there
+  only its `publicsuffix`: whether a page may use an RP ID depends on a list that only its maintainers can keep up to
+  date; the package is data and a lookup without I/O (docs/entscheidungen.md 2027-01-01). `github.com/fxamacker/cbor/v2` is used
   directly only by
   `core/cbor` and, for the CTAP2 messages of a security key (a foreign protocol with its own canonical form and
   unknown keys that must be ignored), by `internal/ctap` with its own decoding limits.

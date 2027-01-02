@@ -7,6 +7,7 @@ import { AppError, type Channel } from '../protocol/channel';
 import { AnswerError, candidates, empty, login, saved, totp, updated, type Candidate, type Request } from '../protocol/inner';
 import { PairingError, startPairing, type PendingPairing } from '../protocol/pairing';
 import { Session } from '../protocol/session';
+import { passkeySite, quietKey } from '../passkey/service';
 import { siteOf, type Site } from '../lib/origin';
 import type { Api, FormInfo, PairingStore } from './api';
 
@@ -29,6 +30,16 @@ export interface PopupState {
   pending: PendingSave | null;
   /** code_e of the running pairing: Firefox closes the popup when the user changes to the app; the next one goes on. */
   pairCode: string | null;
+  /** Passkeys on this page (BX-43); null where there can be none. */
+  passkeys: PasskeyState | null;
+}
+
+export interface PasskeyState {
+  on: boolean;
+  /** The vault has a passkey for the page. */
+  stored: boolean;
+  /** The lock can verify the user, so pages see a platform authenticator (BX-48). */
+  verifies: boolean;
 }
 
 /** Messages of the popup to the background. */
@@ -121,8 +132,8 @@ export class Background {
   }
 
   /** A message of the content script: a submit with a password in frame 0 of a tab (origin from the browser). */
-  async captured(tabId: number, frameId: number, url: string | undefined, values: unknown): Promise<void> {
-    const site = siteOf(url);
+  async captured(tabId: number, frameId: number, origin: string | undefined, values: unknown): Promise<void> {
+    const site = siteOf(origin);
     if (frameId !== 0 || site === null || !isLogin(values)) {
       return;
     }
@@ -146,7 +157,7 @@ export class Background {
   private async state(): Promise<PopupState> {
     const tab = await this.d.api.activeTab();
     const site = tab === null ? null : siteOf(tab.url);
-    const state: PopupState = { paired: false, status: 'unpaired', site, form: null, candidates: [], pending: null, pairCode: null };
+    const state: PopupState = { paired: false, status: 'unpaired', site, form: null, candidates: [], pending: null, pairCode: null, passkeys: null };
     if ((await this.d.store.load()) === null) {
       state.pairCode = this.pairing === null || this.pairing.channel.closed ? null : this.pairing.pending.codeE;
       return state;
@@ -162,13 +173,19 @@ export class Background {
       return state;
     }
     state.form = form;
+    await this.d.api.sessionRemove(quietKey(tab.id, site.host)); // the user is back at it (BX-47)
     await this.ask(state, async () => {
-      state.candidates = await this.call({ op: 'candidates', origin: site.origin }, candidates);
+      const c = await this.call({ op: 'candidates', origin: site.origin }, candidates);
+      await this.d.store.saveVerifies(c.verifies);
+      state.candidates = c.items;
+      if (passkeySite(site)) {
+        state.passkeys = { on: await this.d.api.granted(site.host), stored: c.passkey, verifies: c.verifies };
+      }
     });
     const p = (state.pending = await this.pendingOf(tab.id));
     if (p !== null && state.status === 'ok') {
       await this.ask(state, async () => {
-        p.existing = (await this.call({ op: 'candidates', origin: p.origin }, candidates)).find((c) => c.username === p.username)?.id ?? null;
+        p.existing = (await this.call({ op: 'candidates', origin: p.origin }, candidates)).items.find((c) => c.username === p.username)?.id ?? null;
       });
     }
     return state;

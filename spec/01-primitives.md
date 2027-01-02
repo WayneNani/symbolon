@@ -523,7 +523,7 @@ as `crypto.Erase(f)`: with the experiment `secret.Do(f)`, without it `f()`; `cry
   HKDF (every KEK, `K_unlock`, `K_state`, authority seed and subkey derived from a PRF output, platform secret, code or
   seed), CAEAD seal and open and with them `Wrap` and `Unwrap` (the account key, TKs, IKs, seeds), MAC, HPKE seal and
   open and with them signcryption (`SC`), building authority and session keys from their seeds (and drawing random
-  seeds), signing with authority, session, SSH and SLH-DSA keys, Shamir split and combine (12 §3), and the CTAP shared
+  seeds), signing with authority, session, SSH, passkey (29 PA-3) and SLH-DSA keys, Shamir split and combine (12 §3), and the CTAP shared
   secret and decryption with it (the `hmac-secret` output of a security key arrives there). Registers and stack the
   operation used are erased before `Erase` returns, heap memory it allocated when the garbage collector frees it. Not
   inside `Erase`: verification (public data only), Argon2 and the other primitives of the importers (`Argon2` allocates

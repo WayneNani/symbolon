@@ -26,7 +26,8 @@ import (
 //	in:  {"op":"extensions"}         out: {"op":"extensions","count":n} (the paired extensions)
 //	in:  {"op":"lock"} / {"op":"unlock"}
 //	in:  {"op":"impostor"}           closes the app's socket and serves a stranger on its path (no K_pair)
-//	out: {"op":"ready"} once, {"op":"dialog","open":bool} when the pairing dialog opens or closes
+//	in:  {"op":"passkey","kind":"create","answer":"confirm"}  waits for a passkey prompt and answers it (answerPasskey)
+//	out: {"op":"ready","site":origin,"spki":hash} once (the website of serveSite), {"op":"dialog","open":bool} when the pairing dialog opens or closes
 //
 // The commands are answered in order; every answer echoes its op, an error is {"op":…,"error":"…"}. The test ends
 // when stdin closes.
@@ -39,11 +40,15 @@ const (
 )
 
 type e2eMsg struct {
-	Op    string `json:"op"`
-	Code  string `json:"code,omitempty"`
-	Open  *bool  `json:"open,omitempty"`
-	Count *int   `json:"count,omitempty"`
-	Error string `json:"error,omitempty"`
+	Op     string `json:"op"`
+	Code   string `json:"code,omitempty"`
+	Open   *bool  `json:"open,omitempty"`
+	Count  *int   `json:"count,omitempty"`
+	Site   string `json:"site,omitempty"`
+	SPKI   string `json:"spki,omitempty"`
+	Kind   string `json:"kind,omitempty"`
+	Answer string `json:"answer,omitempty"`
+	Error  string `json:"error,omitempty"`
 }
 
 func TestBrowserE2E(t *testing.T) {
@@ -67,8 +72,9 @@ func TestBrowserE2E(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	must(t, x.app.ServeBrowser(sock, func(on bool) { emit(e2eMsg{Op: "dialog", Open: &on}) }))
-	emit(e2eMsg{Op: "ready"})
+	must(t, x.app.ServeBrowser(sock, func(on bool) { emit(e2eMsg{Op: "dialog", Open: &on}) }, func(PromptEvent) {}))
+	site, spki := serveSite(t)
+	emit(e2eMsg{Op: "ready", Site: site, SPKI: spki})
 
 	in := bufio.NewScanner(os.Stdin)
 	for in.Scan() {
@@ -95,6 +101,8 @@ func TestBrowserE2E(t *testing.T) {
 			out.Error = errText(x.b.Lock())
 		case "unlock":
 			out.Error = errText(x.b.Unlock())
+		case "passkey":
+			out.Error = errText(answerPasskey(x, c.Kind, c.Answer))
 		case "impostor":
 			x.app.stopBrowser()
 			out.Error = errText(serveImpostor(t, sock))
@@ -160,7 +168,7 @@ func impostorConn(c net.Conn) {
 	if err != nil || !write(browserext.Outer{T: browserext.THelloOK, Nonce: na}) {
 		return
 	}
-	forged := browserext.CandidatesAnswer([]browserext.Candidate{{ID: "x", Title: "Gefälscht", Username: "mallory"}})
+	forged := browserext.CandidatesAnswer([]browserext.Candidate{{ID: "x", Title: "Gefälscht", Username: "mallory"}}, false, false)
 	for {
 		req, ok := read(browserext.ParseFromExtension)
 		if !ok || req.T != browserext.TReq {

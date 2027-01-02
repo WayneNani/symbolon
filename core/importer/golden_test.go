@@ -32,8 +32,8 @@ func dump(r *Result) string {
 				t.Algorithm, t.Digits, t.Period, t.Issuer, t.Account)
 		}
 		if k := p.Passkey; k != nil {
-			fmt.Fprintf(&b, "  passkey id=%x rp=%q handle=%x user=%q key=%d counter=%d\n", k.CredentialID, k.RPID,
-				k.UserHandle, k.UserName, len(k.PrivateKey), k.Counter)
+			fmt.Fprintf(&b, "  passkey id=%x rp=%q handle=%x user=%q key=%d counter=%d bound=%v\n", k.CredentialID, k.RPID,
+				k.UserHandle, k.UserName, len(k.PrivateKey), k.Counter, k.DeviceBound)
 		}
 		if p.SSH != nil {
 			fmt.Fprintf(&b, "  ssh confirm=%v\n", p.SSH.Confirm)
@@ -97,7 +97,7 @@ item ssh-key "PPK"
   field ssh-private-key "" = "<key>"
   field text "Comment" = "putty comment"
 item login "Passkey"
-  passkey id=010203 rp="example.org" handle=040506 user="alice" key=138 counter=0
+  passkey id=010203 rp="example.org" handle=040506 user="alice" key=138 counter=0 bound=true
 item login "Nested" tags=["Sub/Deeper"]
   field password "" = "n"
 skip "" no content partial=false
@@ -132,7 +132,7 @@ skip "Bad OTP" TOTP with unsupported parameters (kept as a hidden field) partial
 
 	goldenBitwarden = `item login "Login" urls=["https://example.org"] tags=["Work" "Team"] notes="n"
   totp 48656c6c6f alg="" digits=0 period=0 issuer="" account="x"
-  passkey id=010203 rp="example.org" handle=040506 user="u" key=138 counter=3
+  passkey id=010203 rp="example.org" handle=040506 user="u" key=138 counter=3 bound=false
   field username "" = "u"
   field password "" = "p"
   field hidden "Hidden" = "h"
@@ -158,7 +158,7 @@ skip "Gone" in the trash, recycle bin or deleted partial=false
 
 	goldenCXF = `item login "Login" urls=["https://example.org"] tags=["t1" "Work" "Work/Dev"] notes="hello"
   totp 48656c6c6f21deadbeef alg="SHA256" digits=0 period=0 issuer="Ex" account=""
-  passkey id=0102 rp="example.org" handle=03 user="u" key=138 counter=0
+  passkey id=0102 rp="example.org" handle=03 user="u" key=138 counter=0 bound=false
   field username "" = "u"
   field password "" = "p"
   field hidden "" = "c"
@@ -598,7 +598,7 @@ item ssh-key "Key"
   field ssh-private-key "" = "<key>"
   field ssh-public-key "" = "<key>"
 item login "UUID passkey"
-  passkey id=00112233445566778899aabbccddeeff rp="example.org" handle=01 user="n" key=138 counter=0
+  passkey id=00112233445566778899aabbccddeeff rp="example.org" handle=01 user="n" key=138 counter=0 bound=false
 item card "Card"
   field card-expiry "" = "07/2031"
 item login "Login only uris" urls=["https://u.example"]

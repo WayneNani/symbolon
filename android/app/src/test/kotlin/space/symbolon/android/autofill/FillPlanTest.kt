@@ -86,7 +86,7 @@ class FillPlanTest {
     @Test
     fun noSecretInTheResponse() {
         // AF-6: a response is built from the candidates only; the secret is fetched after the pick.
-        val b = FakeBackend()
+        val b = FakeBackend().apply { unlock() }
         val target = AutofillTarget.Web("https://mail.example.org")
         val secret = b.autofillLogin("v:1", target).password
         val entries = FillPlan.candidates(b.autofillCandidates(target), offer(5, true)) +

@@ -3,7 +3,7 @@
  * internal/vaultapp (cross-checked by the vectors) and answers requests with what a test sets.
  */
 import { b64, concat, equalBytes, utf8, type Bytes } from '../protocol/bytes';
-import type { Channel } from '../protocol/channel';
+import { AppError, type Channel } from '../protocol/channel';
 import { codes, commit, generateKeyPair, open, pairConfirm, pairKey, seal, sessionKeys, shared, transcript } from '../protocol/crypto';
 import { decodeFromApp, encode, type FromApp, type ToApp } from '../protocol/wire';
 import { random, subtle } from './helpers';
@@ -14,17 +14,31 @@ export class Pipe {
   private readonly toExt: unknown[] = [];
   private appWaiters: ((m: unknown) => void)[] = [];
   private extWaiters: ((m: unknown) => void)[] = [];
+  private fail: (e: Error) => void = () => undefined;
+  private readonly ended = new Promise<never>((_, reject) => {
+    this.fail = reject;
+  });
   /** The extension's end. */
   readonly ext: Channel & { closed: boolean } = {
     closed: false,
     send: (m: ToApp) => {
       this.deliver(this.toApp, this.appWaiters, JSON.parse(JSON.stringify(encode(m))));
     },
-    receive: async () => decodeFromApp(await this.take(this.toExt, this.extWaiters)),
+    receive: async () => decodeFromApp(await Promise.race([this.take(this.toExt, this.extWaiters), this.ended])),
     close: () => {
-      this.ext.closed = true;
+      this.end();
     },
   };
+
+  constructor() {
+    this.ended.catch(() => undefined);
+  }
+
+  /** The connection ends, from either side. */
+  end(): void {
+    this.ext.closed = true;
+    this.fail(new AppError('closed'));
+  }
 
   get closed(): boolean {
     return this.ext.closed;
@@ -71,7 +85,7 @@ export class FakeApp {
   codeA = '';
   /** What the user types into the app; null types the extension's code. */
   typed: string | null = null;
-  /** Answers per op: an ok object or an error code. */
+  /** Answers per op: an ok object or an error code, also later as a promise. */
   answers = new Map<string, unknown>();
   /** Requests the app received. */
   readonly requests: Record<string, unknown>[] = [];
@@ -116,7 +130,7 @@ export class FakeApp {
       const c = req['c'] as number;
       const r = JSON.parse(new TextDecoder().decode(await open(subtle, keys.e2a, 'request', this.id, c, bytes(req, 'box')))) as Record<string, unknown>;
       this.requests.push(r);
-      const a = this.answers.get(r['op'] as string) ?? {};
+      const a = (await this.answers.get(r['op'] as string)) ?? {};
       const body = typeof a === 'string' ? { error: a } : { ok: a };
       pipe.sendToExt({ t: 'res', c, box: b64(await seal(subtle, keys.a2e, 'response', this.id, c, utf8(JSON.stringify(body)), random)) });
     }

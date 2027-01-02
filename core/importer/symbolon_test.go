@@ -402,7 +402,7 @@ func TestSymRevisionOf(t *testing.T) {
 	p := &items.Plain{Type: items.TypeSSHKey, Title: "t", URLs: []string{"u"}, Notes: "n", Tags: []string{"g"},
 		Trashed: 7, PwChanged: 8, SignIn: []items.SignIn{{Kind: items.SignInPush, Where: "p"}, {Kind: items.SignInCodes}}, Fields: []items.Field{{Kind: items.KindText, Label: "l", Value: "v"}},
 		TOTP:        &items.TOTP{Secret: []byte("12345678901234567890"), Algorithm: "SHA256", Digits: 8, Period: 60, Issuer: "i", Account: "a"},
-		Passkey:     &items.Passkey{CredentialID: []byte{1}, RPID: "example.org", UserHandle: []byte{2}, UserName: "u", PrivateKey: []byte{0xff}, Counter: 3},
+		Passkey:     &items.Passkey{CredentialID: []byte{1}, RPID: "example.org", UserHandle: []byte{2}, UserName: "u", PrivateKey: []byte{0xff}, Counter: 3, DeviceBound: true},
 		Attachments: []items.AttachmentRef{{ID: items.ID{0xab}, Name: "a.txt", MediaType: "text/plain", Length: 5, Key: []byte("secret")}},
 		SSH:         &items.SSHRules{Confirm: true, Hosts: []items.SSHHostRule{{Key: ssh.PublicBlob(), CA: true}}, Namespaces: []string{"git"}},
 		Agent: &items.AgentRecord{ID: items.ID{0xcd}, Kid: []byte{9}, Expires: 9, Secrets: []items.AgentSecret{{Handle: "h",
@@ -411,7 +411,7 @@ func TestSymRevisionOf(t *testing.T) {
 	want := SymRevision{Rev: 5, Type: items.TypeSSHKey, Title: "t", URLs: []string{"u"}, Notes: "n", Tags: []string{"g"},
 		Trashed: 7, PwChanged: 8, SignIn: []SymSignIn{{Kind: "push", Where: "p"}, {Kind: "codes"}}, Fields: []SymField{{Kind: items.KindText, Label: "l", Value: "v"}},
 		TOTP:        &SymTOTP{Secret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", Algorithm: "SHA256", Digits: 8, Period: 60, Issuer: "i", Account: "a"}, // gitleaks:allow (base32 of the RFC 6238 test secret)
-		Passkey:     &SymPasskey{CredentialID: "AQ", RPID: "example.org", UserHandle: "Ag", UserName: "u", PrivateKey: "_w", Counter: 3},
+		Passkey:     &SymPasskey{CredentialID: "AQ", RPID: "example.org", UserHandle: "Ag", UserName: "u", PrivateKey: "_w", Counter: 3, DeviceBound: true},
 		Attachments: []SymAttachment{{ID: "ab000000000000000000000000000000", Name: "a.txt", MediaType: "text/plain", Length: 5}},
 		SSH:         &SymSSH{Confirm: true, Hosts: []SymSSHHost{{Key: b64url.EncodeToString(ssh.PublicBlob()), CA: true}}, Namespaces: []string{"git"}},
 		Agent: &SymAgent{ID: "cd000000000000000000000000000000", Kid: "CQ", Expires: 9, Secrets: []SymAgentSecret{{Handle: "h",
@@ -423,7 +423,11 @@ func TestSymRevisionOf(t *testing.T) {
 	if bytes.Contains(b, []byte("c2VjcmV0")) {
 		t.Fatal("attachment key exported")
 	}
-	back, ok := r.plain()
+	var read SymRevision // through the JSON of the file
+	if err := json.Unmarshal(b, &read); err != nil || !reflect.DeepEqual(read, want) {
+		t.Fatalf("%v %+v", err, read)
+	}
+	back, ok := read.plain()
 	if !ok || !reflect.DeepEqual(back.SSH, p.SSH) || !reflect.DeepEqual(back.TOTP, p.TOTP) ||
 		!reflect.DeepEqual(back.Passkey, p.Passkey) || !reflect.DeepEqual(back.SignIn, p.SignIn) || back.Trashed != 0 || back.PwChanged != 0 || back.Agent != nil {
 		t.Fatalf("%+v", back)

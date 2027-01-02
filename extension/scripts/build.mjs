@@ -1,8 +1,7 @@
-// Builds the extension for each browser into dist/<browser>/ (spec/14 §7, docs/extension.md): three bundles without
-// runtime dependencies (background as an ES module, the popup as an ES module, the content script as one classic
-// script for scripting.executeScript), the popup page, the icon and the manifest from manifest.base.json plus
-// the browser's part of manifest.browsers.json. With --zip it also writes dist/symbolon-<browser>.zip with fixed file
-// times and modes.
+// Builds the extension for each browser into dist/<browser>/ (spec/14 §7, docs/extension.md): five bundles without
+// runtime dependencies (background and popup as ES modules, the content script and the two passkey scripts as one
+// classic script each), the popup page, the icon and the manifest from manifest.base.json plus the browser's part of
+// manifest.browsers.json. With --zip it also writes dist/symbolon-<browser>.zip with fixed file times and modes.
 import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -17,6 +16,8 @@ const bundles = [
   { entry: 'src/background/main.ts', name: 'background', format: 'es' },
   { entry: 'src/popup/main.ts', name: 'popup', format: 'es' },
   { entry: 'src/content/main.ts', name: 'content', format: 'iife' },
+  { entry: 'src/passkey/page/main.ts', name: 'passkey-page', format: 'iife' },
+  { entry: 'src/passkey/relay/main.ts', name: 'passkey-relay', format: 'iife' },
 ];
 for (const b of bundles) {
   await build({
@@ -43,14 +44,14 @@ for (const [browser, extra] of Object.entries(browsers)) {
   const dir = join(out, browser);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'manifest.json'), `${JSON.stringify({ ...base, ...extra }, null, 2)}\n`);
-  for (const f of ['background.js', 'popup.js', 'content.js']) {
-    copyFileSync(join(stage, f), join(dir, f));
+  for (const { name } of bundles) {
+    copyFileSync(join(stage, `${name}.js`), join(dir, `${name}.js`));
   }
   for (const f of ['src/popup/popup.html', 'src/popup/popup.css', 'icon.png']) {
     copyFileSync(join(root, f), join(dir, basename(f)));
   }
   if (zip) {
-    const files = ['manifest.json', 'background.js', 'content.js', 'popup.js', 'popup.html', 'popup.css', 'icon.png'];
+    const files = ['manifest.json', ...bundles.map((b) => `${b.name}.js`), 'popup.html', 'popup.css', 'icon.png'];
     // zip stores each file's mode: copyFileSync keeps the mode of the checkout and writeFileSync applies the umask,
     // so both are fixed like the file times (a checkout with umask 002 gave other packages, AP 5.2).
     for (const f of files) {

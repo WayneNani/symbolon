@@ -456,13 +456,16 @@ func totpSecretBytes(s string) []byte {
 	return t.Secret
 }
 
-// passkey reads a passkey stored by KeePassXC (KPEX_PASSKEY_* fields) with its private key (IE-13).
+// passkey reads a passkey stored by KeePassXC (KPEX_PASSKEY_* fields) with its private key (IE-13). KeePassXC
+// registered the ones without the BE flag as not backup-eligible (29 PA-4).
 func (w *kdbxWalk) passkey(b *builder, en *kdbxEntry) {
 	keyPEM := en.take("KPEX_PASSKEY_PRIVATE_KEY_PEM")
 	id := en.take("KPEX_PASSKEY_CREDENTIAL_ID")
 	rp := en.take("KPEX_PASSKEY_RELYING_PARTY")
 	user := en.take("KPEX_PASSKEY_USERNAME")
 	handle := en.take("KPEX_PASSKEY_USER_HANDLE")
+	eligible := en.take("KPEX_PASSKEY_FLAG_BE") == "1"
+	en.take("KPEX_PASSKEY_FLAG_BS") // the backup state follows BE
 	if keyPEM == "" {
 		if id != "" {
 			w.r.partial(b.p.Title, SkipPasskeyNoKey)
@@ -474,7 +477,7 @@ func (w *kdbxWalk) passkey(b *builder, en *kdbxEntry) {
 		der = blk.Bytes
 	}
 	setPasskey(w.r, b, &items.Passkey{CredentialID: decodeB64(id), RPID: clean(rp), UserHandle: decodeB64(handle),
-		UserName: clean(user), PrivateKey: der})
+		UserName: clean(user), PrivateKey: der, DeviceBound: !eligible})
 }
 
 // addAttachment adds an attachment with the media type its name suggests (addAttachmentAs).

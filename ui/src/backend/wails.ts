@@ -15,6 +15,8 @@ export const SYNCED_EVENT = 'symbolon:synced';
 export const BROKEN_EVENT = 'symbolon:broken-chain';
 /** The event it emits when a browser pairing dialog opens or closes. */
 export const BROWSER_EVENT = 'symbolon:browser';
+/** The event it emits when a page's passkey request opens, changes or closes. */
+export const PASSKEY_EVENT = 'symbolon:passkey';
 /** The event it emits when a security key waits for a touch. */
 export const TOUCH_EVENT = 'symbolon:touch';
 /** The event it emits when the SSH agent's dialog changes. */
@@ -88,6 +90,7 @@ const GO_NAMES: { readonly [A in Area]: { readonly [M in keyof AreaBackend<A>]?:
     listExtensions: 'ListBrowserExtensions',
     removeExtension: 'RemoveBrowserExtension',
     listReleases: 'ListBrowserReleases',
+    getPasskey: 'GetPasskeyPrompt',
   },
   consent: {},
   contacts: {},
@@ -170,7 +173,7 @@ export function connect(bound: Bound, events: EventsOn): WailsBackend {
     [A in Area]?: Partial<AreaBackend<A>>;
   } = {
     account: { finishRecovery: (code, tpmPin) => call('FinishRecovery', code, tpmPin ?? null) },
-    browser: { onPairing: signal(BROWSER_EVENT) },
+    browser: { onPairing: signal(BROWSER_EVENT), onPasskey: signal(PASSKEY_EVENT) },
     securityKey: {
       onTouch: (listener) =>
         events(TOUCH_EVENT, (number) => {

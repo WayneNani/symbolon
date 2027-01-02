@@ -24,6 +24,7 @@ import org.junit.runner.RunWith
 import space.symbolon.android.autofill.AutofillAuthActivity
 import space.symbolon.android.autofill.SaveActivity
 import space.symbolon.android.credentials.CredentialActivity
+import space.symbolon.android.credentials.PasskeyActivity
 import space.symbolon.android.ui.MainActivity
 import space.symbolon.android.ui.strictAccessibility
 
@@ -70,6 +71,9 @@ class SecureWindowTest {
 
     @Test
     fun credentialWindowIsSecure() = assertSecureAfterCreate(CredentialActivity::class.java)
+
+    @Test
+    fun passkeyWindowIsSecure() = assertSecureAfterCreate(PasskeyActivity::class.java)
 
     private fun assertSecure(a: Activity) {
         val flags = a.window.attributes.flags

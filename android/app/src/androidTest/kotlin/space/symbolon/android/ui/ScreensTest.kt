@@ -60,6 +60,7 @@ import space.symbolon.android.core.ItemSummary
 import space.symbolon.android.core.KeyAccess
 import space.symbolon.android.core.OrgGroup
 import space.symbolon.android.core.OwnAccessRequest
+import space.symbolon.android.core.PasskeyRequest
 import space.symbolon.android.core.RequestField
 import space.symbolon.android.core.ReuploadFailure
 import space.symbolon.android.core.Reuploaded
@@ -70,6 +71,10 @@ import space.symbolon.android.core.TransferredItem
 import space.symbolon.android.core.TrashPlan
 import space.symbolon.android.core.VaultReader
 import space.symbolon.android.core.WaitingChange
+import space.symbolon.android.credentials.PasskeyScreen
+import space.symbolon.android.credentials.PasskeyViewModel
+import space.symbolon.android.credentials.SignInScreen
+import space.symbolon.android.credentials.SignInViewModel
 
 /**
  * The screens on a device with the in-memory backend (no core, no Keystore): setup, pairing code, unlock, the
@@ -94,8 +99,8 @@ class ScreensTest {
     @After
     fun tearDown() = models.forEach { it.viewModelScope.cancel() }
 
-    private fun show(b: FakeBackend, dark: Boolean = false): AppViewModel {
-        val vm = AppViewModel(b, Dispatchers.IO).also { models += it }
+    private fun show(b: FakeBackend, dark: Boolean = false, agentNotified: () -> String? = { null }): AppViewModel {
+        val vm = AppViewModel(b, Dispatchers.IO, agentNotified = agentNotified).also { models += it }
         compose.setContent { DeviceConfigurationOverride(DeviceConfigurationOverride.DarkMode(dark)) { SymbolonScreens(vm, "Emulator") } }
         return vm
     }
@@ -120,6 +125,67 @@ class ScreensTest {
         File(dir, "$name.png").outputStream().use {
             compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
         }
+    }
+
+    /** Saving a passkey of a website: locked, the choice, a failed attempt (spec/29 PA-9, PA-11). */
+    @Test
+    fun savingAPasskey() {
+        val b = FakeBackend()
+        b.creation = b.creation!!.copy(existing = b.passkeys!!.choices[0])
+        val vm = PasskeyViewModel(b, Dispatchers.IO, PasskeyRequest("{}", "https://www.example.org", ByteArray(32)))
+        var answer = ""
+        compose.setContent { PasskeyScreen(vm, done = { answer = it }, known = {}, cancel = { answer = "cancelled" }) }
+        waitFor("Entsperre, um den Passkey für www.example.org zu speichern.")
+        screen("passkey-locked")
+        compose.onNodeWithText("Entsperren").performClick()
+        waitFor("Die Anfrage kommt von www.example.org.")
+        waitFor("In „Mail · Persönlich“ ist schon ein Passkey für dieses Konto. Er bleibt. Klappt der neue, kannst du den alten entfernen.")
+        compose.onNodeWithText("Tresor: Familie").performScrollTo().performClick()
+        waitFor("„Familie“ ist geteilt. Alle, die den Eintrag sehen, können sich damit anmelden.")
+        screen("passkey-save")
+        b.savePasskeyError = ErrorCode.UNAVAILABLE
+        compose.onNodeWithText("Speichern").performScrollTo().performClick()
+        waitFor("Nicht gespeichert")
+        screen("passkey-unsaved")
+        b.savePasskeyError = null
+        compose.onNodeWithText("Erneut versuchen").performClick()
+        compose.waitUntil(TIMEOUT) { answer == """{"id":"new"}""" }
+        assertEquals("passkey-save f", b.calls.last())
+    }
+
+    /** What to mind before a sign-in: nothing is signed before "Anmelden", which a lasting tap does not reach (spec/29 PA-11). */
+    @Test
+    fun aSignInWithAWarning() {
+        val b = FakeBackend().apply { unlock() }
+        val vm = SignInViewModel(b, Dispatchers.IO, PasskeyRequest("{}", "https://www.example.org", ByteArray(32)), "f:2", "k2")
+        var answer = ""
+        compose.setContent { SignInScreen(vm, done = { answer = it }, failed = { answer = it.name }) }
+        waitFor("Bei www.example.org anmelden")
+        waitFor("Andere können oder konnten in „Familie“ schreiben. Prüfe, ob das dein Konto ist.")
+        compose.waitUntilExactlyOneExists(hasText("Anmelden") and isEnabled(), TIMEOUT)
+        screen("passkey-sign-in")
+        assertEquals(listOf("unlock"), b.calls)
+        compose.onNodeWithText("Abbrechen").performClick()
+        compose.waitUntil(TIMEOUT) { answer == "CANCELLED" }
+        assertEquals(listOf("unlock"), b.calls)
+        compose.onNodeWithText("Anmelden").performClick()
+        compose.waitUntil(TIMEOUT) { answer == """{"id":"k2"}""" }
+    }
+
+    /** The page knows the passkey already; it learns that only when the user has seen it (PA-10). */
+    @Test
+    fun aPasskeyThatThePageKnows() {
+        val b = FakeBackend().apply { unlock() }
+        b.creation = b.creation!!.copy(excluded = true, existing = b.passkeys!!.choices[0])
+        var told = false
+        val vm = PasskeyViewModel(b, Dispatchers.IO, PasskeyRequest("{}", "https://example.org", ByteArray(32)))
+        compose.setContent { PasskeyScreen(vm, done = {}, known = { told = true }, cancel = {}) }
+        waitFor("Für dieses Konto ist schon einer gespeichert: „Mail · Persönlich“. Du kannst dich damit anmelden.")
+        screen("passkey-known")
+        assertEquals(false, told)
+        compose.onNodeWithText("Verstanden").performClick()
+        compose.waitForIdle()
+        assertTrue(told)
     }
 
     @Test
@@ -638,6 +704,11 @@ class ScreensTest {
         scrollTo(hasText("Passkey, ohne Passwort · YubiKey A"))
         scrollTo(hasText("# Arbeit"))
         screen("60-ways")
+        scrollTo(hasContentDescription("Passkey entfernen")).performClick()
+        waitFor("Passkey entfernen?")
+        screen("60-passkey")
+        compose.onNodeWithText("Entfernen").performClick()
+        compose.waitUntil(TIMEOUT) { "remove-passkey v:1" in b.calls }
         compose.onNodeWithContentDescription("Bearbeiten").performClick()
         waitFor("Speichern")
         scrollTo(hasText("Anmeldeweg hinzufügen")).performClick()
@@ -866,6 +937,21 @@ class ScreensTest {
         scrollTo(hasText(AgentTexts.RIGHTS)).performClick()
         waitFor(AgentTexts.EACH)
         assertTrue(b.calls.toString(), b.calls.none { it.startsWith("agent") })
+    }
+
+    /** The request of the notification is gone: the screen says so and shows another one only after a tap. */
+    @Test
+    fun missedAgentRequest() {
+        val b = FakeBackend().apply { agents = listOf(FakeBackend.proxyRequest) }
+        show(b, agentNotified = { FakeBackend.totpRequest.confirm })
+        waitFor("Symbolon ist gesperrt")
+        compose.onNodeWithText("Entsperren").performClick()
+        waitFor(Texts.AGENT_GONE)
+        compose.onNodeWithText("Freigeben").assertDoesNotExist()
+        screen("18-agent-missed")
+        compose.onNodeWithText(Texts.AGENT_OTHERS).performClick()
+        waitFor(Texts.AGENT_TITLE)
+        compose.onNodeWithText("K7F3-QX9M").assertIsDisplayed()
     }
 
     /** A new vault from the list of vaults; its name is explained when it does not work. */

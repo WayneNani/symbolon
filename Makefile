@@ -3,7 +3,7 @@ GOFLAGS_LOCAL := -p 4
 CORE_PKGS     := ./core/...
 # Strict packages (100 % statements and conditions, single-condition decisions). Only existing directories are
 # listed, so a missing package never makes `go list` fail and silently empties a gate.
-STRICT_DIRS   := $(wildcard core/cbor core/crypto core/tufpq core/logs core/items core/account core/text core/rpid core/sync core/machine core/sharelink core/health core/sshagent core/autofill core/importer core/emergency core/browserext core/tuf core/access core/requestlink core/linkkey core/icons core/mailconfirm core/tlog core/agent core/oidc core/autotype)
+STRICT_DIRS   := $(wildcard core/cbor core/crypto core/tufpq core/logs core/items core/account core/text core/rpid core/sync core/machine core/sharelink core/health core/sshagent core/autofill core/importer core/emergency core/browserext core/tuf core/access core/requestlink core/linkkey core/icons core/mailconfirm core/tlog core/agent core/oidc core/autotype core/webauthn)
 STRICT_PKGS   := $(addprefix ./,$(addsuffix /...,$(STRICT_DIRS)))
 
 .PHONY: test race cover fuzz vet vuln check cover-server generate-api
@@ -432,6 +432,7 @@ extension:
 # both move together. The container has no network, sees the repository read-only and runs as its user pwuser;
 # extension/e2e/run.sh installs the host for a throwaway profile and runs the test. In a toolbox:
 # PODMAN="distrobox-host-exec podman". The test binary and the host land in out/extension-e2e (run.sh expects them).
+# A pull request and a push run the short form (GITHUB_EVENT_NAME), everything else the long one.
 PLAYWRIGHT_IMAGE      ?= mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
 EXTENSION_E2E_LIMITS  ?= --memory 3g --pids-limit 4096
 
@@ -443,7 +444,7 @@ extension-e2e:
 	CGO_ENABLED=0 nice -n 10 go build -trimpath -o out/extension-e2e/symbolon-nm ./cmd/symbolon-nm
 	CGO_ENABLED=0 nice -n 10 go test -c -trimpath -o out/extension-e2e/vaultapp.test ./internal/vaultapp
 	nice -n 10 $(PODMAN) run --rm --network none --user pwuser --shm-size 256m $(EXTENSION_E2E_LIMITS) \
-	  --security-opt label=disable -v $(CURDIR):/src:ro $(PLAYWRIGHT_IMAGE) /src/extension/e2e/run.sh
+	  --security-opt label=disable -v $(CURDIR):/src:ro -e GITHUB_EVENT_NAME $(PLAYWRIGHT_IMAGE) /src/extension/e2e/run.sh
 
 # End-to-end test of the user interface (docs/desktop.md "Ende-zu-Ende-Test"): the desktop app's built UI in the same
 # Chromium, on the app logic of internal/vaultapp, the API server and a throwaway Postgres (TestUI in

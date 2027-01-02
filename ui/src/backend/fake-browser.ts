@@ -5,8 +5,10 @@ import type {
   BrowserPairingRequest,
   BrowserRelease,
   BrowserReleaseLog,
+  PasskeyDismissal,
+  PasskeyPrompt,
 } from './browser-types';
-import { BackendError } from './types';
+import { BackendError, type BackendErrorCode } from './types';
 
 /** The codes of the fake's pairing (examples, no cryptography). */
 export const FAKE_EXTENSION_CODE = '48213907';
@@ -26,6 +28,15 @@ export class FakeBrowser implements BrowserBackend {
   setup = '/usr/bin/symbolon-nm install';
   /** The command that copySetup copied last. */
   copied = '';
+
+  private prompt: PasskeyPrompt | null = null;
+  private readonly passkeyListeners = new Set<() => void>();
+  /** Test hook: the codes with which confirming or saving a passkey rejects next. The prompt stays open. */
+  failPasskey: BackendErrorCode[] = [];
+  /** Test hook: confirming and saving wait for it, as for the server; the user can leave the prompt meanwhile. */
+  passkeyWait: Promise<void> | null = null;
+  /** What the user answered: ["confirm", item, credential, pin], ["save", target, pin] or ["dismiss", result] (test hook). */
+  readonly passkeyAnswers: string[][] = [];
 
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -133,6 +144,52 @@ export class FakeBrowser implements BrowserBackend {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  }
+
+  /** Test hook: what the app shows for a page; null when the request ended. */
+  showPasskey(prompt: PasskeyPrompt | null): void {
+    this.prompt = prompt;
+    for (const listener of this.passkeyListeners) {
+      listener();
+    }
+  }
+
+  getPasskey(): Promise<PasskeyPrompt | null> {
+    return Promise.resolve(this.prompt);
+  }
+
+  private async answerPasskey(id: string, answer: string[]): Promise<void> {
+    if (this.prompt?.id !== id) {
+      throw new BackendError('not-found');
+    }
+    this.passkeyAnswers.push(answer);
+    if (answer[0] !== 'dismiss') {
+      await this.passkeyWait;
+      const code = this.failPasskey.shift();
+      if (code !== undefined) {
+        throw new BackendError(code);
+      }
+    }
+    this.showPasskey(null);
+  }
+
+  confirmPasskey(id: string, itemId: string, credentialId: string, pin: string): Promise<void> {
+    return this.answerPasskey(id, ['confirm', itemId, credentialId, pin]);
+  }
+
+  savePasskey(id: string, target: string, pin: string): Promise<void> {
+    return this.answerPasskey(id, ['save', target, pin]);
+  }
+
+  dismissPasskey(id: string, result: PasskeyDismissal): Promise<void> {
+    return this.answerPasskey(id, ['dismiss', result]);
+  }
+
+  onPasskey(listener: () => void): () => void {
+    this.passkeyListeners.add(listener);
+    return () => {
+      this.passkeyListeners.delete(listener);
     };
   }
 

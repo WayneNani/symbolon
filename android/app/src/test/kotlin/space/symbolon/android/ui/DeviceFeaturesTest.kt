@@ -100,6 +100,27 @@ class DeviceFeaturesTest {
         assertTrue(vm.state.value.item!!.attachments.isEmpty())
     }
 
+    /** Removing the passkey for the website asks first and names the website; without one there is no question. */
+    @Test
+    fun removesPasskey() = test {
+        val b = FakeBackend(withTotp = false)
+        val vm = unlocked(b)
+        vm.askRemovePasskey()
+        assertNull(vm.state.value.confirm)
+        vm.open("v:1")
+        advanceUntilIdle()
+        vm.askRemovePasskey()
+        assertEquals(Confirm.RemovePasskey("v:1", "mail.example.org"), vm.state.value.confirm)
+        assertFalse("remove-passkey v:1" in b.calls)
+        vm.confirm()
+        advanceUntilIdle()
+        assertTrue("remove-passkey v:1" in b.calls)
+        assertEquals("Passkey für mail.example.org entfernt.", vm.state.value.message)
+        assertNull(vm.state.value.item!!.passkey)
+        vm.askRemovePasskey()
+        assertNull(vm.state.value.confirm)
+    }
+
     /** The code of a backup is shown until it is written down; a file without a code the user saw is deleted (05 EX-3). */
     @Test
     fun backup() = test {

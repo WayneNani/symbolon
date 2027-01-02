@@ -113,17 +113,19 @@ func examples() []Outer {
 		{T: TPairReveal, PK: rep(2, 32), Nonce: rep(3, 32)},
 		{T: THello, ID: rep(4, 16), Nonce: rep(5, 32)},
 		{T: TReq, C: 1, Box: rep(6, minBox+10)},
+		{T: TWake},
 		{T: TPairKeys, PK: rep(7, 32), Nonce: rep(8, 32)},
 		{T: TPairDone, ID: rep(9, 16), MAC: rep(10, 32)},
 		{T: THelloOK, Nonce: rep(11, 32)},
 		{T: TRes, C: maxSafe, Box: rep(12, minBox)},
+		{T: TAwake},
 		{T: TError, Code: CodeLocked},
 		{T: TAttach, Caller: "symbolon@symbolon.space", Browser: "/usr/lib/firefox/firefox"},
 	}
 }
 
 func fromExtension(t string) bool {
-	return t == TPairCommit || t == TPairReveal || t == THello || t == TReq
+	return t == TPairCommit || t == TPairReveal || t == THello || t == TReq || t == TWake
 }
 
 func TestOuterRoundTrip(t *testing.T) {
@@ -177,6 +179,7 @@ func TestOuterRejects(t *testing.T) {
 		`{"t":"hello","v":1,"id":"` + b32 + `","nonce":"` + b32 + `"}`, `{"t":"hello","v":1,"id":"` + b16 + `","nonce":"` + b16 + `"}`,
 		`{"t":"hello","v":0,"id":"` + b16 + `","nonce":"` + b32 + `"}`, `{"t":"hello","id":"` + b16 + `","nonce":"` + b32 + `"}`,
 		`{"t":"req","c":0,"box":"` + box + `"}`, `{"t":"req","c":1,"box":"` + b32 + `"}`, `{"t":"req","c":1}`,
+		`{"t":"wake"}`, `{"t":"wake","v":2}`, `{"t":"wake","v":1,"origin":"https://example.org"}`,
 		`{"t":"req","c":"1","box":"` + box + `"}`, `{"t":"req","c":1,"box":"` + enc(rep(1, maxReqBox+1)) + `"}`,
 	}
 	for _, s := range ext {
@@ -192,6 +195,7 @@ func TestOuterRejects(t *testing.T) {
 		`{"t":"pair-done","id":"` + b16 + `"}`, `{"t":"hello-ok"}`, `{"t":"hello-ok","nonce":"` + b16 + `"}`,
 		`{"t":"error","code":"other"}`, `{"t":"error","code":""}`, `{"t":"error"}`, `{"t":"error","code":"` + strings.Repeat("a", 17) + `"}`,
 		`{"t":"pair-keys","pk":"` + b32 + `"}`, `{"t":"res","c":1,"box":"` + enc(rep(1, maxResBox+1)) + `"}`,
+		`{"t":"awake","v":1}`, `{"t":"wake","v":1}`,
 		`{"t":"attach","v":1,"caller":"a","browser":""}`, `not json`, `{"t":"req","c":1,"box":"` + box + `"}`,
 	}
 	for _, s := range app {

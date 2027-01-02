@@ -122,7 +122,7 @@ describe('SshConfirmHost', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
-    // A dialog that ran out closes; an answer the backend no longer takes is ignored.
+    // A dialog that ran out closes; one that the backend no longer takes says so.
     act(() => {
       answer = ssh.request();
     });
@@ -143,6 +143,7 @@ describe('SshConfirmHost', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
+    expect(await screen.findByText('Das hat nicht geklappt. Die SSH-Anfrage ist vielleicht schon abgelaufen.')).toBeTruthy();
     ssh.setFailure('answerConfirmation', null);
     ssh.expire();
     // The backend refuses to report a dialog: nothing is shown.
@@ -154,6 +155,38 @@ describe('SshConfirmHost', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     ssh.expire();
     expect(await answer).toBe('deny');
+  });
+
+  it('keeps a request that ended until the user closes it, and only then shows the next one', async () => {
+    const { backend, user } = await renderApp({ now: () => Date.now() });
+    const ssh = backend.ssh as FakeSsh;
+    const answer = vi.spyOn(ssh, 'answerConfirmation');
+    act(() => {
+      void ssh.request();
+    });
+    await screen.findByRole('dialog');
+    await waitFor(
+      () => {
+        expect(button('Einmal erlauben').disabled).toBe(false);
+      },
+      { timeout: ARM_MS + 1000 },
+    );
+    act(() => {
+      ssh.expire();
+      void ssh.request({ title: 'SSH backup' });
+    });
+    expect((await screen.findByRole('alert')).textContent).toBe('Diese Frage ist nicht mehr offen. Nach „Schließen“ kommt die nächste.');
+    expect(screen.getByRole('dialog').textContent).toContain('SSH deploy-key');
+    expect(screen.queryByText(/abgelehnt/)).toBeNull();
+    expect(button('Einmal erlauben').disabled).toBe(true);
+    expect(button('10 Minuten erlauben').disabled).toBe(true);
+    await expectAccessible();
+    await user.click(button('Schließen'));
+    expect(screen.getByRole('dialog').textContent).toContain('SSH backup');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(button('Einmal erlauben').disabled).toBe(true);
+    expect(answer).not.toHaveBeenCalled();
+    ssh.expire();
   });
 
   it('shows a request that was there before the app was unlocked', async () => {

@@ -239,7 +239,9 @@ no operating-system code), `internal/agentsock` (sockets, peer check, process ha
   comment and fingerprint, kind, user or namespace, destination fingerprint, the unbound and forwarded warnings and
   the program (best effort); "Ablehnen" has the focus, the allow buttons are enabled one second after the dialog
   appears, Escape and closing deny, "10 minutes" is not offered for forwarded requests and unbound logins (SA-18),
-  no answer within 30 seconds (the app's clock) denies, and a lock denies. The window is raised when a dialog opens or an unlock on
+  no answer within 30 seconds (the app's clock) denies, and a lock denies. If the question on the screen ends without an
+  answer while the next one waits, it stays, says that it is no longer open and allows nothing; only closing it leads to the
+  next one (so do the dialogs of 04 HD-12, 14 BX-11 and BX-46; 23 §5 for agents). The window is raised when a dialog opens or an unlock on
   demand waits. Fetching the open dialog is not user activity (a client of the socket cannot keep the app from its
   idle lock). The app process is not dumpable (SA-21) from its start. **Limits:** the dialog is protected against
   other users and against content of the webview by the strict CSP and the IPC filter of the shell (only methods of

@@ -54,6 +54,18 @@ describe('Background', () => {
     expect(err(await w.bg.popup({ kind: 'fill', id: 'x', allowTarget: null }))).toBe('not-found');
   });
 
+  it('BX-43, BX-48: says how passkeys stand on the page and remembers whether the lock verifies', async () => {
+    await w.pair();
+    expect((await w.state()).passkeys).toEqual({ on: false, stored: false, verifies: true });
+    expect(w.verifies).toBe(true);
+    w.granted.add('login.example.org');
+    w.app.answers.set('candidates', { items: [], passkey: true, verifies: false });
+    expect((await w.state()).passkeys).toEqual({ on: true, stored: true, verifies: false });
+    expect(w.verifies).toBe(false);
+    w.tab = { id: 7, url: 'http://login.example.org/' };
+    expect((await w.state()).passkeys).toBeNull();
+  });
+
   it('fills a code into a form of another target only after its confirmation, and hands it to the popup anyway', async () => {
     await w.pair();
     load('<form action="https://verify.example.net/"><input id="otp" autocomplete="one-time-code" data-rect="0 0 100 20"></form>');
@@ -186,7 +198,7 @@ describe('Background', () => {
     const api = { ...w.api };
     for (const page of [{ inject: refuse }, { toTab: refuse }, { toTab: () => Promise.resolve(undefined) }]) {
       Object.assign(w.api, api, page);
-      expect(await w.state()).toEqual({ paired: true, status: 'ok', site: null, form: null, candidates: [], pending: null, pairCode: null });
+      expect(await w.state()).toEqual({ paired: true, status: 'ok', site: null, form: null, candidates: [], passkeys: null, pending: null, pairCode: null });
       expect(w.app.requests.at(-1)).toEqual({ op: 'status' });
     }
     expect(w.app.requests.some((r) => r['op'] === 'candidates')).toBe(false);

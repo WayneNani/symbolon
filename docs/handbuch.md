@@ -218,6 +218,9 @@ der Editor nie: ein leeres Feld behält den gespeicherten Wert, nur was du neu e
   dort ein Passkey liegt, Push-App, SMS, Wiederherstellungscodes, auch mehrere. Schreib nur auf, was und wo es ist, nie den Code selbst.
   Einen Ort, den es schon gibt, wählst du aus; die Suche nach „YubiKey A“ zeigt alle Logins, die ihn nennen.
   Die Desktop-App zeigt im Sicherheitscenter je Ort, welche Konten daran hängen, und liest auf Wunsch die Passkeys eines Security Keys aus.
+- **Passkeys von Webseiten** liegen im Login, etwa nach einem Import. Beide Apps zeigen Webseite und Konto, nie den Schlüssel.
+  „Passkey entfernen“ nimmt ihn aus dem Eintrag; lösche ihn auch auf der Webseite, und prüfe vorher, ob du noch anders
+  hineinkommst. Zurück holt ihn nur der Verlauf, und dann den ganzen Eintrag von damals.
 - **Keine Secrets auf der Kommandozeile:** Die CLI fragt Werte verdeckt ab; Flags wie `--password` schalten nur die
   Abfrage ein. Werte erscheinen auf stdout nur mit `--reveal` oder bei `read`, `totp`.
 - Die CLI hat keine Zwischenablage.
@@ -521,6 +524,8 @@ laufende, entsperrte Desktop-App.
 3. Auf einer Anmeldeseite das Popup öffnen (`Alt+Umschalt+S`), „Ausfüllen“.
 
 - Passende Einträge nur bei **gleichem Host**: keine Subdomains, `http`-Seiten bekommen keine `https`-Einträge.
+- **Passkeys** schaltest du im Popup je Adresse ein („Passkeys auf dieser Seite benutzen“). Fragt die Seite dann nach einem
+  Passkey, antwortest du im Fenster der Desktop-App, nie in der Seite. Ohne das bleibt alles beim Browser.
 - Kein Ausfüllen in versteckte Felder und in fremde iframes; Warnung, wenn das Formular an eine andere Domain geht.
 - **Grenzen:** Schadcode deines Benutzers kann das Browserprofil lesen und Anfragen stellen, solange die App entsperrt
   ist. Andere Erweiterungen mit Zugriff auf die Seite sehen, was ausgefüllt wurde. Ein Mitschreiber eines geteilten
@@ -542,8 +547,16 @@ Koppeln (1.3), danach mit Fingerabdruck oder Geräte-PIN entsperren. Der Geräte
   Vorschläge (z. B. Gboard), stehen die Einträge auch über der Tastatur, mit demselben Text wie in der
   Liste: Ist Symbolon gesperrt, nur „Symbolon entsperren“, ohne Titel und Benutzernamen. Passen mehr Einträge, als
   die Tastatur zeigt, erscheinen alle in der Liste.
-- **Credential Manager**: nur Passwörter; für Apps über ihr Paket, für Webseiten nur aus denselben
-  Browsern mit geprüfter Signatur. Passkeys bietet die App noch nicht an (OI-86).
+- **Passwörter über den Credential Manager:** für Apps über ihr Paket, für Webseiten nur aus denselben Browsern mit
+  geprüfter Signatur. Dafür in den Android-Einstellungen Symbolon auch als Anbieter für Passwörter und Passkeys einschalten.
+- **Passkeys von Webseiten:** in denselben Browsern. Bietet eine Seite einen Passkey an, erscheint Symbolon in der
+  Auswahl von Android. Zum Speichern wählst du einen vorhandenen Login der Seite oder einen Tresor für einen neuen Eintrag;
+  zum Anmelden das Konto. Symbolon fragt jedes Mal nach Fingerabdruck oder Geräte-PIN und nennt dabei die Seite; war die App
+  gesperrt, fragt sie vorher noch einmal zum Entsperren. Zum Speichern muss der Server erreichbar sein, zum Anmelden nicht.
+  Steht „Nicht gespeichert“ da, drücke „Erneut versuchen“: Es entsteht kein zweiter. Nur wenn Symbolon dazwischen gesperrt
+  wurde, kann ein zweiter Passkey entstehen. Aus einem geteilten Tresor können sich alle anmelden, die den Eintrag sehen;
+  lag der Passkey dort schon, prüfe, ob er zu deinem Konto gehört: Symbolon fragt dich das vor dem Anmelden auf einer
+  eigenen Seite. In Apps geht es noch nicht (OI-347).
 - **Speichern aus Autofill:** Meldest du dich in einer App oder auf einer Webseite mit einem Passwort an, das Symbolon
   nicht ausgefüllt hat, bietet Android „In Symbolon speichern?“ an. Symbolon fragt dann (nach dem Entsperren), ob ein
   neuer Login angelegt oder das Passwort eines Logins mit derselben Adresse und demselben Benutzernamen ersetzt

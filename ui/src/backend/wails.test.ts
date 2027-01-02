@@ -67,6 +67,7 @@ const methodsOfVault: Cases<Omit<VaultBackend, Area>> = {
   addAttachment: ['AddAttachment', ['i']],
   saveAttachment: ['SaveAttachment', ['i', 'a']],
   removeAttachment: ['RemoveAttachment', ['i', 'a']],
+  removePasskey: ['RemovePasskey', ['i']],
   listTrash: ['ListTrash', []],
   planTransfer: ['PlanTransfer', [['i'], true]],
   transferItems: ['TransferItems', [['i'], 'v', true, ['a']]],
@@ -112,6 +113,10 @@ const methodsOfAreas: { [A in Area]: Cases<AreaBackend<A>> } = {
     copySetup: ['CopyBrowserSetup', []],
     removeExtension: ['RemoveBrowserExtension', ['ab']],
     listReleases: ['ListBrowserReleases', ['ab']],
+    getPasskey: ['GetPasskeyPrompt', []],
+    confirmPasskey: ['ConfirmPasskey', ['1', 'i', 'c', '1234']],
+    savePasskey: ['SavePasskey', ['1', 'v', '']],
+    dismissPasskey: ['DismissPasskey', ['1', 'elsewhere']],
   },
   icons: {
     getSettings: ['GetIconSettings', []],

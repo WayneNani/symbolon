@@ -50,6 +50,17 @@ export const text = {
   'save.updated': 'Passwort aktualisiert.',
   'save.fromPage': '+ Anmeldung von {host} speichern',
 
+  passkeys: 'Passkeys',
+  'passkeys.off': 'Auf {host} ausgeschaltet.',
+  'passkeys.stored': 'Für diese Seite ist ein Passkey gespeichert. Einschalten, um ihn zu benutzen.',
+  'passkeys.enable': 'Passkeys auf dieser Seite benutzen',
+  'passkeys.on': 'Auf {host} eingeschaltet.',
+  'passkeys.use': 'Melde dich auf der Seite mit Passkey an. Fehlt der Knopf dort, lade die Seite neu.',
+  'passkeys.noVerify':
+    'Melde dich auf der Seite mit Passkey an. Manche Seiten zeigen den Knopf nur, wenn Symbolon mit PIN oder Sicherheitsschlüssel geschützt ist.',
+  'passkeys.allSites': 'Erlaube Symbolon in den Einstellungen des Browsers nur bestimmte Seiten.',
+  'passkeys.disable': 'Passkeys hier ausschalten',
+
   footer: 'Alles andere in der Desktop-App',
   unpair: 'Kopplung aufheben',
 

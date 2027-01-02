@@ -396,8 +396,8 @@ func (m *Mobile) AgentHints() ([]byte, error) {
 
 // DecideAgent approves (approve) or denies the agent request the screen showed, named by its id and its request hash
 // (AG-10, AG-11), with the checks and the decision of Bindings.AnswerAgentRequest. Only its error for another request
-// under the same id differs: CodeChanged instead of CodeIntegrity, so the app says that the request changed and shows
-// it anew. Nothing was decided then.
+// under the same id differs: CodeChanged instead of CodeIntegrity, so the app says that the request changed.
+// Nothing was decided then.
 func (m *Mobile) DecideAgent(id, hash string, approve bool) error {
 	return do(m.b, func(ctx context.Context) error {
 		err := m.b.app.decideAgent(ctx, id, hash, approve)

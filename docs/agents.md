@@ -274,7 +274,9 @@ Android-App, siehe unten). Bis du entscheidest, hält der Proxy die HTTP-Anfrage
 9 Minuten; bricht das Werkzeug vorher ab, gilt die Freigabe beim nächsten Versuch). Danach nutzt er den Wert für die
 freigegebenen Ziele bis zum Ende des Zeitfensters und vergisst ihn dann. Escape (oder ein Klick neben den Dialog)
 schließt ihn, ohne zu entscheiden: Die Anfrage bleibt offen, bis sie abläuft, und erscheint erst nach dem nächsten
-Entsperren wieder; zum Ablehnen gibt es „Ablehnen“.
+Entsperren wieder; zum Ablehnen gibt es „Ablehnen“. Eine andere Anfrage ersetzt die gezeigte nie von selbst: Ist sie
+nicht mehr offen, sagt der Dialog das, und die nächste kommt nach „Schließen“. Klappt eine Entscheidung nicht, steht
+dieselbe Anfrage wieder da.
 
 ### GitHub: `git` und `gh`
 
@@ -317,22 +319,30 @@ hier für höchstens 12 Stunden, also etwa einmal am Tag.
 
 Die Android-App zeigt dieselbe Frage wie der Desktop-Dialog, mit derselben Prüfung auf dem Gerät (spec/23 §5):
 
-- Mit eingeschalteten Benachrichtigungen meldet das Handy zum Beispiel „claude-ci möchte „github-token““ mit Ziel und
-  Begründung, auch bei gesperrter App. Die Begründung (`--purpose`) schreibt der Agent selbst, Symbolon prüft sie nicht.
+- Mit eingeschalteten Benachrichtigungen meldet das Handy zum Beispiel „claude-ci möchte „github-token““ mit
+  Bestätigungscode, Ziel und Begründung, auch bei gesperrter App. Der Code steht vorn: So siehst du schon in der Meldung,
+  ob die Anfrage von deiner Sitzung kommt. Er ist eine Vergleichshilfe und kein Geheimnis. Bei gesperrter App ist die
+  Anfrage noch ungeprüft, deshalb zählt der Code in der Ansicht, in der du freigibst. Die Begründung (`--purpose`)
+  schreibt der Agent selbst, Symbolon prüft sie nicht.
   Bei der **ersten** Anfrage eines neuen Agenten steht bei gesperrter App nur „Es gibt Neues“: Den Schlüssel für die
   Meldung bekommt er mit der ersten Entscheidung. Blendet dein Sperrbildschirm vertrauliche Inhalte aus, steht dort nur
-  „Ein Agent fragt nach einem Geheimnis“. Server und Push-Dienst können die Meldung nicht lesen.
+  „Ein Agent fragt nach einem Geheimnis“, ohne Code. Server und Push-Dienst können die Meldung nicht lesen.
 - Freigeben geht nur in der entsperrten App; erst sie prüft, ob der Agent das Secret überhaupt anfragen darf.
 - Nach dem Entsperren (und nach jedem Abgleich, wenn du auf der Tresorliste bist) öffnet die App „Zugangsdaten für
   einen KI-Agenten freigeben?“ von selbst, sobald eine geprüfte Anfrage offen ist; sonst über „Sicherheit“ → „Anfragen
   von Agenten“.
+- Steht noch eine Meldung da, zeigt die App deren Anfrage zuerst, egal ob du die Meldung antippst oder nur die App
+  entsperrst. Ist die Anfrage nicht mehr offen, sagt die App das (ist gar nichts mehr offen und du hast nicht getippt,
+  verschwindet nur die Meldung); andere offene siehst du erst nach „Andere offene
+  Anfragen ansehen“. Hast du die Meldung weggewischt, beginnt die App mit der ältesten Anfrage: Vergleiche den Code dort.
 - Die Ansicht zeigt eine Anfrage nach der anderen: Agent mit Fingerabdruck, den Bestätigungscode groß mit dem
   Hinweis zum Vergleichen, Secret, Ziel, Verwendung, Erlaubtes, Fenster, Zeitpunkt und die Begründung in
   Anführungszeichen als „Vom Agenten angegeben, nicht geprüft.“
 - „Ablehnen“ und „Freigeben“ sind eigene Knöpfe, keiner ist vorgewählt; „Freigeben“ geht erst eine Sekunde nach dem
   Erscheinen einer Anfrage. „Zurück“ entscheidet nichts: Die Anfrage bleibt offen, bis sie abläuft.
-- Tauscht jemand die Anfrage unter derselben Id aus, während du sie ansiehst oder gerade freigibst, entscheidet die
-  App nichts, sagt „Die Anfrage hat sich geändert …“ und zeigt die neue Anfrage (mit anderem Code) von vorn.
+- Steht eine Anfrage auf dem Schirm, ersetzt die App sie nie von selbst durch eine andere. Die nächste kommt erst, wenn
+  du entschieden hast und das geklappt hat. Läuft die gezeigte ab, wird sie anderswo entschieden oder unter derselben Id
+  ausgetauscht, entscheidet die App nichts und sagt, dass sie nicht mehr offen ist.
 
 ### Bestätigungscode: welche Sitzung fragt?
 

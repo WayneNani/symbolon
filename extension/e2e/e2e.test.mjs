@@ -7,14 +7,17 @@
 // Run by extension/e2e/run.sh inside the container of make extension-e2e.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, watch } from 'node:fs';
+import { chmodSync, readFileSync, watch, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { Backend, env } from './backend.mjs';
 
-const extension = env('E2E_EXTENSION'); // extension/dist/chromium
+/** Pull requests and pushes run the short form, the nightly and a local run everything (Makefile). */
+const short = ['pull_request', 'push'].includes(process.env.GITHUB_EVENT_NAME);
+
+const extension = env('E2E_EXTENSION'); // extension/dist/chromium, with the permission for the test site
 const appBinary = env('E2E_APP'); // the test binary of internal/vaultapp
 const profile = env('E2E_PROFILE'); // the user data dir; its NativeMessagingHosts holds the host manifest
 const socket = env('E2E_SOCKET'); // $XDG_RUNTIME_DIR/symbolon/browser.sock, where symbolon-nm looks
@@ -59,6 +62,21 @@ class App extends Backend {
   }
 }
 
+/** A host from before `wake`, with a locked app behind it: it answers hello and ends at a message it does not know. */
+const oldHost = `#!${process.execPath}
+let got = Buffer.alloc(0);
+process.stdin.on('data', (d) => {
+  got = Buffer.concat([got, d]);
+  if (got.length < 4 || got.length < 4 + got.readUInt32LE(0)) return;
+  if (JSON.parse(got.subarray(4)).t !== 'hello') process.exit(1);
+  const answer = Buffer.from('{"t":"error","code":"locked"}');
+  const size = Buffer.alloc(4);
+  size.writeUInt32LE(answer.length);
+  process.stdout.write(Buffer.concat([size, answer]));
+  got = Buffer.alloc(0);
+});
+`;
+
 /** The port of the remote debugging server (--remote-debugging-port=0 writes it into the profile). */
 async function devtoolsPort() {
   const file = join(profile, 'DevToolsActivePort');
@@ -86,12 +104,13 @@ test('extension, host and app in Chromium', async (t) => {
   const { server, port } = await servePage();
   const origin = `http://127.0.0.1:${port}`;
   const app = new App(origin);
-  await app.next((m) => m.op === 'ready');
+  const { site, spki } = await app.next((m) => m.op === 'ready');
 
   const context = await chromium.launchPersistentContext(profile, {
     channel: 'chromium', // the full browser in the new headless mode, which loads extensions
     headless: true,
-    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--remote-debugging-port=0'],
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--remote-debugging-port=0',
+      `--ignore-certificate-errors-spki-list=${spki}`],
   });
   const browser = context.browser();
   assert.ok(browser !== null);
@@ -209,6 +228,73 @@ test('extension, host and app in Chromium', async (t) => {
       assert.deepEqual(await fields(), empty);
     });
 
+    /** Clicks a button of the passkey page, lets the user answer in the app and returns what the page shows then. */
+    async function passkey(op, ...answers) {
+      await page.click(`#${op}`);
+      for (const [kind, answer] of answers) {
+        await app.call('passkey', { kind, answer });
+      }
+      return shown();
+    }
+    async function shown() {
+      await page.locator('#out:not(:empty)').waitFor();
+      return page.locator('#out').textContent();
+    }
+    /** Opens the passkey page with a security key that the browser finds; it is gone when the page changes its site. */
+    async function openWithKey() {
+      await page.goto(site);
+      const keys = await context.newCDPSession(page);
+      await keys.send('WebAuthn.enable');
+      await keys.send('WebAuthn.addVirtualAuthenticator', {
+        options: { protocol: 'ctap2', transport: 'usb', hasResidentKey: true, hasUserVerification: true, isUserVerified: true },
+      });
+    }
+    const scripted = (frame) => frame.evaluate(() => Symbol.for('symbolon.passkey') in window.CredentialsContainer.prototype);
+
+    await t.test('a passkey request goes on in the browser when the app does not answer it', async () => {
+      await openWithKey();
+      assert.equal(await passkey('create', ['create', 'elsewhere']), 'verified cross-platform');
+      assert.equal(await passkey('get'), 'verified cross-platform'); // the vault has none
+    });
+
+    await t.test('a passkey is made in the app and signs in', async () => {
+      assert.equal(await passkey('create', ['create', 'confirm']), 'verified platform');
+      assert.equal(await passkey('get', ['sign-in', 'confirm']), 'verified platform');
+      await app.call('passkey', { kind: '' });
+    });
+
+    await t.test('the passkey script runs only on the host with the permission', async () => {
+      assert.equal(await scripted(page), true);
+      await page.goto(site.replace('login.', 'other.'));
+      assert.equal(await scripted(page), false);
+    });
+
+    await t.test('passkeys: refusing, the signal, the lock and frames', { skip: short }, async () => {
+      await page.goto(site);
+      assert.equal(await passkey('get', ['sign-in', 'cancelled']), 'NotAllowedError');
+      await page.click('#get');
+      await app.call('passkey', { kind: 'sign-in' });
+      await page.click('#abort');
+      assert.equal(await shown(), 'AbortError');
+      await app.call('passkey', { kind: 'orphan' }); // the app says that the page gave up
+      // The tab closes: so does the question.
+      const tab = await context.newPage();
+      await tab.goto(site);
+      await tab.click('#get');
+      await app.call('passkey', { kind: 'sign-in' });
+      await tab.close();
+      await app.call('passkey', { kind: 'orphan' });
+      // Locked: the app asks for the unlock and goes on after it.
+      await app.call('lock');
+      await page.click('#get');
+      await app.call('passkey', { kind: 'unlock' });
+      await app.call('unlock');
+      await app.call('passkey', { kind: 'sign-in', answer: 'confirm' });
+      assert.equal(await shown(), 'verified platform');
+      await page.goto(`${site}/framed`);
+      assert.deepEqual(await Promise.all(page.frames().map(scripted)), [true, false]);
+    });
+
     await t.test('a locked vault gives nothing', async () => {
       await page.goto(`${origin}/login`);
       await app.call('lock');
@@ -235,6 +321,20 @@ test('extension, host and app in Chromium', async (t) => {
       assert.equal(await popup.getByText('Gefälscht').count(), 0);
       await popup.close();
       assert.deepEqual(await fields(), empty);
+    });
+
+    await t.test('passkeys: the browser goes on beside a stranger, an old host and without one', { skip: short }, async () => {
+      await openWithKey();
+      assert.equal(await passkey('create'), 'verified cross-platform'); // the impostor of the test before
+      const manifest = join(profile, 'NativeMessagingHosts', 'space.symbolon.nm.json');
+      const host = JSON.parse(readFileSync(manifest, 'utf8'));
+      const old = join(process.cwd(), 'old-host.mjs');
+      writeFileSync(old, oldHost);
+      chmodSync(old, 0o755);
+      for (const path of [old, '/nowhere/symbolon-nm']) {
+        writeFileSync(manifest, JSON.stringify({ ...host, path }));
+        assert.equal(await passkey('get'), 'verified cross-platform');
+      }
     });
   } finally {
     await context.close();

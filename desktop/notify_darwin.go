@@ -42,3 +42,7 @@ func (n *notifier) withdraw(id string) {
 
 // windowFocused: macOS itself shows no banner of the app in front, so nothing needs to be held back here.
 func windowFocused() bool { return false }
+
+// stepBack hides the app: macOS then activates the app that was in front before. A minimised window would leave this one
+// active.
+func stepBack(ctx context.Context) { runtime.Hide(ctx) }

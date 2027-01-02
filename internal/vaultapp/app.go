@@ -141,12 +141,15 @@ type App struct {
 	early    earlyView   // what reads are answered from while an operation asks the server (early.go)
 	gate     *lockGate   // lets Lock through (interrupt.go)
 	unlocked atomic.Bool // s != nil, readable without mu
+	// keyTries is how many more PINs the security key takes that refused the last one.
+	keyTries atomic.Int64
 	idle     *idleTimer
 	next     *idleTimer // the next sync by itself (syncEvery)
 	status   syncState
 	broken   brokenGate   // the question about a damaged chain (broken.go), with a mutex of its own
 	agent    *agentHost   // nil without AgentSocket
 	browser  *browserHost // nil until ServeBrowser
+	passkeys *passkeyPrompts
 	// iconClient reaches the icon service (spec/19 IC-6); built on the first refresh.
 	iconClient *http.Client
 	secrets    *browserext.Limiter
@@ -163,6 +166,8 @@ type App struct {
 	// setupRefused: the last resume of a stored setup with keys was refused by the server (keysetup.go); only then
 	// may CancelSetup delete it.
 	setupRefused bool
+	// creation is the passkey for a website whose key waits to be saved (passkey.go).
+	creation *PasskeyCreation
 	// newState: the user chose to replace the missing client state at the next unlock (stored.go).
 	newState   bool
 	idpPending *idpPending // the IdP login of a mobile app that waits for its redirect (mobile.go)
@@ -224,7 +229,8 @@ func New(cfg Config) *App {
 		cfg.Storage = logs.StorageSoftware
 	}
 	a := &App{cfg: cfg, dir: cfg.Dir, clip: &clipper{cb: cfg.Clipboard, clock: cfg.Clock, after: cfg.ClipboardTimeout},
-		secrets: browserext.NewLimiter(secretWindows...), decidedAgents: map[logs.ID]bool{}, toldAgents: map[string]bool{}, gate: newLockGate()}
+		secrets: browserext.NewLimiter(secretWindows...), decidedAgents: map[logs.ID]bool{}, toldAgents: map[string]bool{}, gate: newLockGate(),
+		passkeys: newPasskeyPrompts(cfg.Clock)}
 	a.idle = &idleTimer{clock: cfg.Clock, due: a.Lock}
 	a.next = &idleTimer{clock: cfg.Clock, due: func() { _ = a.resync(context.Background()) }} // SyncStatus says how it went
 	a.agent = newAgentHost(a)
@@ -272,6 +278,7 @@ func (a *App) lockLocked() {
 		a.keyCancel() // the ceremony's platform secret and PIN hash go with the session (07 KS-14e)
 	}
 	a.idpPending = nil
+	a.dropCreationLocked()
 	a.lockSeq++
 	if a.s == nil {
 		return

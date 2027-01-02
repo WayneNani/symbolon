@@ -11,14 +11,15 @@ extension and app see only ciphertext. Rules carry the prefix `BX-`. The German 
 Implementation: `core/crypto/browser.go` (the constructions of §3 and §4), `core/browserext` (wire format, inner
 messages, session counters, pairing state, rate limits; strict package, no I/O), `internal/agentsock`
 (socket path, dial with peer check), `internal/nmhost` and `cmd/symbolon-nm` (the host), `internal/vaultapp/browser.go`
-(the app side), `ui/` (pairing dialog, list of paired extensions), `extension/` (the extension).
+and `browserpasskey.go` (the app side), `ui/` (pairing dialog, passkey dialog, list of paired extensions), `extension/`
+(the extension).
 
 ## 1. Threat model (addition to 00)
 
 | Adversary | Can | Cannot |
 |---|---|---|
 | Malicious server | withhold or roll back items (as everywhere, 04, 07); a writer of a shared vault adds a login for any origin | see or change anything on the extension channel: extension, host and app never send it to the server (BX-1). Nothing new |
-| Malicious web page | build any DOM: hidden and offscreen fields, forms posting to another origin, iframes, look-alike or punycode domains, overlays; read the fields of its own origin after a fill; navigate at any time | make the extension look up or fill anything on its own (no page-triggered lookup, no fill on load, no in-page UI to click-jack, BX-20); get a login of another origin (exact matching in the app, BX-23); get a fill into a hidden field, a cross-origin frame or a form that posts to another origin without the user confirming that origin (BX-21, BX-22) |
+| Malicious web page | build any DOM: hidden and offscreen fields, forms posting to another origin, iframes, look-alike or punycode domains, overlays; read the fields of its own origin after a fill; navigate at any time | make the extension look up or fill anything on its own (no page-triggered lookup, no fill on load, no in-page UI to click-jack, BX-20), except a passkey request for itself where the user switched that on, which the user answers in the app (BX-43, BX-46); ask in the name of another origin (BX-45); get a login of another origin (exact matching in the app, BX-23); get a fill into a hidden field, a cross-origin frame or a form that posts to another origin without the user confirming that origin (BX-21, BX-22) |
 | Malicious other extension | read and change the DOM of pages it has host access to (it then reads filled values like the page) | connect to the host (the host manifests allow only the Symbolon extension ids, BX-30); send messages to the Symbolon extension (it accepts messages only from its own pages and content script, BX-25) |
 | Malicious local process of another user | see the socket path | connect (private directory, socket mode, peer UID check, BX-31) |
 | Malicious local process of the same user, without the profile | connect to the app socket or start the host, start pairings, replay or reorder recorded traffic | pair without the user typing the code the real extension shows into the app (BX-11); talk to a pairing without its key (BX-14); replay or reorder messages (BX-15); learn more than whether the app runs and is locked |
@@ -49,7 +50,8 @@ messages, session counters, pairing state, rate limits; strict package, no I/O),
   (`FLATPAK_ID` = `space.symbolon.Desktop`), with the same checks, when the first one does not answer. Windows: OI-132.
 - BX-5 (resources): the app serves at most 16 connections at a time (more are closed at once); a connection waits
   at most 10 minutes for its next frame and at most 10 seconds for the rest of a started frame and for writing an
-  answer. The host has no timeout of its own: the browser ends it when the extension closes the port.
+  answer. While the app waits for the user (BX-11, BX-46, BX-47) the question's own deadline holds instead, and whatever
+  the extension sends ends the wait, like a closed connection. The host has no timeout of its own: the browser ends it when the extension closes the port.
 - BX-6 (the host relays, nothing else): the host reads one message, checks it against the outer schema of the
   extension's direction (§5) and forwards it as a frame; it reads one frame, checks it against the schema of the
   app's direction and forwards it as a message. It keeps no state besides the two streams, holds no key and makes
@@ -144,7 +146,8 @@ the user can tell E that the real app accepted this transcript (model M10, sanit
   accepts a request only with `c` = previous + 1 and answers with the same `c`. E sends the next request only after
   the answer to the previous one and accepts an answer only with the `c` of its open request. A box that does not
   open, a counter out of order or an inner message outside §6 ends the connection without an answer (A) or the
-  session (E: it reconnects with a new `hello`).
+  session (E: it reconnects with a new `hello`). Each passkey request (BX-44) has a connection and a session of its own,
+  so that it neither blocks the popup nor outlives its page.
   E sends a read (`status`, `candidates`, `login`, `totp`, `unpair`) whose session broke once more in a new session;
   a write (`save`, `update`) never, because its answer may be lost after A wrote: a second `save` would duplicate the
   item. The popup then reports the error and keeps the captured login, so the user decides.
@@ -152,8 +155,10 @@ the user can tell E that the real app accepted this transcript (model M10, sanit
   only in memory.
 - BX-17 (rate limits, OI-78 follow-up): per pairing, A releases at most 10 secrets (`login`, `totp`) per minute and
   60 per hour, answers at most 120 `candidates` per minute and accepts at most 20 writes (`save`, `update`) per hour;
-  beyond that the answer is the error `rate` and nothing is released. Only `login`, `totp`, `save` and `update`
-  count as user activity for the idle lock (the user picked something); `status` and `candidates` do not.
+  beyond that the answer is the error `rate` and nothing is released. A `passkey-begin` for a sign-in that A accepts
+  counts as a secret; beyond the limit A does not accept it. Only `login`, `totp`, `save` and `update`
+  count as user activity for the idle lock (the user picked something), and the user's answer to a passkey dialog;
+  `status`, `candidates` and `passkey-begin` do not.
 
 ## 5. Outer messages (JSON)
 
@@ -166,16 +171,19 @@ keys, other value types, non-canonical base64 and trailing data are rejected. By
 | E → A | `pair-commit` | `v`, `commit` (32) |
 | E → A | `pair-reveal` | `pk` (32), `nonce` (32) |
 | E → A | `hello` | `v`, `id` (16), `nonce` (32) |
+| E → A | `wake` | `v` |
 | E → A | `req` | `c`, `box` (61…16 445 bytes) |
 | A → E | `pair-keys` | `pk` (32), `nonce` (32) |
 | A → E | `pair-done` | `id` (16), `mac` (32) |
 | A → E | `hello-ok` | `nonce` (32) |
+| A → E | `awake` | – |
 | A → E | `res` | `c`, `box` (61…32 829 bytes) |
 | A → E | `error` | `code`: `locked`, `unpaired`, `busy`, `rate`, `denied`, `invalid`, `no-app` |
 | host → A | `attach` | `v`, `caller` (BX-3), `browser` (text ≤ 512 bytes, display only: the browser's program, best effort) |
 
 The order is enforced by A: `attach`, then either a pairing (`pair-commit`, `pair-reveal`) or a session (`hello`,
-then `req`*); after `pair-done` a `hello` may follow on the same connection. Anything else ends the connection.
+then `req`*); after `pair-done` a `hello` may follow on the same connection, and so it does after `awake`, the answer to
+a `wake` (BX-47). Anything else ends the connection.
 
 ## 6. Inner messages (JSON, inside `box`)
 
@@ -186,12 +194,14 @@ Same strictness as §5. A request names an operation `op`; an answer is `{"ok": 
 | `op` | Request keys | Answer `ok` |
 |---|---|---|
 | `status` | – | `{}` |
-| `candidates` | `origin` | `{"items": [{"id", "title", "username", "totp": bool}]}`, at most 50, by title (04 AF-3…AF-6) |
+| `candidates` | `origin` | `{"items": [{"id", "title", "username", "totp": bool}], "passkey": bool, "verifies": bool}`, at most 50 items, by title (04 AF-3…AF-6); BX-48 |
 | `login` | `origin`, `id` | `{"username", "password"}` |
 | `totp` | `origin`, `id` | `{"code", "validFor"}` (seconds) |
 | `save` | `origin`, `title`, `username`, `password` | `{"id"}` |
 | `update` | `origin`, `id`, `password` | `{"changed": bool}` |
 | `unpair` | – | `{}` |
+| `passkey-begin` | `origin`, `kind` (`create` or `get`), `request` (the page's options as JSON text) | `{"accepted": bool, "verifies": bool}` |
+| `passkey-finish` | – | `{"result": "done" \| "elsewhere" \| "cancelled" \| "exists", "response": text}` (`response` is `""` without `done`) |
 
 - BX-23 (what is released): `candidates` returns, per live login matching the origin (04 AF-3…AF-5), only its id,
   title, first user name and whether it has a TOTP seed. `login` and `totp` check the match again for the same
@@ -210,7 +220,8 @@ Same strictness as §5. A request names an operation `op`; an answer is `{"ok": 
   popup (toolbar button or its keyboard shortcut); a fill, a TOTP fill and a save happen only on a click (or Enter)
   in the popup. There is no UI inside the page (no inline menu, no icon in fields), so nothing can be overlaid or
   click-jacked. The page has no channel to the extension: the content script listens to no page events except
-  `submit` (BX-26) and to no `postMessage`.
+  `submit` (BX-26) and to no `postMessage`. The one exception is a passkey request on a host that the user switched on
+  (BX-43): a page can ask there, after an action of the user in the page, and gets its answer only through the app's dialog.
 - BX-21 (where it fills): only the top frame (frame 0) of the active tab, and only if its document's origin is an
   https or http origin (no opaque, `file:`, `data:` or extension origins). Fields in iframes (same- or cross-origin)
   are never filled. The document's origin is `self.origin`, not the URL: a document served with `Content-Security-
@@ -240,8 +251,8 @@ Same strictness as §5. A request names an operation `op`; an answer is `{"ok": 
   separately; the content script determines them once more immediately before it writes. A one-time code that is not
   filled is shown in the popup with the reason, for typing.
 - BX-25 (messages inside the extension): the background accepts messages only from its own extension id: from its
-  popup page (no tab) and from its content script in frame 0 of a tab, whose origin it takes from the browser
-  (`sender.url`), never from the message. It registers no external message listener and has no
+  popup page (no tab) and from its content scripts in frame 0 of a tab, whose origin it takes from the browser
+  (`sender.origin`), never from the message. It registers no external message listener and has no
   `externally_connectable`. The content script accepts messages only from the background.
 - BX-26 (fill and origin re-check): the background asks the app for candidates of the active tab's origin as
   reported by the browser, shows them in the popup, and after a pick asks the app for the secret of that item and
@@ -257,7 +268,8 @@ Same strictness as §5. A request names an operation `op`; an answer is `{"ok": 
 - BX-28 (display): the popup shows the origin in ASCII (punycode labels `xn--` as they are, with a hint "internationaler
   Domainname"), marks http pages as unencrypted, and renders every string from the app as text.
 - BX-29 (permissions, manifest): `activeTab`, `scripting`, `nativeMessaging`, `storage` and nothing else: no host
-  permissions, no `<all_urls>`, no `tabs`, no `clipboardWrite`, no `webRequest`. `activeTab` grants access to the
+  permissions at the installation (optional ones only for passkeys, one host at a time, BX-43), no `<all_urls>`, no `tabs`,
+  no `clipboardWrite`, no `webRequest`. `activeTab` grants access to the
   active tab only after a user gesture on the extension (toolbar button or shortcut), which is exactly when the
   extension needs it (BX-20). Content security policy for extension pages: `default-src 'none'; script-src 'self';
   style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';
@@ -284,18 +296,21 @@ Same strictness as §5. A request names an operation `op`; an answer is `{"ok": 
 ## 9. Storage in the extension
 
 - BX-40: the extension stores only its pairing (`id` and `K_pair`, the key as a non-extractable HKDF key in
-  IndexedDB) and per-tab pending saves in session storage (BX-27). No item, title, user name or password
+  IndexedDB), beside it one bit, whether the app could last verify the user (BX-48), and in session storage per-tab
+  pending saves (BX-27) and, per tab and host, until when a locked app is left alone (BX-47). The hosts with passkeys are
+  the browser's own list of granted permissions. No item, title, user name or password
   is stored on disk; session keys and secrets live only in memory.
 - BX-41 (limits): a non-extractable key cannot be read by script of the extension, but it is stored in the profile
   on disk; an attacker with the profile files (or code as the user) can use it until the user removes the pairing in
   the app. This is the compromised-endpoint limit of 00.
 - BX-42 (release log, OI-136): so that the user can notice a pairing that is used without them, A logs every
-  release. Before it sends the answer of a `login` or `totp`, A appends a record to the device-local file
+  release. Before it sends the answer of a `login` or `totp`, or of a sign-in with a passkey (BX-46), A appends a record to the device-local file
   `browser-releases` (07 CS-14):
 
   ```
   BrowserReleases = { v: 1, since: uint, releases: [ Release ] }
-  Release         = { pairing: bytes(16), at: uint, origin: text, item: text, title: text, kind: "login" | "totp" }
+  Release         = { pairing: bytes(16), at: uint, origin: text, item: text, title: text,
+                      kind: "login" | "totp" | "passkey" }
   ```
 
   `at` is seconds since 1970, `origin` the request's origin (AF-1), `item` and `title` the item's id of the binding
@@ -303,11 +318,76 @@ Same strictness as §5. A request names an operation `op`; an answer is `{"ok": 
   nothing is released. A keeps the newest 100 records per pairing; removing a pairing removes its records. `since` is
   0 for a log kept from its start; a file that does not open is replaced by an empty log whose `since` is the time of
   the replacement, and the view says that the log is complete only from then. The desktop app shows the log of each
-  pairing, newest first, in its extension settings (`ListBrowserReleases`). `candidates`, `save` and `update` are not
-  logged: they release no secret, and a write is visible in the item's history (04 HI). The log is visibility, not a
+  pairing, newest first, in its extension settings (`ListBrowserReleases`). `candidates`, `save`, `update` and a new
+  passkey are not logged: they release no secret, and a write is visible in the item's history (04 HI). The log is visibility, not a
   defence: code running as the user can delete the file (then `since` changes) or put back an older copy of it.
 
-## 10. Tests
+## 10. Passkeys
+
+A page's `navigator.credentials` request can be answered with a passkey of the vault (29). The app decides and the user
+confirms there; the page and the extension never see a key, and never learn why the app does not answer.
+
+- BX-43 (site permission): the extension declares `https://*/*` as an optional host permission, holds none after the
+  installation, and asks for exactly one host (`https://<host>/*`) in the user's click in the popup; the browser asks the user.
+  Two scripts then run there from the start of a page, only in the top frame: the page script in the page's own world
+  (`MAIN`), which stands before `navigator.credentials`, and the relay in the extension's (`ISOLATED`). They follow the
+  browser's list of permissions; switching a host off also ends them in pages that are open. Only a permission for exactly
+  one host counts: one for all pages, which the user can give in the browser's settings, switches no host on.
+- BX-44 (the browser goes on): the page script hands a request to the browser's own function with the page's own options
+  unless it is for a public key only, not for a form field (`mediation` `conditional`) or silent, and the relay takes it: an
+  action of the user in the page is recent, the page has the focus and may use passkeys by its Permissions Policy (where the
+  browser tells), and no other request of the page is open. So does every request that E or A
+  does not take: no pairing or app, a request over 16 384 bytes, `accepted` false, no answer to `hello` or `passkey-begin`
+  within 5 seconds each (a sync that runs holds the answer up), an error. If the app is locked, E sends `wake` (BX-47), unless the request names only credentials
+  whose transports are known and are neither `internal` nor `hybrid`. After `accepted` the page gets:
+
+  | End | Page |
+  |---|---|
+  | `done` | the credential |
+  | `elsewhere` | the browser's own function |
+  | `cancelled`, or the page's `timeout` (10 seconds to 2 minutes, from its request on) | `NotAllowedError` |
+  | `exists` | `InvalidStateError` |
+  | a lost connection, a lock or an error | for a sign-in the browser's own function; for a new passkey `NotAllowedError`, because it may have been saved |
+  | the page's `signal` | its reason; one that is aborted before starts nothing |
+
+  Each request has a port between relay and background that ends with the page, and a connection to A of its own. The end
+  of the port for any reason ends the connection, and with it a wait for the unlock and the dialog (BX-46). Before the
+  browser's own function runs after all, the page script waits up to 30 seconds for the page to have the focus again.
+- BX-45 (origin): everything from the page's world is foreign. The background takes a request only from the relay (own
+  extension id, a tab, frame 0) of an https origin with at least two labels whose host is switched on, and sends A the origin
+  that the browser names (`sender.origin`). A checks the RP ID against it (29 PA-7). The page learns the outcome of its
+  own request only, never why the browser goes on.
+- BX-46 (confirmation in the app): `passkey-begin` is answered at once and shows nothing: `accepted` is true only if A can
+  serve the request (29 PA-1, PA-2, PA-7; a sign-in has a matching passkey), no other passkey dialog is open, and the
+  origin had fewer than three accepted requests within a minute, and the limit of BX-17 has room, which only a confirmed
+  sign-in uses up. `passkey-finish` then shows the dialog in A's own window and is
+  answered only after the user decided there; without an accepted `passkey-begin` before it, it ends the connection. The
+  dialog names the host with its port. It closes with the page's connection, a lock, and after 2 minutes (`cancelled`).
+  A's window gives the focus back to the browser only after an answer of the user. It never does so after another end, also not of a
+  `wake`: the user may be typing a PIN, and the rest of it would go to the page. A then says that the page gave up. The request of
+  another page takes the place of the one on the screen only after the user closed that (09 §7, as for BX-11). No button has the focus at first
+  (only a PIN field takes it), and the one that confirms is inert for the first second. At the click A looks again: the passkey is unchanged, its item is live in a
+  vault that is not stopped, the pairing still exists; an item that gets a new passkey has none yet. Other changes do not
+  matter. A sign-in is logged before the answer goes out (BX-42). `exists` is sent only after the user saw that an
+  excluded credential is here (29 PA-10). A failed save keeps the dialog open to try again. If the request ended meanwhile, by the
+  page or the user, A says afterwards that the passkey may have been saved, or that it was, and offers to remove it (29
+  PA-9); that holds up no other request.
+- BX-47 (`wake`): a paired extension that got `locked` may send `wake` as the first message after `attach`, without a
+  pairing id or an origin. A shows its unlock screen with the note that a browser waits and names no site, because nothing is
+  checked yet. It answers `awake` once the app is unlocked and the items can be read, and the extension goes on with
+  `hello` on the same connection; if nothing follows within 10 seconds, A closes it. "Nicht jetzt" and 2 minutes without an
+  unlock are `denied`: E then leaves the app alone for this tab and host for 10 minutes or until the user opens the popup. Three of these within 10 minutes give `rate`, and so do five
+  questions for an unlock within a minute, however they ended; another open question gives `busy`, an app without a device
+  `unpaired`. A page that gives up closes the connection, which ends the wait. The unlock is no
+  confirmation and no verification of the user for the request that follows (29 PA-5). If A then does
+  not take the request, the prompt closes and the browser goes on.
+- BX-48 (`verifies`): `candidates` and `passkey-begin` tell E whether this device can verify the user for a request (29
+  PA-5), `candidates` also whether a passkey of the vault may be used on the origin. E keeps the first bit (BX-40) and tells
+  a page on a switched-on host that there is a platform authenticator only if it is paired and the bit is true; else
+  the browser's own answer holds. It does not ask A for that, so the answer is the same while A is open, locked or not running.
+  The second bit stays in the popup.
+
+## 11. Tests
 
 Harness rows (06): `TestRule_BX_ServerOutOfPath` (BX-1: the browser packages import no transport), and
 `TestRule_BX_LocalPeer` (BX-11, BX-14, BX-15: a local peer without the key, with a forged commitment, a replayed or
@@ -321,4 +401,8 @@ over a real socket (the reveal deadline and the code after a denial of BX-11: `T
 end-to-end test runs the built extension in Chromium with the host installed for a throwaway profile and the app
 logic on the memserver (`make extension-e2e`, `extension/e2e`, `TestBrowserE2E` in `internal/vaultapp`): pairing
 with both codes (BX-10…BX-12), a fill on the page's origin and nothing for another origin (BX-23, BX-26), nothing
-while locked (BX-14, BX-16), and no answer accepted from a program on the socket without `K_pair` (BX-14, BX-31).
+while locked (BX-14, BX-16), and no answer accepted from a program on the socket without `K_pair` (BX-14, BX-31). With a
+local https site that checks the answers as an independent relying party it makes a passkey, signs in with it and lets the
+browser's own authenticator answer (BX-43, BX-44, BX-46); the long form, outside pull requests, adds a refusal, the page's
+signal, a closed tab, the unlock, an old host and a missing one. The extension's unit tests cover BX-43 to BX-45, BX-47 and
+BX-48 with the page script, the relay and the background joined (`src/passkey`).

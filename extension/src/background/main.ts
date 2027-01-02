@@ -1,18 +1,18 @@
 /**
  * The background (service worker in Chromium, event page in Firefox). Wiring only: it binds the WebExtension API
  * and IndexedDB to Background (service.ts) and accepts messages only from this extension's popup and from its
- * content script in frame 0 (spec/14 BX-25). There is no external message listener.
+ * content scripts in frame 0 (spec/14 BX-25). There is no external message listener.
  */
 import { PortChannel } from './native';
-import { Background, type PopupRequest } from './service';
+import { Background, type Deps, type PopupRequest } from './service';
 import type { Api, PairingStore } from './api';
+import { Hosts, type Script } from '../passkey/hosts';
+import type { RelayPort } from '../passkey/relay';
+import { Passkeys, type Sender } from '../passkey/service';
 import type { Pairing } from '../protocol/pairing';
 
-interface Sender {
-  id?: string;
-  url?: string;
-  tab?: { id?: number };
-  frameId?: number;
+interface Listener<T> {
+  addListener(l: (v: T) => void): void;
 }
 
 interface Ext {
@@ -20,13 +20,26 @@ interface Ext {
     id: string;
     getURL(path: string): string;
     connectNative(name: string): Api extends { connectNative(): infer P } ? P : never;
-    onMessage: { addListener(l: (m: unknown, sender: Sender, reply: (r: unknown) => void) => boolean | undefined): void };
+    onMessage: { addListener(l: (m: unknown, sender: Sender & { url?: string }, reply: (r: unknown) => void) => boolean | undefined): void };
+    onConnect: Listener<RelayPort & { name: string; sender?: Sender }>;
   };
   tabs: {
-    query(q: { active: boolean; currentWindow: boolean }): Promise<{ id?: number; url?: string }[]>;
+    query(q: { active: boolean; currentWindow: boolean } | { url: string[] }): Promise<{ id?: number; url?: string }[]>;
     sendMessage(tabId: number, m: unknown, options: { frameId: number }): Promise<unknown>;
   };
-  scripting: { executeScript(d: { target: { tabId: number; frameIds: number[] }; files: string[] }): Promise<unknown> };
+  scripting: {
+    executeScript(d: { target: { tabId: number; frameIds: number[] }; files: string[]; world?: string; injectImmediately?: boolean }): Promise<unknown>;
+    getRegisteredContentScripts(): Promise<unknown[]>;
+    registerContentScripts(s: Script[]): Promise<void>;
+    updateContentScripts(s: Script[]): Promise<void>;
+    unregisterContentScripts(): Promise<void>;
+  };
+  permissions: {
+    contains(p: { origins: string[] }): Promise<boolean>;
+    getAll(): Promise<{ origins?: string[] }>;
+    onAdded: Listener<{ origins?: string[] }>;
+    onRemoved: Listener<unknown>;
+  };
   action: { setBadgeText(d: { tabId: number; text: string }): Promise<void> };
   storage: {
     session: {
@@ -52,6 +65,7 @@ const api: Api = {
   },
   toTab: (tabId, m) => ext.tabs.sendMessage(tabId, m, { frameId: 0 }),
   setBadge: (tabId, text) => ext.action.setBadgeText({ tabId, text }),
+  granted: (host) => hosts.on(host),
   sessionGet: async (key) => (await ext.storage.session.get(key))[key],
   sessionSet: (key, value) => ext.storage.session.set({ [key]: value }),
   sessionRemove: (key) => ext.storage.session.remove(key),
@@ -87,7 +101,11 @@ const store: PairingStore = {
     await idb((s) => s.put(p, 'pairing'), 'readwrite');
   },
   clear: async () => {
-    await idb((s) => s.delete('pairing'), 'readwrite');
+    await idb((s) => s.clear(), 'readwrite');
+  },
+  verifies: async () => (await idb((s) => s.get('verifies'), 'readonly')) === true,
+  saveVerifies: async (v) => {
+    await idb((s) => s.put(v, 'verifies'), 'readwrite');
   },
 };
 
@@ -95,7 +113,7 @@ const store: PairingStore = {
 const base = ext.runtime.getURL('');
 const caller = base.startsWith('chrome-extension://') ? base : ext.runtime.id;
 
-const background = new Background({
+const deps: Deps = {
   api,
   store,
   subtle: crypto.subtle,
@@ -103,6 +121,26 @@ const background = new Background({
   caller,
   now: Date.now,
   channel: () => new PortChannel(api.connectNative()),
+};
+const background = new Background(deps);
+const passkeys = new Passkeys(deps, ext.runtime.id);
+
+const hosts = new Hosts({
+  hosts: async () => (await ext.permissions.getAll()).origins ?? [],
+  registered: () => ext.scripting.getRegisteredContentScripts(),
+  register: (s) => ext.scripting.registerContentScripts(s),
+  update: (s) => ext.scripting.updateContentScripts(s),
+  unregister: () => ext.scripting.unregisterContentScripts(),
+  tabs: async (url) => (await ext.tabs.query({ url })).flatMap((t) => t.id ?? []),
+  run: async (tabId, s) => {
+    await ext.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: s.js, world: s.world, injectImmediately: true });
+  },
+});
+ext.permissions.onAdded.addListener((p) => void hosts.added(p.origins ?? []));
+ext.permissions.onRemoved.addListener(() => void hosts.sync());
+void hosts.sync();
+ext.runtime.onConnect.addListener((port) => {
+  passkeys.connect(port);
 });
 
 const popupURL = ext.runtime.getURL('popup.html');
@@ -117,7 +155,11 @@ ext.runtime.onMessage.addListener((m, sender, reply) => {
     return true;
   }
   if (kind === 'captured' && sender.tab?.id !== undefined) {
-    void background.captured(sender.tab.id, sender.frameId ?? -1, sender.url, m);
+    void background.captured(sender.tab.id, sender.frameId ?? -1, sender.origin, m);
+  }
+  if (kind === 'passkey-capable') {
+    void passkeys.capable(sender).then(reply);
+    return true;
   }
   return undefined;
 });

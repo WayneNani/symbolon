@@ -147,7 +147,7 @@ func TestExportData(t *testing.T) {
 	loads := x.store.loads
 	_, err = x.b.ExportData("backup", nil, "")
 	wantCode(t, err, CodeLocked)
-	wantCode(t, x.app.present(t.Context(), ""), CodeLocked)
+	wantCode(t, x.app.ask(t.Context(), ""), CodeLocked)
 	if x.store.loads != loads {
 		t.Fatal("a locked app asks the key store")
 	}

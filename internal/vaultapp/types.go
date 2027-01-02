@@ -138,7 +138,6 @@ type TotpView struct {
 type PasskeyView struct {
 	RPID     string  `json:"rpId"`
 	UserName *string `json:"userName"`
-	LastUsed *string `json:"lastUsed"`
 }
 
 // AttachmentView describes an attachment (display data only).

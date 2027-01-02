@@ -208,11 +208,10 @@ describe('ItemDetail', () => {
     expect(document.body.textContent).toBe('');
   });
 
-  it('describes the passkey, opens URLs through the backend and reports failures', async () => {
+  it('opens URLs through the backend and reports failures', async () => {
     const user = userEvent.setup();
     const { backend } = await renderDetail('forgejo');
-    expect(await screen.findByText(/gespeichert für git.example.org · zuletzt benutzt vor 6 Stunden/)).toBeTruthy();
-    expect(screen.getByText('https://git.example.org')).toBeTruthy();
+    expect(await screen.findByText('https://git.example.org')).toBeTruthy();
     expect(document.querySelector('a')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'https://git.example.org im Browser öffnen' }));
     await waitFor(() => {
@@ -225,14 +224,51 @@ describe('ItemDetail', () => {
     });
   });
 
-  it('describes a passkey that was never used', async () => {
+  it('shows whose passkey it is and removes it only after a warning', async () => {
+    const user = userEvent.setup();
+    const { backend, onChanged } = await renderDetail('forgejo');
+    expect(await screen.findByText('git.example.org')).toBeTruthy();
+    expect(screen.getByText('alex · gespeichert in Symbolon')).toBeTruthy();
+    const click = async (name: string) => {
+      await user.click(screen.getByRole('button', { name: 'Passkey entfernen' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Passkey entfernen?' });
+      expect(within(dialog).getByText(/bei git.example.org nicht mehr anmelden. Prüfe vorher/)).toBeTruthy();
+      expect(within(dialog).getByText(/kommt der ganze Eintrag von damals zurück, auch das alte Passwort/)).toBeTruthy();
+      await expectAccessible();
+      await user.click(within(dialog).getByRole('button', { name }));
+    };
+    await click('Abbrechen');
+    expect((await backend.getItem('forgejo')).passkey).not.toBeNull();
+
+    backend.setFailure('removePasskey', 'unavailable');
+    await click('Entfernen');
+    await waitFor(() => {
+      expect(toast()).toBe('Der Dienst ist gerade nicht erreichbar.');
+    });
+    backend.setFailure('removePasskey', null);
+    await click('Entfernen');
+    await waitFor(() => {
+      expect(toast()).toBe('Passkey für git.example.org entfernt');
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Passkey entfernen' })).toBeNull();
+    });
+    expect(screen.queryByText(/gespeichert in Symbolon/)).toBeNull();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a passkey without an account, and offers nothing in a read-only vault', async () => {
     const data = sampleData(Date.now());
-    const bank = data.items.find((item) => item.detail.id === 'bank');
-    if (bank?.detail.passkey) {
-      bank.detail.passkey.lastUsed = null;
+    const netflix = data.items.find((item) => item.detail.id === 'netflix');
+    if (netflix) {
+      netflix.detail.passkey = { rpId: 'netflix.example', userName: null };
     }
+    const first = await renderDetail('netflix', { data });
+    expect(await screen.findByText('gespeichert in Symbolon')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Passkey entfernen' })).toBeNull();
+    first.unmount();
     await renderDetail('bank', { data });
-    expect(await screen.findByText('gespeichert für online-banking.example')).toBeTruthy();
+    expect(await screen.findByText('online-banking.example')).toBeTruthy();
     expect(screen.getByText('Telefon-PIN')).toBeTruthy();
     expect(screen.getByText('Nur für dich')).toBeTruthy();
   });

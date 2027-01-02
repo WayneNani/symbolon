@@ -2,6 +2,17 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2027-01-01 (Passkeys für Webseiten, spec/29)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Umfang | Die Apps legen Passkeys fremder Seiten an und melden damit an; neue sind immer ES256, benutzt werden auch importierte mit Ed25519. **P-384 und P-521 fallen beim Import weg** | Jede Seite nimmt ES256; weniger Kurven heißt weniger Code im Kern. Ein Passkey, den die App nicht benutzen kann, gehört nicht still in den Tresor: Der Import meldet ihn | 9.2 |
+| Liste der öffentlichen Endungen | **`golang.org/x/net/publicsuffix`**, nur in `core/webauthn`. Hebt die Entscheidung vom 2026-11-25 nur dort auf; die RP-ID des Kontos bleibt ohne diese Prüfung | Am Computer prüft die App die RP-ID statt des Browsers. Ohne die Liste könnte `a.github.io` einen Passkey für `github.io` anlegen, den `b.github.io` abfragt. Selbst pflegen hieße, die Liste zu kopieren | 9.2 |
+| Gerätegebundene Passkeys aus KeePassXC | Der Import merkt sich `device_bound`, die Antworten tragen dann BE = BS = 0 | KeePassXC vor 2.7.12 hat sie so angemeldet; eine Seite darf einen Passkey ablehnen, dessen BE-Flag wechselt | 9.2 |
+| Passkeys im Browser | **Skript nur auf Adressen, die man einzeln einschaltet**, Bestätigung nur im Fenster der App (spec/14 §10). Kein `webAuthenticationProxy`, kein Skript auf allen Seiten | Der Proxy übernähme alle Anfragen ohne Rückweg, nur in Chrome, und bräche Sicherheitsschlüssel. Ein Skript überall träfe bei einem Fehler auch Bank und Mail | 9.2 |
+| Verbindung weg, nachdem die App übernommen hat | Beim Anmelden macht der Browser weiter, beim Anlegen bekommt die Seite einen Fehler | Beim Anlegen kann der Passkey schon gespeichert sein; ein zweiter Dialog ergäbe leicht zwei | 9.2 |
+| Zähler | 0 bleibt 0; ein importierter Zähler läuft mit der Uhr weiter | Jede Anmeldung zu speichern gäbe Konflikte zwischen Geräten und je eine Version im Verlauf | 9.2 |
+
 ## 2027-01-01 (TPM in der Desktop-App, spec/07 KS-25, OI-72)
 
 | Thema | Entscheidung | Begründung | Konzept |

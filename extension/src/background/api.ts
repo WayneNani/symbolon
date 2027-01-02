@@ -25,17 +25,23 @@ export interface Api {
   /** Sends a message to the content script in frame 0 of the tab. */
   toTab(tabId: number, message: ContentRequest): Promise<unknown>;
   setBadge(tabId: number, text: string): Promise<void>;
+  /** Whether the user switched passkeys on for this host (BX-43). */
+  granted(host: string): Promise<boolean>;
   /** Session storage: memory only, never on disk (BX-27). */
   sessionGet(key: string): Promise<unknown>;
   sessionSet(key: string, value: unknown): Promise<void>;
   sessionRemove(key: string): Promise<void>;
 }
 
-/** Where the pairing is kept (IndexedDB, the key non-extractable, BX-40). */
+/** Where the pairing is kept (IndexedDB, the key non-extractable), and beside it the one bit of BX-48 (BX-40). */
 export interface PairingStore {
   load(): Promise<Pairing | null>;
   save(p: Pairing): Promise<void>;
+  /** Forgets both. */
   clear(): Promise<void>;
+  /** Whether the app could verify the user when it last said so; false without an answer. */
+  verifies(): Promise<boolean>;
+  saveVerifies(v: boolean): Promise<void>;
 }
 
 /** Messages of the background to the content script. */

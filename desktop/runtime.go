@@ -7,6 +7,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"github.com/WayneNani/symbolon/desktop/internal/shell"
+	"github.com/WayneNani/symbolon/internal/vaultapp"
 )
 
 // Events the UI's WailsBackend listens to: lock changes (onLockChange), the end of an unlock's first sync (onSynced) and the SSH agent (onSshRequest: a
@@ -16,6 +17,7 @@ const (
 	syncedEvent  = "symbolon:synced"
 	sshEvent     = "symbolon:ssh"
 	browserEvent = "symbolon:browser"
+	passkeyEvent = "symbolon:passkey"
 	touchEvent   = "symbolon:touch"
 	brokenEvent  = "symbolon:broken-chain"
 )
@@ -114,6 +116,18 @@ func (r *runtimeShell) emitTouch(n int) {
 func (r *runtimeShell) emitBrowser(attention bool) {
 	r.notify("browser", attention)
 	r.emitAttention(browserEvent, attention)
+}
+
+// emitPasskey tells the UI about the passkey prompt of a browser (spec/14 BX-46). The window comes to the front for it. After the
+// user's answer, and only then, it steps back: the browser's own dialog opens only while its window has the focus.
+func (r *runtimeShell) emitPasskey(e vaultapp.PromptEvent) {
+	if e != vaultapp.PromptChanged {
+		r.notify("passkey", e == vaultapp.PromptOpened)
+	}
+	r.emitAttention(passkeyEvent, e == vaultapp.PromptOpened)
+	if ctx := r.context(); ctx != nil && e == vaultapp.PromptAnswered {
+		stepBack(ctx)
+	}
 }
 
 func (r *runtimeShell) emitAttention(event string, attention bool) {

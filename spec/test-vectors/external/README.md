@@ -12,6 +12,8 @@ The subsets were cut with a small script from the downloaded originals: tests an
 dropped, fields the tests do not read are removed, everything else (tcId, comment, flags, result, the hex values) is
 copied unchanged. Each file names its source and its subset in the fields `source` and `subset`.
 
+`w3c/` holds the WebAuthn examples for `core/webauthn`, also described at the end.
+
 ## Sources
 
 | Source | Commit | Licence |
@@ -165,3 +167,13 @@ Licence of torchwood:
 > THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 > (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 > OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## WebAuthn Level 3 (`w3c/`, 29)
+
+`webauthn-l3.json` holds three of the examples in §16 of
+[Web Authentication Level 3](https://www.w3.org/TR/2026/REC-webauthn-3-20260825/) (W3C Recommendation, 2026-08-25): ES256
+without attestation (16.2), ES256 with a credential id of 1023 bytes (16.6) and Ed25519 (16.11). `TestVectorsWebAuthn`
+(`core/webauthn`) builds the same client data byte for byte, and the same authenticator data and attestation object
+where the flags are ones we use; the Ed25519 signature is equal too. Only the fields the test reads are taken, the
+values are unchanged. Copyright © 2026 World Wide Web Consortium, used under the
+[W3C Software and Document License](https://www.w3.org/copyright/software-license/).

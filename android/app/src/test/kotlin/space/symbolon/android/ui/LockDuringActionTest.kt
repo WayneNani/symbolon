@@ -266,6 +266,7 @@ class LockDuringActionTest {
         Case("confirm", { item(); go { addAttachment { 7 to "Rechnung.pdf" } }; vm.askRemoveAttachment("a1") }) {
             vm.confirm()
         },
+        Case("confirm", { item(); vm.askRemovePasskey() }) { vm.confirm() },
         Case("confirm", { go { openLinks() }; vm.askRevokeLink("l1") }) { vm.confirm() },
         Case("openLinks") { vm.openLinks() },
         Case("toggleAnswer", { links() }) { vm.toggleAnswer(FakeBackend.answer, 1) },
@@ -609,7 +610,8 @@ class LockDuringActionTest {
         assertEquals(null, vm.state.value.message) // the lock emptied the clipboard, and the name of an item is gone
         val events = listOf<AppViewModel.() -> Unit>({ openScan(true) }, { scanFailed() }, { openAddDevice() },
             { scanned("SYMBOLON:PAIR:GOOD-CODE") }, { back() }, { editItem() }, { openShare() }, { newItem() },
-            { search("m") }, { open("v:1") }, { openAlerts() }, { openAgents() }, { agentsRequested() }, { resumed() },
+            { search("m") }, { open("v:1") }, { openAlerts() }, { openAgents() }, { agentsRequested() }, { resumed() }, { focused() },
+            { showOtherAgents() },
             { askPurge("v:1") }, { askRevokeLink("l1") }, { setAcceptChecked(true) }, { showVault("v") }, { openNewVault() },
             { openAddMember() }, { chooseMember(Person("c2"), "read") }, { askUnshare(Person("c1")) }, { openNewContact() },
             { openCreateOrg() }, { openJoinOrg() }, { openGroup("g1") }, { askRole("c1", "admin") }, { askRemoveMember("c1") },

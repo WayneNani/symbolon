@@ -10,6 +10,7 @@ import { useRestart } from "../lib/restart";
 import { useAsync } from "../lib/useAsync";
 import { AccountSwitch } from "./AccountSwitch";
 import { KeyCeremony } from "./KeyCeremony";
+import { PasskeyUnlockHint } from "./PasskeyDialog";
 import { TpmUnlock } from "./TpmPin";
 
 /**
@@ -132,6 +133,7 @@ export function LockScreen({
           {t("lock.title")}
         </h1>
         <p className="m-0 text-sm text-muted">{t("lock.hint")}</p>
+        <PasskeyUnlockHint />
         <AccountSwitch />
         {loading && <LoadingState />}
         {system && tpm !== undefined && (

@@ -8,7 +8,16 @@ export type Request =
   | { op: 'totp'; origin: string; id: string }
   | { op: 'save'; origin: string; title: string; username: string; password: string }
   | { op: 'update'; origin: string; id: string; password: string }
-  | { op: 'unpair' };
+  | { op: 'unpair' }
+  | { op: 'passkey-begin'; origin: string; kind: PasskeyKind; request: string }
+  | { op: 'passkey-finish' };
+
+/** What a page asks for: a new passkey, or a sign-in with one. */
+export type PasskeyKind = 'create' | 'get';
+
+/** How passkey-finish ended; only "done" has a response. */
+const passkeyResults = ['done', 'elsewhere', 'cancelled', 'exists'] as const;
+export type PasskeyResult = (typeof passkeyResults)[number];
 
 export type AnswerCode = 'locked' | 'not-found' | 'invalid' | 'rate' | 'unavailable' | 'integrity' | 'withheld' | 'unknown';
 const answerCodes: readonly string[] = ['locked', 'not-found', 'invalid', 'rate', 'unavailable', 'integrity', 'withheld', 'unknown'];
@@ -71,6 +80,14 @@ function str(o: Obj, k: string): string {
   return s;
 }
 
+function bool(o: Obj, k: string): boolean {
+  const b = o[k];
+  if (typeof b !== 'boolean') {
+    throw new ProtocolError();
+  }
+  return b;
+}
+
 function exact(o: Obj, keys: readonly string[]): Obj {
   if (!keysAre(o, keys)) {
     throw new ProtocolError();
@@ -78,21 +95,27 @@ function exact(o: Obj, keys: readonly string[]): Obj {
   return o;
 }
 
-export function candidates(ok: Obj): Candidate[] {
-  const items = exact(ok, ['items'])['items'];
+/** The logins of a page, whether a passkey fits it, and whether the app can verify the user (BX-48). */
+export interface Candidates {
+  items: Candidate[];
+  passkey: boolean;
+  verifies: boolean;
+}
+
+export function candidates(ok: Obj): Candidates {
+  const o = exact(ok, ['items', 'passkey', 'verifies']);
+  const items = o['items'];
   if (!Array.isArray(items) || items.length > 50) {
     throw new ProtocolError();
   }
-  return items.map((item: unknown) => {
+  const logins = items.map((item: unknown) => {
     if (!isObj(item)) {
       throw new ProtocolError();
     }
     const c = exact(item, ['id', 'title', 'username', 'totp']);
-    if (typeof c['totp'] !== 'boolean') {
-      throw new ProtocolError();
-    }
-    return { id: str(c, 'id'), title: str(c, 'title'), username: str(c, 'username'), totp: c['totp'] };
+    return { id: str(c, 'id'), title: str(c, 'title'), username: str(c, 'username'), totp: bool(c, 'totp') };
   });
+  return { items: logins, passkey: bool(o, 'passkey'), verifies: bool(o, 'verifies') };
 }
 
 export function login(ok: Obj): { username: string; password: string } {
@@ -114,13 +137,24 @@ export function saved(ok: Obj): string {
 }
 
 export function updated(ok: Obj): boolean {
-  const changed = exact(ok, ['changed'])['changed'];
-  if (typeof changed !== 'boolean') {
-    throw new ProtocolError();
-  }
-  return changed;
+  return bool(exact(ok, ['changed']), 'changed');
 }
 
 export function empty(ok: Obj): void {
   exact(ok, []);
+}
+
+/** Whether the app takes a passkey request (BX-44), and whether it can verify the user. */
+export function passkeyBegin(ok: Obj): { accepted: boolean; verifies: boolean } {
+  const o = exact(ok, ['accepted', 'verifies']);
+  return { accepted: bool(o, 'accepted'), verifies: bool(o, 'verifies') };
+}
+
+export function passkeyFinish(ok: Obj): { result: PasskeyResult; response: string } {
+  const o = exact(ok, ['result', 'response']);
+  const result = passkeyResults.find((r) => r === o['result']);
+  if (result === undefined) {
+    throw new ProtocolError();
+  }
+  return { result, response: str(o, 'response') };
 }

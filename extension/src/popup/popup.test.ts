@@ -19,6 +19,7 @@ function state(fields: Partial<PopupState> = {}): PopupState {
     ],
     pending: null,
     pairCode: null,
+    passkeys: null,
     ...fields,
   };
 }
@@ -27,6 +28,7 @@ let root: HTMLElement;
 let calls: PopupRequest[];
 let answers: ((r: PopupRequest) => PopupAnswer)[];
 let closed: ReturnType<typeof vi.fn<() => void>>;
+const permissions = { request: vi.fn<(h: string) => Promise<boolean>>(), remove: vi.fn<(h: string) => Promise<boolean>>() };
 
 function setup(...next: ((r: PopupRequest) => PopupAnswer)[]): Popup {
   answers = next;
@@ -38,6 +40,7 @@ function setup(...next: ((r: PopupRequest) => PopupAnswer)[]): Popup {
       return Promise.resolve(a(r));
     },
     closed,
+    permissions,
   );
 }
 
@@ -47,6 +50,8 @@ const byText = (t: string) => Array.from(root.querySelectorAll('button')).find((
 const label = (l: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${l}"]`)!;
 
 beforeEach(() => {
+  permissions.request.mockReset();
+  permissions.remove.mockReset();
   document.body.replaceChildren();
   root = document.createElement('main');
   document.body.append(root);
@@ -336,6 +341,61 @@ describe('Popup', () => {
       await setup(ok(state({ status, site: null, form: null, candidates: [] }))).load();
       expect(says()).toEqual([tag, text[body], 'Kopplung aufheben']);
     }
+  });
+
+  it('BX-43: switches passkeys on with the question of the browser, and off', async () => {
+    const box = () => root.querySelector('[aria-label="Passkeys"]');
+    const off = state({ passkeys: { on: false, stored: false, verifies: true } });
+    const on = state({ passkeys: { on: true, stored: true, verifies: true } });
+    const p = setup(ok(off), ok(on), ok(off), ok(off));
+    await p.load();
+    expect(box()?.textContent).toBe('PasskeysAuf login.example.org ausgeschaltet.Passkeys auf dieser Seite benutzen');
+    await expectAccessible();
+    permissions.request.mockResolvedValue(true);
+    byText(text['passkeys.enable']).click();
+    expect(permissions.request.mock.calls).toEqual([['login.example.org']]); // in the click itself, before anything else
+    expect(calls).toEqual([{ kind: 'state' }]);
+    await flush();
+    expect(box()?.textContent).toBe(`PasskeysAuf login.example.org eingeschaltet.${text['passkeys.use']}Passkeys hier ausschalten`);
+    await expectAccessible();
+    permissions.remove.mockResolvedValue(true);
+    byText(text['passkeys.disable']).click();
+    await flush();
+    expect(permissions.remove.mock.calls).toEqual([['login.example.org']]);
+    expect(byText(text['passkeys.enable'])).toBeDefined();
+    // The browser refuses to ask: the popup shows what holds.
+    permissions.request.mockRejectedValue(new Error('no gesture'));
+    byText(text['passkeys.enable']).click();
+    await flush();
+    expect(calls.length).toBe(4);
+  });
+
+  it('BX-43: says why a host stays off when the extension may use all pages', async () => {
+    const off = ok(state({ passkeys: { on: false, stored: false, verifies: true } }));
+    const alert = () => root.querySelector('[role="alert"]')?.textContent;
+    await setup(off, off, off, ok(state({ passkeys: { on: true, stored: false, verifies: true } }))).load();
+    const enable = async (granted: boolean) => {
+      permissions.request.mockResolvedValue(granted);
+      byText(text['passkeys.enable']).click();
+      await flush();
+    };
+    await enable(true);
+    expect(alert()).toBe('Erlaube Symbolon in den Einstellungen des Browsers nur bestimmte Seiten.');
+    await expectAccessible();
+    await enable(false); // the user refused
+    expect(alert()).toBeUndefined();
+    await enable(true);
+    expect(alert()).toBeUndefined();
+  });
+
+  it('BX-48: says when a passkey is there, and why a page may not show its button', async () => {
+    await setup(ok(state({ passkeys: { on: false, stored: true, verifies: false } }))).load();
+    expect(root.textContent).toContain(text['passkeys.stored']);
+    await setup(ok(state({ passkeys: { on: true, stored: false, verifies: false } }))).load();
+    expect(root.textContent).toContain('Manche Seiten zeigen den Knopf nur, wenn Symbolon mit PIN oder Sicherheitsschlüssel geschützt ist.');
+    expect(root.textContent).not.toContain('lade die Seite neu');
+    await setup(ok(state())).load();
+    expect(root.querySelector('[aria-label="Passkeys"]')).toBeNull();
   });
 
   it('tags locked, missing and broken apps', async () => {

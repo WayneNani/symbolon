@@ -6,6 +6,7 @@ import {
   type AttachmentView,
   type FieldView,
   type ItemDetail,
+  type PasskeyView,
   type SharingState,
   type TotpCode,
   type VaultSummary,
@@ -179,7 +180,16 @@ function Detail({
 
       {supported ? (
         <>
-          <Fields item={item} onTag={onTag} onPlace={onPlace} />
+          <Fields
+            item={item}
+            editable={editable}
+            onReload={() => {
+              onReload();
+              onChanged();
+            }}
+            onTag={onTag}
+            onPlace={onPlace}
+          />
           {item.type === 'ssh-key' && <SshKeySection itemId={item.id} />}
           {item.type === 'login' && <AutoTypeSection itemId={item.id} />}
           <Attachments item={item} editable={editable} onReload={onReload} />
@@ -260,13 +270,17 @@ function Pill({ icon, children }: { icon: 'users' | 'history'; children: ReactNo
   );
 }
 
-function Fields({ item, onTag, onPlace }: { item: ItemDetail } & Pick<ItemDetailProps, 'onTag' | 'onPlace'>) {
-  const { t, relative } = useI18n();
+interface Editable {
+  item: ItemDetail;
+  editable: boolean;
+  onReload: () => void;
+}
+
+function Fields({ item, editable, onReload, onTag, onPlace }: Editable & Pick<ItemDetailProps, 'onTag' | 'onPlace'>) {
+  const { t } = useI18n();
   const backend = useBackend();
   const fail = useFailure();
   const reveal = useReveal();
-  const now = useNow();
-  const passkey = item.passkey;
 
   return (
     <>
@@ -275,15 +289,8 @@ function Fields({ item, onTag, onPlace }: { item: ItemDetail } & Pick<ItemDetail
           <FieldRow key={field.id} itemId={item.id} field={field} revealed={reveal.values.get(field.id)} reveal={reveal} />
         ))}
         {item.totp !== null && <TotpRow itemId={item.id} />}
-        {passkey !== null && (
-          <Row label={t('detail.passkey')}>
-            <dd className="m-0">
-              {passkey.lastUsed === null
-                ? t('detail.passkeyStored', { rpId: passkey.rpId })
-                : t('detail.passkeyUsed', { rpId: passkey.rpId, when: relative(passkey.lastUsed, now) })}
-            </dd>
-            <dd className="m-0" />
-          </Row>
+        {item.passkey !== null && (
+          <PasskeyRow passkey={item.passkey} item={item} editable={editable} onReload={onReload} />
         )}
         {item.signIn.length > 0 && <SignInRow item={item} onPlace={onPlace} />}
         {item.urls.map((url, index) => (
@@ -325,6 +332,50 @@ function Fields({ item, onTag, onPlace }: { item: ItemDetail } & Pick<ItemDetail
         )}
       </dl>
     </>
+  );
+}
+
+/** The passkey for a website (spec/29): whose it is, never its key. */
+function PasskeyRow({ passkey, item, editable, onReload }: Editable & { passkey: PasskeyView }) {
+  const { t } = useI18n();
+  const backend = useBackend();
+  const notify = useToast();
+  const fail = useFailure();
+  const { ask, dialog } = useConfirm();
+  const { rpId, userName } = passkey;
+
+  const remove = () => {
+    ask({
+      title: t('detail.passkeyConfirm.title'),
+      body: t('detail.passkeyConfirm.body', { rpId }),
+      details: <p className="m-0">{t('detail.passkeyConfirm.undo')}</p>,
+      confirm: t('detail.passkeyConfirm.remove'),
+      onConfirm: () => {
+        backend.removePasskey(item.id).then(() => {
+          notify(t('detail.passkeyRemoved', { rpId }));
+          onReload();
+        }, fail);
+      },
+    });
+  };
+
+  return (
+    <Row label={t('detail.passkey')}>
+      <dd className="m-0 min-w-0">
+        <span className="block truncate">{rpId}</span>{' '}
+        <span className="block truncate text-[12.5px] text-muted">
+          {userName === null ? t('detail.passkeyStored') : t('detail.passkeyAccount', { account: userName })}
+        </span>
+      </dd>
+      <dd className="m-0">
+        {editable && (
+          <Button size="sm" onClick={remove}>
+            {t('detail.passkeyRemove')}
+          </Button>
+        )}
+        {dialog}
+      </dd>
+    </Row>
   );
 }
 
@@ -370,7 +421,7 @@ function SignInRow({ item, onPlace }: { item: ItemDetail } & Pick<ItemDetailProp
   );
 }
 
-function Attachments({ item, editable, onReload }: { item: ItemDetail; editable: boolean; onReload: () => void }) {
+function Attachments({ item, editable, onReload }: Editable) {
   const { t, size } = useI18n();
   const backend = useBackend();
   const notify = useToast();

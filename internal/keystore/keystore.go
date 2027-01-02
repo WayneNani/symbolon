@@ -34,7 +34,19 @@ const (
 	KindTPM2 = "tpm2"
 	// KindEnclave is the key store of the macOS desktop app (07 KS-26…KS-30).
 	KindEnclave = "secure-enclave"
+	// KindAndroid is the Android Keystore, whose key asks for biometrics or the device credential on every use (07 §2.5).
+	KindAndroid = "android-keystore"
 )
+
+// Verifies reports whether every read from a key store of this kind verifies the user with a PIN, biometrics or the device
+// credential (29 PA-5). The Secret Service does not say whether it asked, and the file never does.
+func Verifies(kind string) bool {
+	switch kind {
+	case KindTPM2, KindEnclave, KindAndroid:
+		return true
+	}
+	return false
+}
 
 // Store keeps one platform secret per store id.
 type Store interface {

@@ -5,7 +5,7 @@ Stand: AP 3.1 (mobile Schnittstelle des Kerns) und AP 3.4 (Android-App), erster 
 gomobile-Schnittstelle.
 
 Die App ist der Go-Kern als Android-Bibliothek (gomobile) mit nativen Bildschirmen in Kotlin/Jetpack Compose, einem
-Autofill-Dienst und einem Credential-Manager-Anbieter für Passwörter. Wie die Desktop-App ist sie ein **eigenes
+Autofill-Dienst und einem Credential-Manager-Anbieter für Passwörter und Passkeys. Wie die Desktop-App ist sie ein **eigenes
 Gerät** des Kontos: per Kopplungscode mit einem vorhandenen verbunden, mit einem Wiederherstellungscode oder
 Sicherheitsschlüssel angemeldet, oder das erste Gerät eines neuen Kontos.
 
@@ -48,6 +48,7 @@ urls, listener, securityKeys)`), das die schmalen Methoden der Desktop-Bindings 
 | Autofill | `autofillCandidates(webOrigin, appId)` → nur Id, Titel, Benutzername; `autofillLogin(itemId, webOrigin, appId)` → Benutzername und Passwort des **einen** gewählten Eintrags, nach erneuter Prüfung des Ziels; `autofillSave(vaultId, webOrigin, appId, title, user, password)` (die URL des Logins bildet der Kern aus dem geprüften Ziel), `autofillUpdate(itemId, webOrigin, appId, password)` (nur für einen Login, der zum Ziel passt) |
 | Benachrichtigungen | `pushConfig()`, `registerPush(endpoint, p256dh, auth)`, `unregisterPush()`, `pushReceived()` (ohne Argument: der normale Sync, zählt nicht als Aktivität für die Sperre) |
 | Anhänge (OI-89) | `item().attachments`, `addAttachment(itemId, fd, name)`, `saveAttachment(itemId, attachmentId, fd)`, `removeAttachment(…)`: Go übernimmt den Dateideskriptor des Dokuments, das der Nutzer im System-Dialog gewählt oder angelegt hat, und schließt ihn; der Inhalt geht nie durch Kotlin |
+| Passkey einer Webseite (spec/29) | `item().passkey` → Webseite und Konto, nie der Schlüssel; `removePasskey(itemId)` |
 | Teilen per Link (OI-89) | `createShareLink(itemId, draft, password)` (das Passwort steht nicht im JSON; der Link geht in Go in die Zwischenablage), `shareLinks()`, `revokeShareLink(id)` |
 | Gerät hinzufügen (OI-89) | `pairingQR(code)` (Paketfunktion), `receivePairing(code)`, `receivePairingQR(payload)` → Name, Schlüsselspeicher, Autoritäts-Id; `approvePairing(authorityId)`, `declinePairing()` (spec/05 PR-9, PR-10) |
 | IdP-Anmeldung (OI-250) | `idPOrgs()`, `startIdPLogin(orgId, redirectUri)` → URL des IdP, `finishIdPLogin(callback)`, `cancelIdPLogin()` (spec/24 IP-8b) |
@@ -150,9 +151,9 @@ in die Bibliothek; wer nachbaut (auch F-Droid), muss die Quellen dort einhängen
 
 ### Eigene RP-ID
 
-Die Android-App nutzt Passkeys noch nicht (sie entsperrt mit dem Keystore, der Passkey-Anbieter fehlt, OI-86), und
+Die Android-App meldet sich selbst nicht mit einem Passkey an (sie entsperrt mit dem Keystore), und
 das Paket enthält keine RP-ID. Gekoppelt in ein Konto mit eigener RP-ID übernimmt der Kern sie aus dem
-Übergabepaket (spec/07 HO-5) wie jedes andere Gerät. Sobald die App Passkeys über den Credential Manager anfragt,
+Übergabepaket (spec/07 HO-5) wie jedes andere Gerät. Sobald die App selbst einen Passkey über den Credential Manager anfragt,
 gilt (spec/02 §13):
 
 - Der Credential Manager gibt eine Passkey-Anfrage für eine RP-ID nur frei, wenn
@@ -183,7 +184,7 @@ Komponenten mit Plugins, Lint und R8), Versionen mindestens zwei Wochen alt, Loc
 | Android Gradle Plugin 9.5.1, Kotlin (Compiler-Plugins für Compose und Serialisierung) 2.4.21 | Build; Kotlin ist in AGP 9 eingebaut |
 | `androidx.activity:activity-compose` 1.13.0 | `ComponentActivity`, `setContent`, ViewModel-Anbindung |
 | Compose BOM 2026.09.00: `ui`, `foundation`, `material3` | Bildschirme; Material 3 für zugängliche Standard-Bedienelemente |
-| `androidx.credentials:credentials` 1.3.0 | Credential-Manager-Anbieter (`CredentialProviderService`, `PasswordCredentialEntry`, `PendingIntentHandler`); die Framework-Klassen allein bräuchten selbst gebaute Slices und Bundle-Schlüssel. Bewusst 1.3.0: ab 1.5 zieht die Bibliothek `androidx.biometric` und damit AppCompat, Fragment, DrawerLayout und eine zusätzliche Berechtigung `USE_FINGERPRINT` herein |
+| `androidx.credentials:credentials` 1.3.0 | Credential-Manager-Anbieter (`CredentialProviderService`, `PasswordCredentialEntry`, `PublicKeyCredentialEntry`, `PendingIntentHandler`); die Framework-Klassen allein bräuchten selbst gebaute Slices und Bundle-Schlüssel. Bewusst 1.3.0: ab 1.5 zieht die Bibliothek `androidx.biometric` und damit AppCompat, Fragment, DrawerLayout und eine zusätzliche Berechtigung `USE_FINGERPRINT` herein |
 | `androidx.autofill:autofill` 1.3.0 | Inline-Vorschläge (spec/04 AF-9): `InlineSuggestionUi` baut den Slice im Format, das der Renderer des Systems liest (er nutzt dieselbe Bibliothek); `UiVersions` prüft die Vorgaben der Tastatur. Hängt nur an `androidx.core`; Compose zog die Bibliothek schon in 1.0.0 herein. Selbst gebaute Slices wären ein nachgebautes, ungeprüftes Format |
 | `com.google.zxing:core` 3.5.3 | QR-Code der Kopplung (spec/05 PR-9): Zeichnen auf dem neuen Gerät, Lesen aus Kamerabildern auf dem vorhandenen. Reines Java ohne Abhängigkeiten, ohne Netz und ohne Android-Teile; die Kamera steuert die App selbst über Camera2 des Systems (CameraX brächte Lifecycle-, Concurrent- und Guava-Artefakte). Der Scanner des Systems ist keine Alternative: AOSP hat keinen, der Scanner der Google-Dienste braucht Play Services, und eine fremde Scanner-App sähe den Kopplungscode |
 | `org.jetbrains.kotlinx:kotlinx-serialization-json` 1.13.0 | Liest und schreibt das JSON der Kern-Schnittstelle. Das Compiler-Plugin erzeugt den Code dafür beim Bauen, ohne Reflexion. Hängt nur an der Kotlin-Standardbibliothek. Es ersetzt das Kopieren jedes Felds von Hand in Go und Kotlin; `org.json` des Systems bräuchte dieses Kopieren weiter |
@@ -289,12 +290,28 @@ Zwei Wege, beide mit derselben zweistufigen Schnittstelle des Kerns (spec/04 §1
    Benutzernamen ersetzen (`autofillUpdate`, der Kern prüft das Ziel erneut) oder einen neuen Login anlegen
    (`autofillSave`, Titel und Tresor wählbar). Erst diese Bestätigung schreibt; Abbrechen verwirft die Werte.
 
-**Credential Manager** (`SymbolonCredentialService`), nur Passwörter: Ziel ist das Paket der
+**Credential Manager** (`SymbolonCredentialService`), Passwörter und Passkeys von Webseiten: Ziel ist das Paket der
 aufrufenden App (`CallingAppInfo.packageName`); für einen Browser aus `BrowserAllowlist` mit festgenageltem Zertifikat
 die Herkunft aus `CallingAppInfo.getOrigin` mit derselben Liste (im JSON-Format von Google). Eine Attrappe mit dem
 Paketnamen eines Browsers bekommt nichts; `CredentialActivity` leitet das Ziel aus der Anfrage neu ab und bricht ab,
-wenn es nicht das des Eintrags ist. Passkeys bietet
-der Anbieter nicht an: Der Kern kann noch keine WebAuthn-Assertions signieren (OI-86).
+wenn es nicht das des Eintrags ist.
+
+**Passkeys** (spec/29; Logik in `internal/vaultapp/passkey.go`, `mobile/passkey.go`) gibt es nur für diese Browser.
+`passkeyRequest` (`credentials/PasskeyFlow.kt`) macht aus einer Anfrage nur dann eine für den Kern, wenn das Ziel eine
+Webseite ist und der Browser den Hash seiner Client-Daten mitschickt (PA-8): Über diesen Hash geht die Signatur, niemand
+nach uns prüft ihn noch. Alle anderen bekommen nichts, auch nicht „Symbolon entsperren“. Ob die Webseite die RP-ID
+benutzen darf, prüft der Browser; gehört sie zu einer anderen Domain, sagt die App das. Passkeys in Apps: OI-347.
+
+- **Anmelden:** je Passkey ein Eintrag mit Konto, Titel und Tresor in der Auswahl des Systems, keiner vorausgewählt. Nach der
+  Auswahl fragt `CredentialActivity` mit dem Systemdialog „Bei … anmelden“. Kann der Passkey von anderen stammen (PA-11)
+  oder gehört er zu einer anderen Domain, kommt davor eine Seite der App (`SignInScreen`) mit Konto, Tresor und Hinweis;
+  „Anmelden“ geht dort erst nach einer Sekunde. Im Systemdialog allein darf nichts Wichtiges stehen: Mit der Geräte-PIN
+  zeigt Android 17 nur den Titel. Das Entsperren davor zählt nicht als Antwort (PA-5): Eine gesperrte App fragt zweimal.
+- **Speichern:** `PasskeyActivity` (nicht exportiert, `FLAG_SECURE`) zeigt RP-ID, Konto und die Ziele: Logins der Seite ohne
+  Passkey oder ein neuer Eintrag in einem Tresor. Der Browser bekommt die Antwort erst, wenn der Server den Eintrag hat (PA-9);
+  „Erneut versuchen“ sucht zuerst den ersten Versuch. Kennt die Seite den Passkey schon, erfährt sie es erst nach
+  „Verstanden“ (PA-10). Dass der Browser inzwischen aufgegeben hat, erfährt die App nicht (ein Signal dafür ist nicht
+  dokumentiert); dann bleibt ein Passkey im Eintrag, den man dort entfernt.
 
 ## Bildschirme
 
@@ -416,8 +433,8 @@ Sperrbildschirm bleibt jede Meldung stehen.
   Fingerabdruck des Schlüssels), Ziel, Verwendung (Klartext in Warnfarbe), Erlaubtes (im Klartext-Modus als Hinweis
   markiert), Fenster, Zeitpunkt und die Begründung in Anführungszeichen, „Vom Agenten angegeben, nicht geprüft.“
   „Ablehnen“ und „Freigeben“ sind eigene Knöpfe ohne Vorauswahl; „Freigeben“ geht erst 1 s nach dem Erscheinen einer
-  Anfrage. Die Ansicht hängt am Hash der Anfrage: Sie fragt alle 5 s erneut (keine Aktivität), eine unter der Id
-  getauschte Anfrage (oder `changed` bei der Entscheidung) erscheint als neue Ansicht, „Freigeben“ wartet wieder.
+  Anfrage. Die Ansicht hängt am Hash der Anfrage: Sie fragt alle 5 s erneut (keine Aktivität); eine andere Anfrage
+  ersetzt die gezeigte nie von selbst (spec/23 §5).
   Zurück, Sperren und „Später entscheiden“ entscheiden nichts. Die App öffnet die Ansicht von selbst nach dem
   Entsperren, nach einem Abgleich und beim Zurückkehren in die App, wenn die Tresorliste offen ist und eine geprüfte
   Anfrage wartet, nie aus einer anderen Ansicht heraus (die Meldung verweist dann auf „Sicherheit“). Wartet keine, steht
@@ -526,13 +543,18 @@ Namen und Hinweis-Schlüssel der Agenten ab, unter einem Keystore-Schlüssel ohn
   Prüfungen. Ist die App gesperrt, zeigt er eine einzige Meldung „Es gibt Neues. Zum Abgleichen entsperren.“
   (feste Id, kein Inhalt, keine Anzahl), die beim Entsperren verschwindet.
 - **Anfragen von Agenten** (spec/23 §5): Findet der Abgleich eines Pings bei entsperrter App eine geprüfte offene
-  Anfrage (`agentRequests()`), zeigt der Job im eigenen Kanal „Anfragen von Agenten“ eine Meldung „Ein Agent fragt
-  nach einem Geheimnis. Entsperren, um zu entscheiden.“ (feste Id, ohne Agent, Secret, Ziel, Code oder Anzahl, also
-  auch auf dem Sperrbildschirm); Antippen öffnet `MainActivity` mit der Aktion
-  `space.symbolon.android.action.AGENT_REQUESTS`, die nur die Ansicht der Anfragen öffnet (jede App kann sie
-  schicken; mehr als diese Ansicht bewirkt sie nicht). Sie verschwindet beim Entsperren und sobald die Ansicht eine
-  Anfrage zeigt. Bei gesperrter App bleibt es bei der allgemeinen Meldung: Der Ping trägt keine Art (spec/17 NT-5),
-  erst der Abgleich nach dem Entsperren findet die Anfrage.
+  Anfrage (`agentRequests()`), zeigt der Job im eigenen Kanal „Anfragen von Agenten“ eine Meldung mit Bestätigungscode
+  (vorn, also auch zugeklappt sichtbar), Agent, Secret, Ziel und Begründung. Bei gesperrter App kommt dieselbe Meldung
+  aus dem Hinweis im Ping (`openAgentHint`, spec/17 NT-24), noch ungeprüft; öffnet er sich nicht, bleibt es bei der
+  allgemeinen. Verbirgt der Sperrbildschirm Inhalte, steht dort nur „Ein Agent fragt nach einem Geheimnis. Entsperren,
+  um zu entscheiden.“ Der Code ist eine Vergleichshilfe und kein Geheimnis; maßgeblich ist die Ansicht der Anfrage.
+  Einen Knopf zum Freigeben hat die Meldung nicht.
+- **Von der Meldung zur Anfrage:** Antippen öffnet `MainActivity` mit der Aktion
+  `space.symbolon.android.action.AGENT_REQUESTS`. Jede App kann sie schicken, deshalb trägt sie keinen Wert. Welche
+  Anfrage zuerst erscheint, liest die App aus ihrer eigenen Meldung (`AgentNotification.confirm`), auch beim Entsperren
+  ohne Tipp. Die Meldung bleibt deshalb stehen, bis die Ansicht genau ihre Anfrage übernommen hat. Steht schon eine
+  Anfrage auf dem Schirm, wechselt nur ein Tipp auf die Meldung zu einer anderen. Ist gar nichts mehr offen und hat der
+  Nutzer nicht getippt, verschwindet nur die Meldung.
 - **Was andere lernen:** Der Push-Server sieht, wann auf dem Konto etwas passiert, nicht was; die Schlüssel des
   Abonnements schützen keine Tresordaten, sie liegen in den privaten Einstellungen (ohne Sicherung). Ein Server,
   der Pings unterdrückt oder fälscht, verzögert höchstens; der Sync bei Benutzung bleibt maßgeblich.
@@ -556,7 +578,7 @@ Namen und Hinweis-Schlüssel der Agenten ab, unter einem Keystore-Schlüssel ohn
 | Kotlin: Zugriff auf Zeit, Zugriffsanfragen, Freigabe | `AccessViewModelTest` (nur die gezeigte Anfrage mit ihrem Hash, Ende in der Vergangenheit, Meldungen nach jeder Antwort neu, Notfall ohne Einrichtung nur ablehnen, Freigabe nur des Gezeigten, nach einer Sperre nichts mehr da), `SharingViewModelTest` (Ende nur für eine Person, die liest oder schreibt) | `make android-app` |
 | Kotlin: Störungen | `ForkViewModelTest` (Entscheidung nur über das Gezeigte, falscher Code lässt das Formular stehen, inzwischen etwas anderes, zwei Tipper vergleichen einmal, Hochladen erst nach Rückfrage, Texte für Übernommenes, Vorgeschlagenes und Verlorenes, nach einer Sperre nichts mehr da) | `make android-app` |
 | Kotlin: Security Keys | `UsbKeysTest` (nur passende Interfaces, Erlaubnis, Timeout, Kurzlesen, Ausstecken), `KeyViewModelTest` (PIN erst auf Nachfrage und nie im Zustand, Abbrechen in jeder Phase, unbestätigte Herkunft nur nach Rückfrage, Sperre) | `make android-app` |
-| Kotlin: Anfragen von Agenten | `AgentsViewModelTest` (nach dem Entsperren die älteste Anfrage, „Freigeben“ erst nach 1 s, danach die nächste neu gewartet, Ablehnen sofort, Zurück und Sperren entscheiden nichts und beenden das Nachfragen, getauschte Anfrage bei der Entscheidung und beim Nachfragen neu gezeigt, nicht mehr offen, Reiter, Meldung und Abgleich; Rechte: sichere Vorauswahl, gespeichert erst nach der Antwort, anderswo geändert, nicht erlaubte Anfrage gibt nichts weiter), `AgentTextsTest` (Token über den Proxy, Klartext mit Hinweis, Broker, TOTP, SSH, Bestätigungscode, Texte der Meldung mit und ohne Inhalt), `PushSyncTest` (gesperrt nur die Anfrage aus dem Ping oder die allgemeine Meldung, sonst Abgleich und dann die Frage nach Anfragen) | `make android-app` |
+| Kotlin: Anfragen von Agenten | `AgentsViewModelTest` (nach dem Entsperren die Anfrage der Meldung, sonst die älteste; nicht mehr offene Anfrage der Meldung ohne Ersatz; „Freigeben“ erst nach 1 s, danach die nächste neu gewartet, Ablehnen sofort, Zurück und Sperren entscheiden nichts und beenden das Nachfragen, abgelaufene, getauschte oder gescheiterte Anfrage nie durch eine andere ersetzt, nur ein Tipp auf die Meldung wechselt, Reiter, Meldung und Abgleich; Rechte: sichere Vorauswahl, gespeichert erst nach der Antwort, anderswo geändert, nicht erlaubte Anfrage gibt nichts weiter), `AgentTextsTest` (Token über den Proxy, Klartext mit Hinweis, Broker, TOTP, SSH, Bestätigungscode, Texte der Meldung mit und ohne Inhalt), `PushSyncTest` (gesperrt nur die Anfrage aus dem Ping oder die allgemeine Meldung, sonst Abgleich und dann die Frage nach Anfragen) | `make android-app` |
 | Kotlin: Benachrichtigungen | WebPush gegen RFC 8291 und `spec/test-vectors/webpush.json` (gemeinsam mit Go), `PushHandlerTest` (gefälschte, verfälschte, fremde und wiederholte Pings lösen nur den Sync aus oder nichts), `PushControllerTest` (Ein, Anmelden nach dem Entsperren, Ablehnung, Rotation nach 30 Tagen, Aus, Wahl des Verteilers unter mehreren), `PushFailureTest` (Fehler des Verteilers nach NT-22: Fehlschlag nach Endpunkt behält ihn, neues Token, Backoff, Gründe, Abmeldung ohne Wechsel, fremde Tokens), Schalter, Auswahl und Neuwahl im ViewModel | `make android-app` |
 | Android Lint | Warnungen als Fehler, Sicherheitsprüfungen `fatal` | `make android-app` |
 
@@ -596,11 +618,12 @@ Was läuft:
 | Test | Prüft |
 |---|---|
 | `ui/ScreensTest` (Compose, Fake-Backend) | Einrichten startet die Kopplung mit den eingegebenen Werten; der Kopplungscode wird gezeigt, Abbrechen führt zurück; Entsperren → Tresorliste → Eintrag (Passwort verdeckt, „Anzeigen“ deckt auf) → Sperren verwirft alle angezeigten Werte; ein fehlgeschlagenes Entsperren erscheint als Live-Region; Überschriften-Semantik; Alarm-Band auf Liste und Eintrag, Meldungen, Bestätigen erst nach dem Häkchen; neuer Login mit generiertem Passwort; Papierkorb und Einstellungen; unvollständiger Abgleich über der Liste; die Anzeigen beim Entsperren, Laden und Anlegen des Kontos, Hinweise gehen, Fehler bleiben. Auf jedem Bildschirm und bei jeder Aktion die Prüfungen des Accessibility Test Framework (`enableAccessibilityChecks`: Zielgröße, Beschriftung, Kontrast, …) |
-| `SecureWindowTest` (echter Kern) | `MainActivity` mit dem Go-Kern (gomobile, x86_64): der Kern öffnet seinen Speicher, der erste Bildschirm erscheint und besteht die Barrierefreiheitsprüfung; `FLAG_SECURE` auf dem Hauptfenster, auf `AutofillAuthActivity` und auf `CredentialActivity` (direkt nach `onCreate` gelesen); die erste Überschrift liegt unter der Statusleiste (Edge-to-Edge) |
+| `SecureWindowTest` (echter Kern) | `MainActivity` mit dem Go-Kern (gomobile, x86_64): der Kern öffnet seinen Speicher, der erste Bildschirm erscheint und besteht die Barrierefreiheitsprüfung; `FLAG_SECURE` auf dem Hauptfenster, auf `AutofillAuthActivity`, `SaveActivity`, `CredentialActivity` und `PasskeyActivity` (direkt nach `onCreate` gelesen); die erste Überschrift liegt unter der Statusleiste (Edge-to-Edge) |
 | `ManifestTest` | Autofill-Dienst und Credential-Manager-Anbieter sind deklariert und nur vom System bindbar (`BIND_AUTOFILL_SERVICE`, `BIND_CREDENTIAL_PROVIDER_SERVICE`, Metadaten), exportiert sind genau Start-Aktivität, die beiden Dienste und der UnifiedPush-Empfänger, keine Sicherung, genau fünf Berechtigungen |
 | `KeystoreTest` (Geräte-PIN) | `AndroidKeyStore` und `BiometricAuthenticator` mit dem echten Android Keystore und dem Systemdialog: Die PIN gibt das Geheimnis, bei jedem Laden dasselbe; Abbrechen gibt `keystore-cancelled`; ohne Dialog verweigert der Keystore selbst die Benutzung, auch gleich nach einer PIN-Eingabe; nach dem Entfernen der Bildschirmsperre ist der Schlüssel endgültig weg (`keystore-not-found`, auch mit neuer PIN), und ohne Sperre entsteht keiner |
 | `AutofillTest` (Fake-Backend, echter Keystore) | Symbolon als Autofill-Dienst des Systems, das Formular in einer fremden App (`LoginActivity` im Test-APK, eigene UID): gesperrt nur „Symbolon entsperren“ ohne Titel, PIN im Systemdialog, dann der Eintrag, das Geheimnis erst nach der Auswahl, beide Felder gefüllt. Eine App, die für ihr Formular eine Web-Domain behauptet, wird nur nach ihrem Paket gefragt und bekommt nichts |
-| `PushTest` (Fake-Backend) | UnifiedPush mit einem falschen Verteiler (`FakeDistributor` im Test-APK, eigene UID und eigener Prozess) über echte Broadcasts: Anmelden mit der Identität der App, Endpunkt mit ACK, Abmelden; ein Fehlschlag nach dem Endpunkt, `TEMP_UNAVAILABLE`, fremde Tokens und übergroße Werte ändern nichts; jeder Fehlergrund mit neuem Token, Wiederholung als Job mit Backoff; `UNREGISTERED` mit `useDistributor` führt zu keiner Anmeldung dort; ein verschlüsselter Ping wird zum Abgleich-Job und zur Meldung (gesperrt „Es gibt Neues“, entsperrt die Anfrage eines Agenten, auf dem Sperrbildschirm mit neutralem Text); die Hinweis-Tabelle liegt verschlüsselt in den Einstellungen |
+| `PasskeyTest` (Fake-Backend, echter Keystore) | Symbolon als Anbieter im Credential Manager des Systems, die Anfrage aus einer fremden App (`PageActivity` im Test-APK), die wie ein Browser eine Herkunft und einen Hash mitgibt. Steht sie mit ihrem Zertifikat in der Browserliste (nur der Test trägt sie ein): entsperren, auswählen, PIN im Systemdialog „Bei … anmelden“, Antwort; die Warnung vor einem fremden Passkey auf der eigenen Seite, vor der PIN; und einen Passkey speichern. Steht sie nicht darin oder mit anderem Zertifikat: kein Passkey, und der Kern wird nicht gefragt |
+| `PushTest` (Fake-Backend) | UnifiedPush mit einem falschen Verteiler (`FakeDistributor` im Test-APK, eigene UID und eigener Prozess) über echte Broadcasts: Anmelden mit der Identität der App, Endpunkt mit ACK, Abmelden; ein Fehlschlag nach dem Endpunkt, `TEMP_UNAVAILABLE`, fremde Tokens und übergroße Werte ändern nichts; jeder Fehlergrund mit neuem Token, Wiederholung als Job mit Backoff; `UNREGISTERED` mit `useDistributor` führt zu keiner Anmeldung dort; ein verschlüsselter Ping wird zum Abgleich-Job und zur Meldung (gesperrt „Es gibt Neues“, entsperrt die Anfrage eines Agenten, auf dem Sperrbildschirm mit neutralem Text); bei zwei offenen Anfragen zeigt der Tipp auf die echte Meldung deren Anfrage, Lesen allein ändert nichts; die Hinweis-Tabelle liegt verschlüsselt in den Einstellungen |
 | Smoke-Test (adb) | App über die Start-Aktivität starten, Bildschirmfoto (`screencap`) muss ohne Status- und Navigationsleiste (die gehören dem System) vollständig schwarz sein (`FLAG_SECURE`), der Startbildschirm muss trotzdem im Barrierefreiheitsbaum stehen (`uiautomator dump`), ein Bildschirmfoto des Startbildschirms des Launchers als Gegenprobe darf nicht schwarz sein; Logcat beider Läufe ohne `FATAL EXCEPTION`, ANR, `Fatal signal` und ohne StrictMode-Verstoß (Debug-Builds protokollieren alle StrictMode-Verstöße, `SymbolonApp`) |
 
 Die Compose-Tests laufen in einer leeren `ComponentActivity` aus `ui-test-manifest`, die nur das Debug-APK enthält
@@ -644,7 +667,7 @@ des Test-APKs keine Kotlin-Laufzeit hat. Gefunden und behoben:
   zu fragen. Er wartet jetzt bis zu fünf Sekunden auf sie.
 
 **Weiterhin nicht automatisiert**: Autofill mit dem echten Kern und im Browser (nur Browser mit bekanntem Zertifikat
-dürfen eine Domain nennen), Inline-Vorschläge und das Speichern nach der Anmeldung; Credential Manager Ende zu Ende
+dürfen eine Domain nennen), Inline-Vorschläge und das Speichern nach der Anmeldung; Passkeys mit einem echten Browser
 und Kopplung gegen einen Testserver (OI-87): Der Kern spricht nur TLS und vertraut nur den System-CAs, ein Memserver
 unter 10.0.2.2 bräuchte also ein Zertifikat, dem das Systemabbild vertraut; UnifiedPush mit einem echten Verteiler
 (OI-183, OI-305).
@@ -667,7 +690,10 @@ Auf einem Gerät mit Android 14 oder neuer (Debug-APK: `adb install android/app/
 7. In einer App mit einem Login, dessen Eintrag `androidapp://<paket>` nennt, das Passwortfeld antippen: Der Eintrag
    erscheint und füllt; in einer anderen App nicht (`AutofillTest` prüft das nur mit einem Fake statt des Kerns).
 8. Symbolon als Anbieter im Credential Manager einschalten; eine App, die Passwörter über Credential
-   Manager anfragt, bekommt den Eintrag ihres Pakets.
+   Manager anfragt, bekommt den Eintrag ihres Pakets. Passkeys in Chrome und Firefox, am besten auf einer Testseite für
+   WebAuthn: einen speichern (App gesperrt und offen), in einen Login der Seite und in einen neuen Eintrag; damit anmelden;
+   noch einmal registrieren („Hier ist schon ein Passkey“); bei mehreren Konten die Reihenfolge in der Auswahl ansehen; im
+   Flugmodus speichern („Nicht gespeichert“), dann „Erneut versuchen“. Auf dem Desktop mit demselben Passkey anmelden.
 9. In Chrome auf einer Seite ohne Eintrag anmelden: Android fragt „In Symbolon speichern?“; danach Entsperren, Titel
    prüfen, „Speichern“. Beim nächsten Besuch bietet Autofill den Login an, auf einer anderen Domain nicht. Mit
    demselben Benutzernamen und neuem Passwort erneut anmelden: „Passwort von … aktualisieren“ ersetzt nur das
@@ -699,8 +725,9 @@ Auf einem Gerät mit Android 14 oder neuer (Debug-APK: `adb install android/app/
     Liste.
 18. KI-Agenten (docs/agents.md; Benachrichtigungen an, ein Secret `forgejo` mit `+plain`): Mit der App entsperrt
     `symbolon agent request forgejo --host api.example.org --purpose Test` auf dem Agenten-Rechner starten: Die Meldung
-    nennt Agent, Secret, Ziel und Begründung. Antippen öffnet die Ansicht; der Bestätigungscode gleicht dem
-    auf stderr des Agenten. „Freigeben“ ist eine Sekunde lang aus; danach gibt die CLI den Wert aus. Bei gesperrter App
+    nennt Bestätigungscode (auch zugeklappt), Agent, Secret, Ziel und Begründung. Antippen öffnet die Ansicht; der
+    Code gleicht in beiden dem auf stderr des Agenten. Zwei Anfragen kurz nacheinander: Zuerst erscheint die der Meldung.
+    „Freigeben“ ist eine Sekunde lang aus; danach gibt die CLI den Wert aus. Bei gesperrter App
     nennt die nächste Anfrage dasselbe (die allererste eines Agenten nur „Es gibt Neues“), mit in den
     Systemeinstellungen verborgenen Inhalten nur „Ein Agent fragt nach einem Geheimnis“; nach dem Entsperren erscheint
     die Anfrage von selbst. Bildschirmfoto der Ansicht wird
@@ -719,8 +746,8 @@ Auf einem Gerät mit Android 14 oder neuer (Debug-APK: `adb install android/app/
 
 ## Offene Punkte
 
-OI-91 (Speicher der iOS-Erweiterung; OI-85 ist seit 2026-12-21 erledigt), OI-86 (Passkey-Anbieter),
-OI-87 (Emulator-Tests: Credential Manager, Kopplung), OI-89 (Gerätetest der Prüfungen 13–15
+OI-91 (Speicher der iOS-Erweiterung; OI-85 ist seit 2026-12-21 erledigt), OI-347 (Passkeys in Apps),
+OI-87 (Emulator-Tests: echter Browser, Kopplung), OI-89 (Gerätetest der Prüfungen 13–15
 und 17: Anhänge, Teilen, QR-Kopplung, Inline-Vorschläge), OI-250 (Gerätetest der IdP-Anmeldung mit verifiziertem
 App-Link; die Domain, OI-12), OI-90 (Release: Signierschlüssel, Play-Store, reproduzierbarer Vergleich, F-Droid);
 Benachrichtigungen: OI-181 (VAPID), OI-183 (Gerätetests, Akku-Sparmodi).

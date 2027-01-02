@@ -21,6 +21,7 @@ const (
 type App struct {
 	b  *vaultapp.Bindings
 	af *vaultapp.Autofill
+	pk *vaultapp.Passkeys
 	m  *vaultapp.Mobile
 	a  *vaultapp.App
 	q  *questions
@@ -58,7 +59,7 @@ func open(dir string, keys KeyStore, clip Clipboard, urls URLOpener, listener Lo
 	q := &questions{}
 	cfg.OnBrokenChain = q.changed
 	a := vaultapp.New(cfg)
-	return &App{b: vaultapp.NewBindings(a), af: vaultapp.NewAutofill(a), m: vaultapp.NewMobile(a), a: a, q: q}, nil
+	return &App{b: vaultapp.NewBindings(a), af: vaultapp.NewAutofill(a), pk: vaultapp.NewPasskeys(a), m: vaultapp.NewMobile(a), a: a, q: q}, nil
 }
 
 // idpConfig reaches the IdPs of the login (idp.go): the zero value (the system roots, no redirects, 10 s per

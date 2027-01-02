@@ -775,6 +775,18 @@ export class FakeBackend implements VaultBackend {
     });
   }
 
+  removePasskey(itemId: string): Promise<void> {
+    return this.call('removePasskey', true, () => {
+      const item = this.writable(itemId);
+      if (item.detail.passkey === null) {
+        throw new BackendError('not-found');
+      }
+      item.detail.passkey = null;
+      item.badges = item.badges.filter((badge) => badge !== 'passkey');
+      this.record(item, 'changed');
+    });
+  }
+
   listTrash(): Promise<TrashedItem[]> {
     return this.call('listTrash', true, () =>
       this.data.items

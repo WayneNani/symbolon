@@ -196,7 +196,9 @@ object TransferTexts {
                 Note(verb(c, "liegt wahrscheinlich schon in „$vault“", "liegen wahrscheinlich schon in „$vault“"),
                     "${names(l)}\nDie Antwort des Servers kam nicht an. Sieh dort nach.")
             },
-            note("gone") { c, l -> Note(verb(c, "liegt nicht mehr am alten Ort", "liegen nicht mehr am alten Ort"), names(l)) },
+            note("gone") { c, l ->
+                Note(verb(c, "liegt nicht mehr am alten Ort", "liegen nicht mehr am alten Ort"), "${names(l)}\nSieh auch im Papierkorb nach.")
+            },
         )
     }
 }

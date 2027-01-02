@@ -124,21 +124,20 @@ func TestTrash(t *testing.T) { // TR-1, TR-3
 		t.Fatal("not in trash")
 	}
 	for _, tc := range []struct {
-		now  uint64
-		want bool
-	}{{at - 1, false}, {at, false}, {at + TrashRetention - 1, false}, {at + TrashRetention, true}, {1 << 40, true}} {
-		if got := p.TrashExpired(tc.now); got != tc.want {
-			t.Errorf("now %d: %v", tc.now, got)
+		typ          string
+		trashed, now uint64
+		want         bool
+	}{
+		{TypeNote, at, at - 1, false}, {TypeNote, at, at, false}, {TypeNote, at, at + TrashRetention - 1, false},
+		{TypeNote, at, at + TrashRetention, true}, {TypeNote, at, 1 << 40, true},
+		{TypeNote, at + 5, at + 4 + TrashRetention, false}, {TypeNote, at + 5, at + 5 + TrashRetention, true},
+		{TypeNote, at - 1, 1 << 40, false}, {TypeNote, at - 5, at - 10, false}, // a clock that was never set
+		{"future", at, at, false}, {"future", at, 1 << 40, false},
+		{TypeAgent, at, at, false}, {TypeAgent, at, 1 << 40, false},
+	} {
+		if got := (&Plain{Type: tc.typ, Trashed: tc.trashed}).TrashExpired(tc.now); got != tc.want {
+			t.Errorf("%s of %d at %d: %v", tc.typ, tc.trashed, tc.now, got)
 		}
-	}
-	if (&Plain{Type: TypeNote, Trashed: at - 1}).TrashExpired(1 << 40) {
-		t.Error("a clock that was never set purges")
-	}
-	if (&Plain{Type: "future", Trashed: at}).TrashExpired(1 << 40) {
-		t.Error("an unknown type is purged")
-	}
-	if (&Plain{Type: TypeAgent, Trashed: at}).TrashExpired(1 << 40) {
-		t.Error("an agent record is purged")
 	}
 	// The trash marker is part of every type except the tombstone (IT-11).
 	for typ := range typeSpecs {

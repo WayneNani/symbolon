@@ -430,8 +430,10 @@ func (r *transfer) confirm(ctx context.Context, done []int) error {
 	if len(done) == 0 {
 		return nil
 	}
+	var back []int // live in the source after the write, whether this device read it back or not
 	err := r.write(ctx, r.From, func() error {
 		var changes []change
+		back = nil
 		for _, i := range done {
 			switch rev, err := r.Eng.Open(r.From, r.out[i].Item); {
 			case err != nil:
@@ -439,7 +441,9 @@ func (r *transfer) confirm(ctx context.Context, done []int) error {
 			case rev.Triple() == r.source[i]:
 				return sync.ErrConflict // the head with the trash was not read back
 			case rev.Header.Rev == r.source[i].Rev+1: // as this step left it
-				changes = append(changes, change{r.out[i].Item, revised(Restore)})
+				changes, back = append(changes, change{r.out[i].Item, revised(Restore)}), append(back, i)
+			case r.holds(r.From, r.out[i].Item): // somebody else was first
+				back = append(back, i)
 			}
 		}
 		if len(changes) == 0 {
@@ -447,15 +451,12 @@ func (r *transfer) confirm(ctx context.Context, done []int) error {
 		}
 		return r.put(ctx, r.From, changes)
 	})
-	if err != nil {
-		return cmp.Or(failed, err)
-	}
-	for _, i := range done {
-		if r.holds(r.From, r.out[i].Item) {
+	if err == nil || errors.Is(err, ErrSavedUnread) {
+		for _, i := range back {
 			r.out[i].Place = place
 		}
 	}
-	return cmp.Or(failed, ErrReplan)
+	return cmp.Or(failed, err, ErrReplan)
 }
 
 // holds reports whether an item is live in the accepted state of a vault, with its content at hand.

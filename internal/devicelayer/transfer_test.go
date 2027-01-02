@@ -499,29 +499,35 @@ func TestRule_MV2_Confirm(t *testing.T) {
 			s.x.wantLive(to, c.left)
 		})
 	}
-	// The head with the trash was not read back either.
-	x := w.snapshot(false, to)
-	y := x.w.desk(sync.NewMemStore(), true, to)
-	heads, missing := 0, true
-	x.link.hook = func(op string) error {
-		if op == "PutHead" {
-			heads++
-		}
-		if heads == 2 && op == "GetHeads" && missing {
-			missing = false
-			y.sync(to)
-			for _, o := range y.Eng.OpenAll(to, y.Eng.VaultState(to).Triples()) {
-				if plainOf(o.Rev).Title == "f" {
-					y.revise(to, logs.ID(o.Rev.Header.Item), toTrash)
+	// The head with the trash, or the one that brings the original back, is not read back.
+	for _, unread := range []int{2, 3} {
+		x := w.snapshot(false, to)
+		y := x.w.desk(sync.NewMemStore(), true, to)
+		heads, read := 0, 0
+		x.link.hook = func(op string) error {
+			if op == "PutHead" {
+				heads++
+			}
+			if op != "GetHeads" || heads <= read || heads < 2 {
+				return nil
+			}
+			if read = heads; heads == 2 {
+				y.sync(to)
+				for _, o := range y.Eng.OpenAll(to, y.Eng.VaultState(to).Triples()) {
+					if plainOf(o.Rev).Title == "f" {
+						y.revise(to, logs.ID(o.Rev.Header.Item), toTrash)
+					}
 				}
 			}
-			return errInjected
+			if heads == unread {
+				return errInjected
+			}
+			return nil
 		}
-		return nil
+		x.want(x.step(pv, to, true, id), "source", ErrSavedUnread)
+		x.link.hook = nil
+		x.wantLive(pv, "Mail f+5")
 	}
-	x.want(x.step(pv, to, true, id), "source", ErrSavedUnread)
-	x.link.hook = nil
-	x.wantLive(pv, "Mail f+5")
 }
 
 // sharedDesk is the phone with its own state, which knows the vault that bob shares with it.

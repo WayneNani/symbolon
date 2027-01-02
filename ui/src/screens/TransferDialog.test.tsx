@@ -252,6 +252,7 @@ describe('TransferDialog', () => {
       /^Die Kopie ist fertig, das Original/,
       '1 Eintrag liegt wahrscheinlich schon in „Haushalt“',
       '3 Einträge liegen nicht mehr am alten Ort',
+      'Sieh auch im Papierkorb nach.',
     ]) {
       expect(screen.getByText(text)).toBeTruthy();
     }
@@ -318,6 +319,16 @@ describe('TransferDialog', () => {
     expect(screen.queryByText(/noch nichts übertragen/)).toBeNull();
     await user.click(button('Abbrechen'));
     expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('believes a retry that went through and says that the copy is gone', async () => {
+    const { user, backend } = await open([/^Bank/]);
+    await choose(user, /^Haushalt/);
+    answers(backend, { items: [moved('bank', 'both', true)], code: 'unavailable' }, { items: [moved('bank', 'source')] });
+    await user.click(button('Nach „Haushalt“ verschieben'));
+    await user.click(await screen.findByRole('button', { name: 'Erneut versuchen' }));
+    expect(await has('1 Eintrag liegt noch am alten Ort')).toBeTruthy();
+    expect(screen.queryByText('1 Eintrag liegt jetzt in beiden Tresoren')).toBeNull();
   });
 
   it('asks for another vault when the chosen one is gone, and says what is where', async () => {

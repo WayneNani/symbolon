@@ -92,6 +92,7 @@ export const deTransfer = {
   'transfer.unknown.body': 'Die Antwort des Servers kam nicht an. Sieh dort nach.',
   'transfer.gone.one': '{count} Eintrag liegt nicht mehr am alten Ort',
   'transfer.gone.other': '{count} Einträge liegen nicht mehr am alten Ort',
+  'transfer.gone.body': 'Sieh auch im Papierkorb nach.',
   'transfer.rest.one': '{count} Eintrag liegt noch am alten Ort',
   'transfer.rest.other': '{count} Einträge liegen noch am alten Ort',
   'transfer.full': 'Der Speicher auf dem Server ist voll. Leere zuerst den Papierkorb.',

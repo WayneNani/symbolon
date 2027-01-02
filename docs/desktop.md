@@ -569,7 +569,7 @@ die Liste zeigt: Was eine Suche oder ein anderer Filter ausblendet, ist abgewäh
   einem Tresor, dessen Organisation keine Kopien erlaubt. Aus einem nur lesbaren Tresor geht nur Kopieren.
 - **Nach dem Verschieben** sieht die App noch einmal nach, ob die Kopie im neuen Tresor liegt, und holt sonst das Original aus dem
   Papierkorb zurück: Verschiebt ein anderes Gerät denselben Eintrag gerade in die Gegenrichtung, ginge er sonst verloren. Endet
-  die App genau dazwischen, unterbleibt das; dann liegt der Eintrag noch 30 Tage in beiden Papierkörben.
+  oder sperrt die App genau dazwischen, unterbleibt das; dann liegt der Eintrag noch 30 Tage in beiden Papierkörben.
 - **Während es läuft**, hört „Anhalten“ nach dem laufenden Schritt auf (höchstens 100 Einträge). Danach steht da, was wo liegt;
   „Erneut versuchen“ gibt es nur, wo keine zweite Kopie entstehen kann. Sperrt die App dazwischen, steht auf dem Sperrbildschirm
   ein fester Hinweis ohne Namen.

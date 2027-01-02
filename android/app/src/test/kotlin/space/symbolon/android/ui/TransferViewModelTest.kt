@@ -301,6 +301,7 @@ class TransferViewModelTest {
         assertEquals(emptyList<String>(), transfer.open)
         assertFalse(transfer.result!!.retry)
         assertEquals(listOf("1 Eintrag ist jetzt in „Haushalt“", "2 Einträge liegen nicht mehr am alten Ort"), notes())
+        assertTrue(TransferTexts.outcome(transfer).last().text.endsWith("\nSieh auch im Papierkorb nach."))
     }
 
     /** A retry that fails before it writes, or has to ask again, does not make the app forget the copy of the first try. */
@@ -321,6 +322,24 @@ class TransferViewModelTest {
             go { back() }
             if (state.item == null) go { open("v:1") }
         }
+    }
+
+    /** A retry that went through is believed: here the copy is gone, and the original is the last one. */
+    @Test
+    fun aRetryThatWentThroughIsBelieved() = test {
+        go { open("v:1") }
+        go { openTransfer() }
+        vm.chooseTarget("h")
+        b.answers += { TransferResult(listOf(item("v:1", "both", open = true)), "unavailable", true) }
+        b.answers += { TransferResult(listOf(item("v:1", "source", open = true)), "", true) }
+        go { startTransfer() }
+        go { retryTransfer() }
+        assertEquals(listOf("1 Eintrag liegt noch am alten Ort"), notes())
+    }
+
+    @Test
+    fun theReasonNeverSaysThatNothingWasSaved() {
+        for (c in ErrorCode.entries) assertFalse(c.code, "nichts gespeichert" in TransferTexts.broke(c))
     }
 
     /** The chosen vault is gone: the app asks for another one and still says what is in the first. */

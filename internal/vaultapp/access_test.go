@@ -150,7 +150,7 @@ func TestBreakGlassByApp(t *testing.T) {
 			t.Fatalf("in an emergency %q, want %q", got, want)
 		}
 	}
-	emergency("Bob")
+	emergency(x.app.s.personName(bob.acct()))
 
 	bob.request(t, v, access.ModeBreakGlass, "Ausfall")
 	x.synced(t)

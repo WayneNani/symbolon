@@ -207,8 +207,10 @@ private suspend fun AppViewModel.runSteps(a: AppViewModel.Action, target: Transf
         }
         if (!live) return
         for (i in last.items) {
-            // A step that did not get to an item says "source"; the copy of an earlier one is there all the same.
-            if (i.place != "source" || places[i.id]?.copied != true) places[i.id] = TransferState.Placed(i.place, i.open, target.name)
+            // A step that broke off says "source" also for an item it did not get to; the copy of an earlier one is there all the same.
+            if (last.code.isEmpty() || i.place != "source" || places[i.id]?.copied != true) {
+                places[i.id] = TransferState.Placed(i.place, i.open, target.name)
+            }
         }
         if (last.code.isNotEmpty()) break
         done += step.size

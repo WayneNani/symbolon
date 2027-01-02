@@ -1841,8 +1841,8 @@ class AppViewModel(
                 "Der lokale Zustand dieses Geräts fehlt. Es wurde nichts geändert. In der App Symbolon kannst du neu " +
                     "beginnen."
             ErrorCode.STATE_CHANGED ->
-                "Die Daten dieses Geräts wurden inzwischen geändert. Es wurde nichts gespeichert; bitte noch einmal " +
-                    "versuchen."
+                "Die Daten dieses Geräts wurden inzwischen geändert. Es wurde nichts gespeichert. Bitte versuche es " +
+                    "noch einmal."
             ErrorCode.STORAGE_FULL ->
                 "Der Speicherplatz für Einträge auf dem Server ist voll. Es wurde nichts gespeichert. Der Betreiber " +
                     "des Servers kann das Limit erhöhen; lösche sonst Einträge endgültig aus dem Papierkorb."

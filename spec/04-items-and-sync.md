@@ -651,8 +651,8 @@ is live in the source or in the target, except for the gap that MV-2 names.
   trash, most of all by moving it back, and then the content would be in two trashes until TR-3 purges both. If the copy is not
   live there any more, or the sync fails, the client writes the source live again (TR-2), only on top of its own revision, and
   asks the user again or reports the failure. Of two such moves the one that gets to its source last sees what the other did;
-  if both do, both items stay. The gap: if the app ends, or loses the connection, between the trash of the source and this
-  check, nobody makes it. Both items can then be restored by hand for 30 days.
+  if both do, both items stay. The gap: if the app ends, is locked or loses the connection between the trash of the source
+  and this check, nobody makes it. Both items can then be restored by hand for 30 days.
 - MV-3 (only what was copied): the source is trashed only at the revision that was copied, by its blob hash, checked again in
   every attempt. If the accepted revision is a later live one, the source stays and the user is told where the newer one is. A
   source that is trashed or purged by then needs nothing.

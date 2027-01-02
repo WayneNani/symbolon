@@ -81,8 +81,8 @@ export function TransferDialog({ items, vaults, onClose, onNewVault, onTrash, on
         result = { items: [], code, retry: true }; // nothing was tried
       }
       for (const { id, place, open } of result.items) {
-        // A step that did not get to an item says "source"; the copy of an earlier one is there all the same.
-        if (place !== 'source' || !copied(now.get(id))) {
+        // A step that broke off says "source" also for an item it did not get to; the copy of an earlier one is there all the same.
+        if (result.code === '' || place !== 'source' || !copied(now.get(id))) {
           now.set(id, { place, open, vault: target.name });
         }
       }
@@ -400,6 +400,7 @@ function outcome(
             newer: t('transfer.newer.body', { source: list(quoted(source)), vault }),
             both: t('transfer.both.body'),
             unknown: t('transfer.unknown.body'),
+            gone: t('transfer.gone.body'),
           } as Partial<Record<string, string>>;
           return (
             these.length > 0 && (

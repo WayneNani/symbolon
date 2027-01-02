@@ -170,7 +170,8 @@ func (s *session) transferTarget(to *vaultInfo, list []*entry, move bool) Transf
 	}
 	for _, r := range s.responders(to.id) {
 		if !slices.Contains(append(t.Shown, own.String()), r.AccountID) { // else a running access lets them in already
-			t.Emergency = append(t.Emergency, r.Name)
+			id, _ := parseID(r.AccountID)
+			t.Emergency = append(t.Emergency, s.personName(id))
 		}
 	}
 	for _, p := range vl.Active() {

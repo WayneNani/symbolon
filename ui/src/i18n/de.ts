@@ -175,7 +175,7 @@ export const de = {
     'Kein Gerät deines Kontos erwartet gerade eine Kopplung. Starte zuerst auf einem Gerät, das schon zu deinem Konto gehört, „Gerät hinzufügen“ (in der CLI: symbolon pair --accept) und dann hier die Kopplung innerhalb von 10 Minuten.',
   'error.state-missing':
     'Der lokale Zustand dieses Geräts fehlt. Eine wiederhergestellte Kopie der Datei „sync/state“ zählt wie bisher; sonst kannst du neu beginnen.',
-  'error.state-changed': 'Ein anderes Programm hat die Daten dieses Geräts geändert. Es wurde nichts gespeichert; bitte noch einmal versuchen.',
+  'error.state-changed': 'Ein anderes Programm hat die Daten dieses Geräts geändert. Es wurde nichts gespeichert. Bitte versuche es noch einmal.',
   'error.storage-full':
     'Der Speicherplatz für Einträge auf dem Server ist voll. Es wurde nichts gespeichert. Der Betreiber des Servers kann das Limit erhöhen; lösche sonst Einträge endgültig aus dem Papierkorb.',
   'error.not-stored':

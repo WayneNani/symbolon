@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/items"
@@ -19,6 +20,7 @@ type attachTransport struct {
 	failCommit bool
 	chunkErr   error             // GetChunk fails with this error
 	swap       map[uint64]uint64 // GetChunk serves chunk swap[i] for i
+	fetched    []uint64          // the chunks GetChunk was asked for
 }
 
 func (a *attachTransport) CommitAttachment(ctx context.Context, v, att logs.ID, n uint64) error {
@@ -32,6 +34,7 @@ func (a *attachTransport) GetChunk(ctx context.Context, v, att logs.ID, i uint64
 	if a.chunkErr != nil {
 		return nil, a.chunkErr
 	}
+	a.fetched = append(a.fetched, i)
 	if j, ok := a.swap[i]; ok {
 		i = j
 	}
@@ -119,6 +122,13 @@ func TestRule_MV5_Reader(t *testing.T) {
 		}
 		if got, err := read(); err != nil || !bytes.Equal(got, data) {
 			t.Fatalf("%d bytes: %d, %v", size, len(got), err)
+		}
+		want := []uint64{ref.Chunks - 1} // the last one first, and every one once
+		for i := range ref.Chunks - 1 {
+			want = append(want, i)
+		}
+		if !slices.Equal(tr.fetched, want) {
+			t.Errorf("%d bytes: fetched %v, want %v", size, tr.fetched, want)
 		}
 		for i := range ref.Chunks {
 			tr.swap = map[uint64]uint64{i: ref.Chunks}

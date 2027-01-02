@@ -21,6 +21,11 @@ describe('texts (properties)', () => {
     );
   });
 
+  it('say that nothing was saved in one sentence of its own, which the transfer leaves out', () => {
+    const errors = keys.filter((k) => k.startsWith('error.')).map((k) => de[k]);
+    expect(errors.filter((s) => s.replace(' Es wurde nichts gespeichert.', '').includes('nichts gespeichert'))).toEqual([]);
+  });
+
   it('name the count or the names in every plural text and leave no placeholder open', () => {
     fc.assert(
       fc.property(fc.constantFrom(...plurals), fc.nat(1000), text(10), (key, count, value) => {

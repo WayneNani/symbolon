@@ -105,6 +105,8 @@ type Plain struct {
 	Agent *AgentRecord `cbor:"agent,omitempty"`
 	// SignIn are the ways to sign in that are outside this login item (IT-16), signin.go.
 	SignIn []SignIn `cbor:"signin,omitempty"`
+	// Unchecked says that the author of the revision took over title and values that somebody else wrote (IT-18).
+	Unchecked bool `cbor:"unchecked,omitempty"`
 }
 
 // Field is a typed item field. Its value is display data only.
@@ -155,6 +157,7 @@ const (
 	keySSH
 	keyAgent
 	keySignIn
+	keyUnchecked
 )
 
 // typeSpec states which optional keys and field kinds a known type allows and which keys it requires.
@@ -166,13 +169,16 @@ type typeSpec struct {
 
 var commonKinds = []string{KindText, KindHidden, KindEmail, KindPhone, KindDate}
 
-const docKeys = keyTitle | keyFields | keyNotes | keyTags | keyAttachments | keyTrashed
+const (
+	stateKeys = keyTrashed | keyUnchecked
+	docKeys   = keyTitle | keyFields | keyNotes | keyTags | keyAttachments | stateKeys
+)
 
 var typeSpecs = map[string]typeSpec{
 	TypeLogin: {allowed: docKeys | keyURLs | keyTOTP | keyPasskey | keyPwChanged | keySignIn,
 		kinds: append([]string{KindUsername, KindPassword, KindPIN}, commonKinds...)},
 	TypeNote: {allowed: docKeys, kinds: commonKinds},
-	TypeTOTP: {allowed: keyTitle | keyURLs | keyNotes | keyTags | keyTOTP | keyTrashed, required: keyTOTP},
+	TypeTOTP: {allowed: keyTitle | keyURLs | keyNotes | keyTags | keyTOTP | stateKeys, required: keyTOTP},
 	TypeCard: {allowed: docKeys,
 		kinds: append([]string{KindCardHolder, KindCardNumber, KindCardExpiry, KindCardCVV, KindPIN}, commonKinds...)},
 	TypeIdentity: {allowed: docKeys,
@@ -181,7 +187,7 @@ var typeSpecs = map[string]typeSpec{
 		kinds: append([]string{KindSSHPrivateKey, KindSSHPublicKey, KindPassphrase}, commonKinds...)},
 	TypeAPIKey: {allowed: docKeys | keyURLs,
 		kinds: append([]string{KindAPIKey, KindAPISecret, KindUsername}, commonKinds...)},
-	TypeFile:      {allowed: keyTitle | keyNotes | keyTags | keyAttachments | keyTrashed, required: keyAttachments},
+	TypeFile:      {allowed: keyTitle | keyNotes | keyTags | keyAttachments | stateKeys, required: keyAttachments},
 	TypeAgent:     {allowed: keyTitle | keyNotes | keyTags | keyTrashed | keyAgent, required: keyTitle | keyAgent},
 	TypeTombstone: {},
 }
@@ -213,6 +219,14 @@ func (p *Plain) IsTombstone() bool { return p.Type == TypeTombstone }
 func (p *Plain) StampPassword(old *Plain, now uint64) {
 	if p.Type == TypeLogin && !slices.Equal(old.passwords(), p.passwords()) {
 		p.PwChanged = now
+	}
+}
+
+// TakenFrom marks p, which takes over title or values of rev, as unchecked if account did not check them there (IT-18).
+// Agent records and tombstones have no mark.
+func (p *Plain) TakenFrom(rev *Revision, account ID) {
+	if !rev.CheckedBy(account) {
+		p.Unchecked = typeSpecs[p.Type].allowed&keyUnchecked != 0
 	}
 }
 
@@ -255,6 +269,7 @@ func (p *Plain) present() keySet {
 	s |= flag(p.SSH != nil, keySSH)
 	s |= flag(p.Agent != nil, keyAgent)
 	s |= flag(len(p.SignIn) > 0, keySignIn)
+	s |= flag(p.Unchecked, keyUnchecked)
 	return s
 }
 

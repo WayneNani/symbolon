@@ -59,7 +59,7 @@ func (s *session) restoreVersion(ctx context.Context, id string, rev uint64) err
 		return err
 	}
 	now := s.app.now()
-	return s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+	return s.writeChecked(ctx, e.vault, e.item, e.rev.Triple(), func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		if cur.Header.Rev != seen {
 			return nil, errChanged // another device wrote in between: the user restores against what they saw
 		}
@@ -70,6 +70,7 @@ func (s *session) restoreVersion(ctx context.Context, id string, rev uint64) err
 		q := *p
 		q.Attachments, q.PwChanged = carried, e.plain.PwChanged
 		q.StampPassword(e.plain, now)
+		q.TakenFrom(old, items.ID(s.d.Log().Account()))
 		return &q, devicelayer.Restore(&q)
 	})
 }

@@ -292,7 +292,7 @@ ImportTypeCount {type: string, count: number}
 InvitationView {id: string, state: string, account: *string, accountId: *string}
 ItemAutoType {sequence: string, custom: bool}
 ItemDetail {id: string, vaultId: string, type: *string, title: string, urls: []string, fields: []FieldView, notes: *string, tags: []string, totp: *TotpView, passkey: *PasskeyView, signIn: []SignInWay, attachments: []AttachmentView, favorite: bool, sharing: SharingState, versions: number, lastModified: Modification}
-ItemDraft {type: string, title: string, urls: []string, fields: []DraftField, notes: string, tags: []string, signIn: []SignInWay, totpSecret: *string}
+ItemDraft {type: string, title: string, urls: []string, fields: []DraftField, notes: string, tags: []string, signIn: []SignInWay, totpSecret: *string, versions: number}
 ItemHistory {versions: []VersionSummary, withheld: bool}
 ItemSummary {id: string, vaultId: string, type: *string, title: string, subtitle: string, badges: []string, favorite: bool, copyFieldId: *string}
 KeptItem {id: string, title: string, code: string}

@@ -185,10 +185,15 @@ func (x *device) writeItem(ctx context.Context, vault, item logs.ID, p *items.Pl
 
 // writeItemWith writes a new revision of item in vault (devicelayer.Session.WriteItem).
 func (x *device) writeItemWith(ctx context.Context, vault, item logs.ID, build devicelayer.Build) error {
+	return x.writeChecked(ctx, vault, item, items.Triple{}, build)
+}
+
+// writeChecked is writeItemWith with devicelayer.Session.WriteChecked.
+func (x *device) writeChecked(ctx context.Context, vault, item logs.ID, seen items.Triple, build devicelayer.Build) error {
 	if err := x.writable(); err != nil {
 		return err
 	}
-	return x.layer().WriteItem(ctx, vault, item, build)
+	return x.layer().WriteChecked(ctx, vault, item, seen, build)
 }
 
 // cmdVault manages vaults: create [--shared] [--org O] NAME, list, audit NAME (privacy_cmds.go).

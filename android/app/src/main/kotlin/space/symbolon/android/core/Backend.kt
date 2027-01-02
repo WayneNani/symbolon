@@ -541,7 +541,7 @@ data class AgentSecretInfo(
     fun withHosts(hosts: List<String>): AgentSecretInfo = copy(destination = hosts.joinToString(", "))
 }
 
-/** An item an agent may be allowed to ask for. [foreign]: somebody else changed it last, so no agent gets it (AG-9). */
+/** An item an agent may be allowed to ask for. [foreign]: somebody else wrote it, and the user did not check it (AG-9). */
 @Serializable
 data class AgentChoice(
     val itemId: String,
@@ -1327,7 +1327,10 @@ class DraftField(val id: String?, val kind: String, val label: String = "", val 
     override fun toString(): String = "DraftField($kind, redacted)"
 }
 
-/** The input of create and update; [totpSecret] null keeps the stored secret, "" removes it. */
+/**
+ * The input of create and update; [totpSecret] null keeps the stored secret, "" removes it. [versions] is that of the
+ * [ItemDetail] that the editor showed: then title and values count as checked (04 IT-18).
+ */
 @Serializable
 class ItemDraft(
     val type: String,
@@ -1338,6 +1341,7 @@ class ItemDraft(
     val fields: List<DraftField>,
     val totpSecret: String?,
     val signIn: List<SignInWay> = emptyList(),
+    val versions: Long = 0,
 ) {
     override fun toString(): String = "ItemDraft($type, redacted)"
 }
@@ -1609,6 +1613,7 @@ data class ItemDetail(
     val attachments: List<AttachmentInfo> = emptyList(),
     val signIn: List<SignInWay> = emptyList(),
     val favorite: Boolean = false,
+    val versions: Long = 0,
 )
 
 @Serializable

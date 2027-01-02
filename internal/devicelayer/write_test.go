@@ -26,7 +26,7 @@ func note(title string) Build {
 
 // tryPut is one attempt of a write into v.
 func (w *world) tryPut(v logs.ID) error {
-	return w.session().put(w.ctx, v, []change{{logs.NewID(), note("written")}})
+	return w.session().put(w.ctx, v, []change{{item: logs.NewID(), build: note("written")}})
 }
 
 // sleeper records the waits of a session and runs a step in each.
@@ -268,7 +268,7 @@ func TestWriteItem(t *testing.T) {
 	if err := s.WriteItem(w.ctx, pv, logs.NewID(), invalid); !errors.Is(err, items.ErrInvalid) {
 		t.Errorf("seal: %v", err)
 	}
-	if err := s.put(w.ctx, pv, []change{{item, note("a")}, {item, note("b")}}); !errors.Is(err, items.ErrInvalid) {
+	if err := s.put(w.ctx, pv, []change{{item: item, build: note("a")}, {item: item, build: note("b")}}); !errors.Is(err, items.ErrInvalid) {
 		t.Errorf("one item twice in a head: %v", err)
 	}
 	if got := w.titles(pv); got != n {
@@ -277,7 +277,7 @@ func TestWriteItem(t *testing.T) {
 	// An accepted revision whose blob this device does not hold (restored from the state, not synced in this run).
 	w.reopen()
 	upload := func(*items.RevisionKey, *items.Revision) (*items.Plain, error) { return nil, errInjected }
-	if err := w.session().put(w.ctx, pv, []change{{logs.NewID(), upload}}); !errors.Is(err, sync.ErrNoKey) {
+	if err := w.session().put(w.ctx, pv, []change{{item: logs.NewID(), build: upload}}); !errors.Is(err, sync.ErrNoKey) {
 		t.Errorf("built without the vault key: %v", err)
 	}
 	if _, err := w.session().seal(w.ctx, pv, nil); !errors.Is(err, sync.ErrNoKey) {
@@ -285,7 +285,7 @@ func TestWriteItem(t *testing.T) {
 	}
 	_, err := w.eng.LoadKeyring(w.ctx, w.d)
 	must(t, err)
-	if err := w.session().put(w.ctx, pv, []change{{item, note("three")}}); err == nil {
+	if err := w.session().put(w.ctx, pv, []change{{item: item, build: note("three")}}); err == nil {
 		t.Error("written on a revision that does not open")
 	}
 }

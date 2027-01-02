@@ -17,7 +17,12 @@ import (
 
 // write seals a new revision of an item and writes a head (devicelayer.Session.WriteItem).
 func (s *session) write(ctx context.Context, vault, item logs.ID, build devicelayer.Build) error {
-	return s.writeTo(vault, func(l *devicelayer.Session) error { return l.WriteItem(ctx, vault, item, build) })
+	return s.writeChecked(ctx, vault, item, items.Triple{}, build)
+}
+
+// writeChecked is write with devicelayer.Session.WriteChecked.
+func (s *session) writeChecked(ctx context.Context, vault, item logs.ID, seen items.Triple, build devicelayer.Build) error {
+	return s.writeTo(vault, func(l *devicelayer.Session) error { return l.WriteChecked(ctx, vault, item, seen, build) })
 }
 
 // writeTo runs fn, which changes an item of a vault. The index is rebuilt afterwards; a vault that turned out to take no changes
@@ -131,7 +136,7 @@ func (s *session) update(ctx context.Context, id string, d ItemDraft) error {
 		return err
 	}
 	seen := e.rev.Header.Rev
-	return s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+	build := func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		if cur == nil {
 			return nil, errChanged
 		}
@@ -149,7 +154,12 @@ func (s *session) update(ctx context.Context, id string, d ItemDraft) error {
 		p.PwChanged, p.Attachments = old.PwChanged, old.Attachments
 		p.StampPassword(old, s.app.now())
 		return p, nil
-	})
+	}
+	var checked items.Triple
+	if d.Versions == seen+1 {
+		checked = e.rev.Triple()
+	}
+	return s.writeChecked(ctx, e.vault, e.item, checked, build)
 }
 
 // lost returns the entry of an item that the user opened in a vault which this session does not read any more, or nil
@@ -216,6 +226,9 @@ func (s *session) copyOf(id string, d ItemDraft) (*items.Plain, error) {
 	}
 	p.PwChanged = e.plain.PwChanged
 	p.StampPassword(e.plain, s.app.now())
+	if d.Versions != e.rev.Header.Rev+1 { // not what the editor showed
+		p.TakenFrom(e.rev, items.ID(s.d.Log().Account()))
+	}
 	return p, nil
 }
 

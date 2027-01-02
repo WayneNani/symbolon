@@ -1321,7 +1321,7 @@ signature = Sign(authority, "account-delete", DeleteAccount)
   {secret, ?algorithm, ?digits, ?period, ?issuer, ?account}, ?passkey: {credential_id, rp_id, user_handle,
   ?user_name, private_key, ?counter}, ?tags, ?attachments: [{id, name, media_type, length, ?data}], ?ssh: {?confirm,
   ?hosts: [{key, ?ca}], ?namespaces}, ?agent: {id, kid, ?expires, secrets: [{handle, item, ?field, hosts, ?plain,
-  ?window}]}, ?trashed, ?pw_changed}` (the keys of `Plain`, 04 §1.1; a plaintext outside the schema has `type:
+  ?window}]}, ?trashed, ?pw_changed}` (the keys of `Plain` but `unchecked`, 04 §1.1; a plaintext outside the schema has `type:
   "unsupported"` and only `rev`, IT-13). Ids are lowercase hex; byte strings (passkey values, SSH host keys, agent
   `kid`, attachment `data`) unpadded base64url; TOTP secrets base32 without padding. `format` is the first key, so
   that the importer recognises the file (11 IE-2). Version 2 readers reject other versions and unknown keys at every

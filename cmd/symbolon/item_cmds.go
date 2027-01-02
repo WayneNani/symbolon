@@ -556,8 +556,9 @@ func itemEdit(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	now := e.clock()
+	seen, _ := x.eng.VaultState(vault).Lookup(items.ID(id)) // p is its content
 	var title string
-	err = x.writeItemWith(ctx, vault, id, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+	err = x.writeChecked(ctx, vault, id, seen, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		cp, err := currentPlain(cur)
 		if err != nil {
 			return nil, err
@@ -567,6 +568,7 @@ func itemEdit(ctx context.Context, e *env, args []string) error {
 			return nil, err
 		}
 		q.StampPassword(cp, now)
+		q.Unchecked = false // the edit is the check of what the user saw (04 IT-18)
 		title = q.Title
 		return carryAttachments(k, cur, q)
 	})

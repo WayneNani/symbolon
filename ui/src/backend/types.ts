@@ -459,6 +459,8 @@ export interface ItemDraft {
   signIn: SignInWay[];
   /** Base32 TOTP secret. undefined keeps the stored secret (or none). */
   totpSecret: string | undefined;
+  /** `ItemDetail.versions` of what the editor showed: then title and values count as checked (04 IT-18). */
+  versions?: number;
 }
 
 /** Problems of a password (spec/10 §3–§5): they count towards the exit code of `symbolon health` as well. */

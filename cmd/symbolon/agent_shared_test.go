@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // registerAgent lets a new machine wait in 'machine init' under the name machine while c registers it with args; it
@@ -52,7 +54,7 @@ func TestAgentInSharedVault(t *testing.T) {
 		want string
 		args []string
 	}{
-		{"last written by another account", []string{"--vault", "ci", "--secret", "t=bobs@api.example.org+plain"}},
+		{"was written by another account", []string{"--vault", "ci", "--secret", "t=bobs@api.example.org+plain"}},
 		{"may only read readonly", []string{"--vault", "readonly", "--secret", "t=token@api.example.org+plain"}},
 		{"no item", []string{"--vault", "ci", "--secret", "t=nothing@api.example.org"}},
 	} {
@@ -64,6 +66,28 @@ func TestAgentInSharedVault(t *testing.T) {
 	if len(w.mbundles) != 0 {
 		t.Fatal("a refused agent has a machine")
 	}
+	// Only 'item edit' checks what bob wrote (04 IT-18).
+	checked := func(want bool) {
+		t.Helper()
+		x := openDeviceForTest(t, a)
+		v, err := x.resolveVault("ci")
+		noErr(t, err)
+		id, _, err := x.findItem(v, "bobs")
+		noErr(t, err)
+		if _, err := x.layer().CheckAgentSecret(v, items.AgentSecret{Item: items.ID(id)}); errors.Is(err, devicelayer.ErrSecretAuthor) == want {
+			t.Errorf("checked %v: %v", !want, err)
+		}
+	}
+	a.must("", "item", "rm", "bobs", "--vault", "ci")
+	a.must("", "trash", "restore", "bobs", "--vault", "ci")
+	checked(false)
+	a.must("", "item", "edit", "bobs", "--vault", "ci", "--tag", "seen")
+	checked(true)
+	a.must("", "item", "restore", "bobs", "--rev", "0", "--vault", "ci")
+	checked(false)
+	b.must("", "item", "edit", "bobs", "--vault", "ci", "--tag", "changed")
+	a.must("", "item", "restore", "bobs", "--rev", "3", "--vault", "ci") // what alice saved
+	checked(true)
 
 	m, r := registerAgent(t, w, a, "runner", "--vault", "ci", "--name", "bot", "--secret", "t=token@api.example.org+plain")
 	if r.code != 0 {

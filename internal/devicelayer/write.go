@@ -68,16 +68,24 @@ const headItems = 100
 // for a new item). It is called again after a lost race.
 type Build func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error)
 
-// change is one item of a head to write.
+// change is one item of a head to write. seen is the revision on which build answers for the mark of 04 IT-18, if any.
 type change struct {
 	item  logs.ID
 	build Build
+	seen  items.Triple
 }
 
 // WriteItem seals a new revision of item in vault and writes a head, on what this device synced last: the server refuses a
 // head that does not follow the last one, or that contradicts an entry of the vault log (04 SY-3, SY-10).
 func (s *Session) WriteItem(ctx context.Context, vault, item logs.ID, build Build) error {
-	return s.write(ctx, vault, func() error { return s.put(ctx, vault, []change{{item, build}}) })
+	return s.WriteChecked(ctx, vault, item, items.Triple{}, build)
+}
+
+// WriteChecked is WriteItem for a build that takes nothing from the revision seen without a check, and says itself what is
+// unchecked (04 IT-18): the user saved what the editor showed of seen, or replaces all of it by an older version. On top of any
+// other revision it is WriteItem. Everything else belongs to WriteItem, which marks by itself.
+func (s *Session) WriteChecked(ctx context.Context, vault, item logs.ID, seen items.Triple, build Build) error {
+	return s.write(ctx, vault, func() error { return s.put(ctx, vault, []change{{item, build, seen}}) })
 }
 
 // WriteRecord writes the next revision of a record of the personal vault (04 IT-15). next looks the record up in the accepted
@@ -89,7 +97,7 @@ func (s *Session) WriteRecord(ctx context.Context, next func() (logs.ID, *items.
 		if p == nil {
 			return err
 		}
-		return s.put(ctx, s.Personal(), []change{{item, func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
+		return s.put(ctx, s.Personal(), []change{{item: item, build: func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
 			return p, nil
 		}}})
 	})
@@ -104,7 +112,7 @@ func (s *Session) WriteImport(ctx context.Context, conn sync.AttachmentTransport
 		if err := unread.Next(s.write(ctx, vault, func() error {
 			changes := make([]change, 0, len(batch))
 			for _, it := range batch {
-				changes = append(changes, change{logs.NewID(), imported(ctx, conn, vault, it, now)})
+				changes = append(changes, change{item: logs.NewID(), build: imported(ctx, conn, vault, it, now)})
 			}
 			return s.put(ctx, vault, changes)
 		})); err != nil {
@@ -209,6 +217,9 @@ func (s *Session) build(vault logs.ID, changes []change) ([]built, error) {
 		p, err := c.build(k, cur)
 		if err != nil {
 			return nil, err
+		}
+		if cur != nil && cur.Triple() != c.seen {
+			p.TakenFrom(cur, items.ID(s.D.Log().Account()))
 		}
 		list = append(list, built{k, p})
 	}

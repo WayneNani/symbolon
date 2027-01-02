@@ -32,7 +32,7 @@ func (s *Session) Trash(ctx context.Context, vault logs.ID, list []logs.ID, now 
 			if errors.Is(err, sync.ErrNotFound) || !live(plainOf(rev)) {
 				continue
 			}
-			changes = append(changes, change{id, trashed(now)})
+			changes = append(changes, change{item: id, build: trashed(now)})
 		}
 		if len(changes) == 0 {
 			return nil
@@ -78,7 +78,7 @@ func (s *Session) bury(ctx context.Context, conn Purger, vault logs.ID, list []i
 	revs := make([]uint64, len(list))
 	changes := make([]change, 0, len(list))
 	for i, it := range list {
-		changes = append(changes, change{logs.ID(it.Item), func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+		changes = append(changes, change{item: logs.ID(it.Item), build: func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 			if cur == nil || cur.Triple() != it {
 				return nil, ErrItemChanged
 			}

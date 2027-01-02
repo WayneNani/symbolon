@@ -21,7 +21,7 @@ object AgentTexts {
 
     const val PICK = "Eintrag auswählen"
     const val PICK_EMPTY = "In diesem Tresor ist nichts, was ein Agent benutzen kann."
-    const val FOREIGN = "Zuletzt von jemand anderem geändert. Speichere ihn selbst neu, dann geht es."
+    const val FOREIGN = "Inhalt von jemand anderem. Sieh dir den Wert an, dann unter „Bearbeiten“ speichern."
 
     const val HOSTS = "Nur für diese Adressen"
     const val ADD_HOST = "Adresse hinzufügen"
@@ -42,8 +42,8 @@ object AgentTexts {
     const val REMOVE = "Zugriff entfernen"
     const val LAST = "Das ist sein letzter Zugriff. Wenn der Agent nichts mehr dürfen soll, widerrufe ihn."
 
-    const val STUCK = "Der Eintrag fehlt oder wurde zuletzt von jemand anderem geändert. Der Agent bekommt ihn gerade nicht. " +
-        "Hast du den Eintrag noch, speichere ihn selbst neu."
+    const val STUCK = "Der Eintrag fehlt oder hat Inhalt von jemand anderem. Der Agent bekommt ihn gerade nicht. " +
+        "Hast du den Eintrag noch: Sieh dir den Wert an, dann unter „Bearbeiten“ speichern."
     const val BROKER = "Der Zugang kommt von einem Broker und gilt nur auf Zeit. Was die Rolle darf, legst du im Broker fest."
 
     const val CHANGED = "Nicht gespeichert: Der Agent wurde inzwischen geändert. Hier siehst du den neuen Stand."

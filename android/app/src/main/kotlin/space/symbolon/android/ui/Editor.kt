@@ -142,7 +142,7 @@ data class EditorState(
         }
         val name = if (title == stored?.title) title else title.trim()
         return Result.Ok(ItemDraft(type, name, notes, urlList, parseTags(tags, stored?.tags.orEmpty()), draftFields,
-            secret, if (type == "login") signIn else emptyList()))
+            secret, if (type == "login") signIn else emptyList(), stored?.versions ?: 0L))
     }
 
     sealed interface Result {

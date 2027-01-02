@@ -155,7 +155,7 @@ export interface AgentChoice {
   fields: { name: string; short: boolean }[];
   /** The item can give one-time codes. */
   totp: boolean;
-  /** Another account wrote the item last: an agent gets it only after this account saved it again (AG-9). */
+  /** Another account wrote the item: an agent gets it only after this account saved it in the editor (AG-9). */
   foreign: boolean;
   /** The broker of role, and what tells brokers apart (vault and start of the fingerprint); empty for an item. */
   brokerId: string;

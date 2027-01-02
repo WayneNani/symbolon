@@ -202,6 +202,7 @@ function EditorForm({ mode, vaults, tags: tagNames, places, onSaved, onUnread }:
       tags: parseTags(tags, storedTags),
       signIn: type === 'login' ? signIn : [],
       totpSecret,
+      versions: editing?.versions ?? 0,
     };
   };
 

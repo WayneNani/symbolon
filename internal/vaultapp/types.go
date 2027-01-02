@@ -256,6 +256,9 @@ type ItemDraft struct {
 	Tags       []string     `json:"tags"`
 	SignIn     []SignInWay  `json:"signIn"`
 	TotpSecret *string      `json:"totpSecret"`
+	// Versions is ItemDetail.Versions of what the editor showed: then the user checked title and values (04 IT-18). 0 in a draft
+	// that no editor made.
+	Versions uint64 `json:"versions"`
 }
 
 // SecurityFinding is one finding of the security report.

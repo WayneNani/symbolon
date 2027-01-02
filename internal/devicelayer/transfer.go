@@ -320,7 +320,7 @@ func (r *transfer) choose(ctx context.Context) (changes []change, of []int, err 
 			there = slices.Delete(there, j, j+1) // for one item only
 			continue
 		}
-		changes, of = append(changes, change{logs.NewID(), r.copyOf(ctx, rev, p)}), append(of, i)
+		changes, of = append(changes, change{item: logs.NewID(), build: r.copyOf(ctx, rev, p)}), append(of, i)
 	}
 	return changes, of, nil
 }
@@ -349,6 +349,7 @@ func (r *transfer) copyOf(ctx context.Context, rev *items.Revision, p *items.Pla
 			return sourceReader{src}, nil
 		}})
 	}
+	p.TakenFrom(rev, items.ID(r.D.Log().Account()))
 	return withFiles(ctx, r.Chunks, r.To, *p, files)
 }
 
@@ -393,7 +394,7 @@ func (r *transfer) trash(ctx context.Context) (done []int, err error) {
 			}
 			continue
 		}
-		changes = append(changes, change{o.Item, trashed(r.Now)})
+		changes = append(changes, change{item: o.Item, build: trashed(r.Now)})
 		done = append(done, i)
 	}
 	if len(changes) == 0 {
@@ -440,7 +441,7 @@ func (r *transfer) confirm(ctx context.Context, done []int) error {
 				return sync.ErrConflict // the head with the trash was not read back
 			case t.Rev == r.source[i].Rev+1: // as this step left it
 				restored := revised(func(p *items.Plain) { p.Trashed = 0 })
-				changes, back = append(changes, change{r.out[i].Item, restored}), append(back, i)
+				changes, back = append(changes, change{item: r.out[i].Item, build: restored}), append(back, i)
 			case r.holds(r.From, r.out[i].Item): // somebody else was first
 				back = append(back, i)
 			}

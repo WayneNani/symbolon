@@ -59,7 +59,7 @@ describe('ItemEditor (properties)', () => {
     await fc.assert(
       fc.asyncProperty(item, async (detail) => {
         expect(await save(detail, () => undefined)).toEqual({
-          type: detail.type, title: detail.title, urls: detail.urls, tags: detail.tags, signIn: detail.signIn, notes: detail.notes ?? '', totpSecret: undefined,
+          type: detail.type, title: detail.title, urls: detail.urls, tags: detail.tags, signIn: detail.signIn, notes: detail.notes ?? '', totpSecret: undefined, versions: detail.versions,
           fields: detail.fields.map((f) => ({ id: f.id, kind: f.kind, label: f.label, value: f.concealed ? undefined : f.value })),
         });
       }),

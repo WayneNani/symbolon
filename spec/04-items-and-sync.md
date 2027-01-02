@@ -22,7 +22,7 @@ Header = {
 }
 Plain  = CBOR({ type: text, ?title: text, ?urls: [text], ?fields: [Field], ?notes: text, ?totp: map,
                 ?passkey: map, ?tags: [text], ?attachments: [AttachmentRef], ?trashed: uint, ?pw_changed: uint,
-                ?signin: [map] })
+                ?signin: [map], ?unchecked: true })
 Blob   = {
   header:     Header,
   wrapped_ik: bytes,                        # Wrap(TK_epoch, "ik", {vault, item, rev, epoch, ik_kid}, IK)
@@ -39,7 +39,8 @@ Plain         = { type: text, ?title: text, ?urls: [text], ?fields: [Field], ?no
                   ?passkey: Passkey, ?tags: [text], ?attachments: [AttachmentRef], ?ssh: SSHRules, ?agent: AgentRecord,
                   ?trashed: uint,                                 # Unix seconds when moved to the trash (§5)
                   ?pw_changed: uint,                              # Unix seconds of the last password change (IT-14)
-                  ?signin: [SignIn] }                             # ways to sign in outside the item (IT-16)
+                  ?signin: [SignIn],                              # ways to sign in outside the item (IT-16)
+                  ?unchecked: true }                              # content that the author only took over (IT-18)
 Field         = { kind: text, ?label: text, value: text }
 SignIn        = { kind: "security-key" | "passkey" | "totp" | "push" | "phone" | "email" | "codes" | "other", ?where: text }
 TOTP          = { secret: bytes, ?algorithm: "SHA1" | "SHA256" | "SHA512", ?digits: 6 | 7 | 8, ?period: uint,
@@ -71,6 +72,8 @@ AgentSecret   = { handle: text, item: id, ?field: text, hosts: [text], ?plain: t
 | `file` | title, notes, tags, attachments, trashed | attachments | – |
 | `agent` | title, notes, tags, trashed, agent | title, agent | – (no fields; 23 AG-4) |
 | `tombstone` | none (IT-7) | – | – |
+
+  Every type but `agent` and `tombstone` also allows `unchecked` (IT-18).
 
 - IT-12 (limits, bytes or elements): `type` and field `kind` ≤ 255, `title` ≤ 1024, `urls` ≤ 64 of ≤ 2048 each,
   `fields` ≤ 256 (`label` ≤ 256, `value` ≤ 64 KiB), `notes` bounded by the plaintext limit (IT-2), `tags` ≤ 64 of
@@ -110,6 +113,22 @@ AgentSecret   = { handle: text, item: id, ?field: text, hosts: [text], ?plain: t
   stay and are not shown, ids in the trash stay as well. A record with this tag in any other vault is ignored. So every device of the
   account has the favourites, no other member of a shared vault sees them, and marking one needs no right in its vault. The server
   learns that one item of the personal vault changes often, and from its size class (IT-2) roughly how many favourites there are.
+- IT-18 (checked content): the author of a revision is who wrote it, not always who wrote its content. `unchecked` in a
+  revision says that its author took over title or values that another account wrote, or that were `unchecked` already,
+  without checking them. So an account has checked a revision if it is its author and the mark is absent; the mark in a
+  revision of another account says nothing. Only 23 AG-9 uses it.
+  A check is that the user saves the item in the editor (app, `item edit`), changed or not, on the revision that the editor
+  was opened with: that is a decision about this one item, whose values the user can reveal before (`item get --reveal`). If
+  another revision came in between, it is none. Every other write on a revision that the account has not checked sets the
+  mark: trash and restore (TR-1, TR-2), also the restore that a move makes on its own (MV-2), attachments, ways to sign in,
+  and a password that the browser or autofill updates. Restoring an older version replaces all of the content, so only that
+  version counts: one that the account had checked is not marked, any other is (HI-8). A move or copy (MV-1) of unchecked
+  content is marked: there the user agrees to the readers and sees no value. The writer sets the mark in one place for all
+  writes, so a new kind of write is no check unless it says so. A personal copy of a draft (05 RV-9) is a check under the same
+  condition as saving it. The mark can be there without need, as when another member only moved the item to the trash; then the
+  user saves the item once more. New items are the user's own content, also those of an import, and answers to a request link,
+  which the user accepts one by one (18); exports do not carry the mark. A new vault key re-encrypts no item (HI-5).
+  The mark is inside the ciphertext: the members of the vault can read it, the server cannot. `Diff` (HI-6) does not list it.
 - Still missing (OI-21 remainder): the pin item type (PN-1) and `state-checkpoint` (07 CS-7, MAY, after 1.0, OI-3);
   until they are added they are unsupported items.
 
@@ -640,8 +659,8 @@ Implemented in `internal/devicelayer/transfer.go` as steps of at most 100 items 
 is live in the source or in the target, except for the gap that MV-2 names.
 
 - MV-1 (copy): a copy is a new item of the target vault: a fresh item id, revision 0 and a fresh `IK` (IT-1). Its plaintext is
-  that of the accepted source revision, `pw_changed` included (IT-14), except for the attachments (MV-5). The history is not
-  copied.
+  that of the accepted source revision, `pw_changed` included (IT-14), except for the attachments (MV-5) and the mark of
+  IT-18. The history is not copied.
 - MV-2 (order): every step first syncs the target and the source. If the sync of the source fails and the error stops the vault
   (HD-11), MV-6 decides; any other error ends the step. Moving is copying, then moving the source to the trash (TR-1), never
   purging it. The source is trashed only if the state of the target that the server served **in this step** holds the copy, as a
@@ -656,11 +675,12 @@ is live in the source or in the target, except for the gap that MV-2 names.
 - MV-3 (only what was copied): the source is trashed only at the revision that was copied, by its blob hash, checked again in
   every attempt. If the accepted revision is a later live one, the source stays and the user is told where the newer one is. A
   source that is trashed or purged by then needs nothing.
-- MV-4 (repeating): in every attempt, a live item of the accepted target state with the same plaintext counts as the copy, and no
-  other is written. It counts for at most one source item of the step. An item with attachments never counts: the same names
-  and sizes prove no equal content. Nothing is remembered: repeating a move resumes it. Of two equal items that are moved in
-  different steps one can therefore take the copy of the other for its own; then one of them is left, the other is in the trash.
-  Two devices that move an item to and fro take each other's item for the copy in the same way; MV-2 keeps one of them.
+- MV-4 (repeating): in every attempt, a live item of the accepted target state with the same plaintext, whether marked (IT-18)
+  or not, counts as the copy, and no other is written. It counts for at most one source item of the step. An item with
+  attachments never counts: the same names and sizes prove no equal content. Nothing is remembered: repeating a move resumes
+  it. Of two equal items that are moved in different steps one can therefore take the copy of the other for its own; then one
+  of them is left, the other is in the trash. Two devices that move an item to and fro take each other's item for the copy in
+  the same way; MV-2 keeps one of them.
 - MV-5 (attachments): each attachment becomes a new one (fresh id and `K_att`, AT-1) in a head of the item's own. The client
   verifies every chunk of the source, an empty last one included, holds a few chunks in memory and writes no plaintext to disk.
   The upload can take minutes: after it the client syncs both vaults again, completes a rotation it owes (05 RV-7), repeats every
@@ -708,7 +728,7 @@ is live in the source or in the target, except for the gap that MV-2 names.
   it as unavailable (`sync.ErrNoKey`), not as withheld.
 - HI-6 (diff): `items.Diff(a, b)` compares two plaintexts client-side: title, type, URLs, fields (matched by kind and
   label, in order), notes, TOTP, passkey, ways to sign in (IT-16), SSH agent rules (09 SA-6), agent record (23 AG-2), tags, attachments (by id)
-  and the trash marker; only `pw_changed` is left out (IT-14). Every change names the path, the kind (added, removed, changed) and whether it is secret. Secret are: field kinds `hidden`, `password`,
+  and the trash marker; only `pw_changed` (IT-14) and `unchecked` (IT-18) are left out. Every change names the path, the kind (added, removed, changed) and whether it is secret. Secret are: field kinds `hidden`, `password`,
   `pin`, `card-number`, `card-cvv`, `ssh-private-key`, `passphrase`, `api-key`, `api-secret` (`items.SecretKind`),
   notes, the TOTP configuration, the passkey, the SSH agent rules and the agent record. The last four are compared as
   a whole and never carry values: the agent record shows that an agent's rights changed, not which.

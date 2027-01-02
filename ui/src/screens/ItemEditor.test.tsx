@@ -321,6 +321,7 @@ describe('ItemEditor', () => {
       expect(update).toHaveBeenCalled();
     });
     expect(update.mock.calls[0]?.[1].urls).toEqual(['https://a.example']);
+    expect(update.mock.calls[0]?.[1].versions).toBe(1); // what the editor showed (04 IT-18)
   });
 
   it('saves edited tags and changes only the field that was typed in', async () => {

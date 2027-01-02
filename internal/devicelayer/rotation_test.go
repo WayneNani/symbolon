@@ -163,7 +163,7 @@ func TestInterruptedRevoke(t *testing.T) {
 	must(t, s.SyncVault(w.ctx, v))
 	w.tr.fail["AppendLog"] = errInjected
 	for _, err := range []error{s.PrepareWrite(w.ctx, v), s.SettleVault(w.ctx, v),
-		s.put(w.ctx, v, []change{{logs.NewID(), note("under the old key")}})} {
+		s.put(w.ctx, v, []change{{item: logs.NewID(), build: note("under the old key")}})} {
 		if !errors.Is(err, sync.ErrRotationPending) || !errors.Is(err, errInjected) {
 			t.Fatalf("failed rotation: %v", err)
 		}

@@ -73,10 +73,11 @@ symbolon vault create agent-ci
 symbolon item add --vault agent-ci --type api-key --title "forgejo token" --key
 ```
 
-Ein Gerät gibt nur Einträge frei, deren aktuelle Version dein eigenes Konto geschrieben hat (wie den
-Agenten-Eintrag selbst, spec/23 AG-6, AG-9). Hat in einem geteilten Tresor jemand anderes den Eintrag geändert
-(etwa das Token rotiert), lehnt `symbolon agent list` die Anfragen mit „last changed by another account“ ab, bis du
-Titel und Wert geprüft und den Eintrag selbst wieder gespeichert hast.
+Ein Gerät gibt nur Einträge frei, deren Titel und Werte du selbst geschrieben oder geprüft hast (spec/23 AG-9). Hat in
+einem geteilten Tresor jemand anderes den Eintrag geändert (etwa das Token rotiert), lehnt `symbolon agent list` die
+Anfragen mit „written by another account and not checked since“ ab, bis du Titel und Wert geprüft und den Eintrag in der
+App oder mit `item edit` gespeichert hast. Zurückholen, Verschieben, Kopieren oder ein neuer Anhang zählen nicht als
+Prüfung.
 
 ### 2. Die Agenten-Identität (auf dem Host des Proxys)
 
@@ -183,7 +184,7 @@ Du tippst den Fingerabdruck ab, den Schritt 2 gezeigt hat. Das Format von `--sec
   ```
 
 `--vault` darf auch ein Tresor sein, den ein anderes Konto mit dir teilt, wenn du dort schreiben darfst. Die genannten
-Einträge musst du selbst zuletzt gespeichert haben (spec/23 AG-9): Hat ein anderes Mitglied einen Eintrag geändert, prüfe
+Einträge musst du selbst geschrieben oder geprüft haben (spec/23 AG-9): Hat ein anderes Mitglied einen Eintrag geändert, prüfe
 ihn und speichere ihn mit `item edit` noch einmal; vorher lehnt `agent register` ihn ab.
 
 **Rechte ändern:** in der Desktop-App oder in der Android-App unter „Sicherheit“ → „KI-Agenten“: Zugriffe hinzufügen,

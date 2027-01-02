@@ -41,6 +41,7 @@ internal object Icons {
     val list = icon("M9 6h11M9 12h11M9 18h11M4.5 6v.1M4.5 12v.1M4.5 18v.1")
     val download = icon("M12 4v11M7 11l5 5l5-5M5 20h14")
     val link = icon("M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1")
+    val move = icon("M3 7V5h6l2 2h10v12H3v-4M3 11h9M9 8l3 3l-3 3")
     val trash = icon("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5")
     val sliders = icon("M4 8h8M16 8h4M4 16h4M12 16h8M12 8a2 2 0 1 0 4 0a2 2 0 1 0-4 0zM8 16a2 2 0 1 0 4 0a2 2 0 1 0-4 0z")
     val home = icon("M4 11l8-7l8 7M6 10v10h12V10M10 20v-6h4v6")

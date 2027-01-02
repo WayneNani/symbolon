@@ -38,7 +38,8 @@ urls, listener, securityKeys)`), das die schmalen Methoden der Desktop-Bindings 
 | Sync | `syncStatus()`, `syncNow()` |
 | Einträge | `overview()`, `listItems(scope, vaultId, text, filter)`, `item(id)`, `revealField(itemId, fieldId)`, `copyField(…)`, `totpCode(itemId)`, `copyTotpCode(itemId)`, `openURL(itemId, i)`, `setFavorites(itemIds, favorite)` |
 | Schreiben | `generatePassword()`; der Entwurf ist JSON (ein Feld mit `id` und `value: null` behält seinen verdeckten Wert, `totpSecret: null` den Schlüssel): `createItem(vaultId, draft)`, `updateItem(itemId, draft)`, `saveToPersonal(itemId, draft)` nach `write-lost`; nach `saved-unread` ist die Änderung gespeichert, der Editor schließt |
-| Papierkorb, Verlauf | `moveToTrash`, `restoreItem`, `purgeItem`, `listTrash()`, `history(itemId)`, `diff(itemId, from, to)` (ohne geheime Werte), `revealDiffValue(itemId, from, to, entryId, newer)` (**ein** Wert je Aufruf), `restoreVersion(itemId, rev)` |
+| Verschieben und kopieren (spec/04 §5.1) | `planTransfer(ids, move)` → je Ziel Leser, Folgen und Schritte; `transferItems(ids, vaultId, move, shown)` führt einen Schritt aus, `changed`: Etwas ist nicht mehr wie gezeigt, etwa ein neuer Leser; neu planen und fragen. IDs stehen durch Leerzeichen getrennt |
+| Papierkorb, Verlauf | `planTrash(ids)`, `trashItems(ids)`, `restoreItem`, `purgeItem`, `listTrash()`, `history(itemId)`, `diff(itemId, from, to)` (ohne geheime Werte), `revealDiffValue(itemId, from, to, entryId, newer)` (**ein** Wert je Aufruf), `restoreVersion(itemId, rev)` |
 | Einstellungen, Bericht | `settings()`, `setSettings(idleMinutes, clipboardSeconds)`, `securityReport()` (Zahlen, Befunde, Geräte, Recovery-Codes; ohne Leak-Prüfung) |
 | Meldungen, Transparenz | `alerts()`, `resolveAlert(id, decision)`, `transparency()` (prüft den Baum), `setWitnesses(keys, threshold)`, `confirmGeneration(n)`, `overview().alerts`/`alarm` |
 | Zugriffsanfragen, Freigabe (spec/15, spec/03 AN-4) | `alerts()` nennt die Anfrage mit Hash; `grantRequest(…, hash, role, until)`, `denyRequest(…)`, `endBreakGlass(vaultId, accountId)` → was schon lesbar war; `requestAccess(…)`, `ownAccessRequests()`; `vaultRelease(alertId)`, `releaseVault(alertId)`; `shareVault(…, until)` für Zugriff auf Zeit |
@@ -309,7 +310,8 @@ Sicherheitsbericht, KI-Agenten, Anfragen von Agenten, Notfallzugang, Transparenz
 Papierkorb, Anmeldung bei Organisationen, Einstellungen). „Sperren“ steht auf jeder Ansicht, unterhalb der Reiter auch
 „Zurück“; die Zurück-Geste geht eine Ebene hoch. Der Eintrag hat den Stern für die Favoriten, die auf allen Geräten gleich sind
 (spec/04 IT-17; ohne Server oder auf einem unbestätigten Gerät grau), „Bearbeiten“ (nur in schreibbaren Tresoren und für die
-Typen der Desktop-App außer Dateien) und unter „Weitere Aktionen“ den Verlauf, „Per Link teilen“ und „In den Papierkorb“.
+Typen der Desktop-App außer Dateien) und unter „Weitere Aktionen“ den Verlauf, „Per Link teilen“, „Verschieben oder kopieren“ und
+„In den Papierkorb“.
 
 Aussehen: die Farben der Desktop-App (`ui/Theme.kt`, hell und dunkel nach der Einstellung des Handys), eigene Symbole
 (`ui/Icons.kt`, keine Symbolbibliothek) und gemeinsame Bausteine (`ui/Parts.kt`). Knöpfe, die nur ein Symbol sind oder sich
@@ -329,6 +331,10 @@ Sperrbildschirm bleibt jede Meldung stehen.
 - **Verlauf**: Versionen mit Art der Änderung und Autor; „Vergleichen“ zeigt die Änderungen zur aktuellen Version,
   geheime nur als „geändert (geheim)“ mit „Anzeigen“ (zwei Aufrufe, je ein Wert; TOTP und Passkey nie);
   „Wiederherstellen“ nach Rückfrage.
+- **Mehrere Einträge**: Langes Drücken oder „Auswählen“ unter „Weitere Aktionen“ der Liste beginnt die Auswahl, das Kreuz oder
+  „Zurück“ beendet sie. Verschieben, Kopieren, Löschen und Favoriten gehen wie in der [Desktop-App](desktop.md), mit denselben Texten.
+  Wer danach mitliest, steht direkt über dem Knopf und scrollt nicht weg. Solange es läuft, bleibt der Bildschirm an, weil mit ihm
+  die App sperrt; „Zurück“ hält nach dem laufenden Schritt an. Eine Anfrage eines Agenten unterbricht die Auswahl nicht.
 - **Papierkorb**: Wiederherstellen, endgültig löschen nach Rückfrage; Einträge in nur lesbaren Tresoren ohne Knöpfe. Was 30 Tage dort
   liegt, löscht der Abgleich endgültig (spec/04 TR-3), in Tresoren, in die man schreiben darf; Agenten löscht man nur von Hand, wiederherstellen lassen sie sich nicht.
 - **Sicherheit**: der Bericht von spec/10 ohne Leak-Prüfung (die Android-App hat keinen Client dafür); ein Befund
@@ -422,7 +428,7 @@ Sperrbildschirm bleibt jede Meldung stehen.
   hinzufügen, ändern und entfernen, wie im Formular der Desktop-App, aber einzeln: „Weiter“ fragt mit allem, was der Agent
   dazubekommt oder verliert, erst die Antwort speichert. Zugriffe über einen Broker und solche, deren Eintrag fehlt oder
   jemand anderes zuletzt geändert hat, lassen sich nur entfernen. „Agent widerrufen …“ sperrt nach einer Rückfrage die Maschine
-  am Server und legt den Eintrag in den Papierkorb (`moveToTrash`); die Rückfrage nennt die Werte, die der Agent im
+  am Server und legt den Eintrag in den Papierkorb (`revokeAgent`); die Rückfrage nennt die Werte, die der Agent im
   Klartext bekommen haben kann.
 
 - **Tresore, Kontakte, Teilen** (spec/05 §8, §9): „Neuer Tresor“, „Kontakte“ (hinzufügen, Sicherheitsnummer vergleichen,
@@ -544,6 +550,7 @@ Namen und Hinweis-Schlüssel der Agenten ab, unter einem Keystore-Schlüssel ohn
 | Kotlin: Sperre während eines Vorgangs | `LockDuringActionTest` (jeder Vorgang des ViewModels, Sperre in und nach jedem seiner Aufrufe, auch mit sofortigem Entsperren: Sperrbildschirm mit Knopf, nichts aus dem Tresor; ein neuer Vorgang ohne Zeile in der Tabelle lässt den Test scheitern), `SaveFlowTest` | `make android-app` |
 | Kotlin: Einträge der Autofill-Antwort, Inline-Vorschläge | `FillPlanTest` (ein Eintrag je Treffer mit eigener Auswahl, gesperrt ohne Eintragsdaten, kein Geheimnis, Grenze und Vorgaben der Tastatur, ohne Inline-Anfrage nur die Liste, Inline-Unterstützung im Dienst) | `make android-app` |
 | Kotlin: Meldungen, Alarm, Editor, Papierkorb, Verlauf, Bericht, Einstellungen, Speichern über Autofill | `FeaturesViewModelTest` (Zustände ohne Knopf, Bestätigen nur nach Befund und Häkchen, erneuter Widerspruch, Sperren verwirft alles), `TextsAndEditorTest` (Texte aller Meldungsarten, Stand des Abgleichs, Zeiten, unbekannte Codes, Entwurf mit `keepField`, Unverändertes bleibt wie gespeichert), `SaveFlowTest` (Token einmal und befristet, Entsperren vor dem Schreiben, Aktualisieren nur passender Logins) | `make android-app` |
+| Kotlin: Auswahl, Verschieben, Kopieren, Löschen mehrerer | `TransferViewModelTest` (nur gezeigte Einträge ausgewählt, kein Ziel vorab, Zustimmung nur für die gezeigten Leser, jeder Rest benannt, keine zweite Kopie beim Wiederholen, feste Meldung nach einer Sperre, kein Ort wird vergessen) | `make android-app` |
 | Kotlin: wartende Tresore, fehlender Zustand, Beenden und Widerspruch | `ConsentViewModelTest` (Annahme nur nach der Sicherheitsnummer und mit Name, geänderter Schlüssel wird neu gezeigt, Seiten, Abgeben und Neubeginn erst nach Rückfrage, Bestätigung des Geräts, Texte aller neuen Meldungsarten) | `make android-app` |
 | Kotlin: Anhänge, Teilen, Gerät hinzufügen, IdP-Anmeldung | `DeviceFeaturesTest` (Deskriptor erst beim Aufruf geöffnet, gescheitertes Speichern löscht das Dokument, Teilen-Auswahl wie am Desktop, Kopplungsanfrage genau die gezeigte, Sperren verwirft sie, Rückleitung an den Kern), `QrCodesTest` (Zeichnen und Lesen mit ZXing, Rauschen und fremde QR-Codes), `IdpRedirectTest` (App-Link im Manifest = Rückleitung) | `make android-app` |
 | Kotlin: Zugriff auf Zeit, Zugriffsanfragen, Freigabe | `AccessViewModelTest` (nur die gezeigte Anfrage mit ihrem Hash, Ende in der Vergangenheit, Meldungen nach jeder Antwort neu, Notfall ohne Einrichtung nur ablehnen, Freigabe nur des Gezeigten, nach einer Sperre nichts mehr da), `SharingViewModelTest` (Ende nur für eine Person, die liest oder schreibt) | `make android-app` |

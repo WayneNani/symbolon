@@ -236,7 +236,16 @@ interface VaultBackend {
      * user's explicit choice. [itemId] is the item the draft changes, "" for a new one; attachments are not copied.
      */
     fun saveToPersonal(itemId: String, draft: ItemDraft): String
-    fun moveToTrash(itemId: String)
+
+    /** What moving (or copying) the items to each other vault would do; asks the server nothing. */
+    fun planTransfer(itemIds: List<String>, move: Boolean): TransferPlan
+
+    /** Runs one of [TransferTarget.steps]. Fails only if nothing was tried, and as locked if the app was locked meanwhile. */
+    fun transferItems(itemIds: List<String>, vaultId: String, move: Boolean, shown: List<String>): TransferResult
+    fun planTrash(itemIds: List<String>): TrashPlan
+
+    /** Moves live items to the trash (TR-1); fails if none could go. */
+    fun trashItems(itemIds: List<String>): TrashResult
     fun restoreItem(itemId: String)
     fun purgeItem(itemId: String)
     fun listTrash(): List<TrashedItem>

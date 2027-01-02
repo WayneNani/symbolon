@@ -74,6 +74,9 @@ sealed interface Screen {
     data class Edit(val itemId: String?) : Screen
     data class History(val itemId: String) : Screen
     data object Trash : Screen
+
+    /** Moving or copying items to another vault; what it shows is in [TransferState]. */
+    data object Transfer : Screen
     data object Alerts : Screen
 
     /** The acceptance of a transparency alarm: the evidence, then an explicit check (spec/20 TL-7). */
@@ -247,6 +250,9 @@ data class UiState(
     /** The new scan after an acceptance found a contradiction again: the alarm stays. */
     val acceptAgain: Boolean = false,
     val editor: EditorState? = null,
+    /** The items picked in the list, null while nothing is being selected. */
+    val selection: Selection? = null,
+    val transfer: TransferState? = null,
     val trash: List<TrashedItem> = emptyList(),
     val history: History? = null,
     /** The changes from version [diffFrom] to the current one. */
@@ -323,6 +329,7 @@ data class UiState(
         notice = when {
             backup != null -> says(Texts.BACKUP_LOCKED, Notice.Kind.ERROR).notice
             account.codes != null -> says(AccountTexts.CODES_LOCKED, Notice.Kind.ERROR).notice
+            transfer?.run != null -> says(TransferTexts.interrupted(transfer.moves), Notice.Kind.ERROR).notice
             else -> notice?.takeIf { !it.ofVault }
         },
         push = push,
@@ -561,7 +568,8 @@ class AppViewModel(
         // Not the items of another vault or search than the one chosen by now, whose own call follows.
         show {
             val now = it.copy(sync = sync)
-            if (it.vaultId == vault && it.tag == tag && it.favorites == favorites && it.query == q) now.copy(items = items, listed = true) else now
+            val asked = it.vaultId == vault && it.tag == tag && it.favorites == favorites && it.query == q
+            if (asked) now.copy(items = items, listed = true).pruned() else now
         }
     }
 
@@ -593,7 +601,7 @@ class AppViewModel(
     internal fun Action.goTo(screen: Screen, change: (UiState) -> UiState = { it }): Boolean {
         val shown = show {
             change(it.copy(screen = screen, item = null, revealed = emptyMap(), totp = null, editor = null,
-                history = null, diff = null, diffFrom = null, diffRevealed = emptyMap(), share = null))
+                history = null, diff = null, diffFrom = null, diffRevealed = emptyMap(), share = null, selection = null, transfer = null))
         }
         if (shown) totpJob?.cancel()
         return shown
@@ -606,6 +614,8 @@ class AppViewModel(
 
     private fun Action.back() {
         when (val s = state.value.screen) {
+            Screen.Vault -> endSelection()
+            Screen.Transfer -> backFromTransfer(this)
             is Screen.Item -> toVault()
             is Screen.Edit -> if (s.itemId != null) open(s.itemId) else toVault()
             is Screen.History -> open(s.itemId)
@@ -633,7 +643,8 @@ class AppViewModel(
                 leaveTo(AccountScreen.Devices)
             }
             Screen.Scan -> show { it.copy(screen = Screen.AddDevice) }
-            Screen.NewVault, is Screen.Access -> toVault()
+            Screen.NewVault -> if (state.value.transfer != null) backToTransfer() else toVault()
+            is Screen.Access -> toVault()
             is Screen.AddMember -> leaveTo(Screen.Access(s.vaultId))
             is Screen.NewContact -> leaveTo(s.from)
             is Screen.Contact -> leaveTo(s.from)
@@ -817,7 +828,7 @@ class AppViewModel(
 
     fun trashItem() = launch {
         val item = state.value.item ?: return@launch
-        call { backend.moveToTrash(item.id) } ?: return@launch
+        call { backend.trashItems(listOf(item.id)) } ?: return@launch
         tell("„${item.title}“ liegt im Papierkorb.")
         toVault()
     }
@@ -891,6 +902,7 @@ class AppViewModel(
             is AgentConfirm -> changeAgent(this, c)
             is RequestConfirm -> changeRequest(this, c, typed)
             is RefuseRequest -> refuse(this, c.alert)
+            is TrashConfirm -> trash(this, c.plan.items)
             ReuploadLost -> reupload(this)
             is Confirm.Decide -> {
                 val done = call { backend.resolveAlert(c.alert.id, c.alert.decision) } != null
@@ -1437,7 +1449,7 @@ class AppViewModel(
 
     /**
      * Asks the core for the open requests. [open]: go to the approval screen if there are any and the vault list is
-     * shown (after unlock, a sync, the app coming to the front), never away from another screen.
+     * shown (after unlock, a sync, the app coming to the front), never away from another screen or a selection.
      */
     private suspend fun Action.refreshAgents(open: Boolean) {
         val list = try {
@@ -1448,7 +1460,7 @@ class AppViewModel(
         if (!show { it.copy(agents = list.open, agentsRefused = list.refused) }) return
         if (state.value.screen == Screen.Agents) {
             showAgents(list)
-        } else if (open && list.open.isNotEmpty() && state.value.screen == Screen.Vault) {
+        } else if (open && list.open.isNotEmpty() && state.value.screen == Screen.Vault && state.value.selection == null) {
             goTo(Screen.Agents)
             showAgents(list)
             startAgentPoll()
@@ -1531,11 +1543,13 @@ class AppViewModel(
             backend.createVault(title, kind)
         } ?: return@launch
         tell("Tresor „$title“ ist angelegt.")
-        if (state.value.screen == Screen.NewVault) {
-            show { it.lists(vaultId = id) }
-            toVault()
-        } else {
-            refreshOverview()
+        when {
+            state.value.screen != Screen.NewVault -> refreshOverview()
+            state.value.transfer != null -> backToTransfer()
+            else -> {
+                show { it.lists(vaultId = id) }
+                toVault()
+            }
         }
     }
 

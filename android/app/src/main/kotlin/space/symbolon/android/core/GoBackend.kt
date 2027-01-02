@@ -204,7 +204,15 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
 
     override fun saveToPersonal(itemId: String, draft: ItemDraft): String = call { app.saveToPersonal(itemId, write(draft)) }
 
-    override fun moveToTrash(itemId: String) = call { app.moveToTrash(itemId) }
+    override fun planTransfer(itemIds: List<String>, move: Boolean): TransferPlan =
+        read { app.planTransfer(itemIds.joinToString(" "), move) }
+
+    override fun transferItems(itemIds: List<String>, vaultId: String, move: Boolean, shown: List<String>): TransferResult =
+        read { app.transferItems(itemIds.joinToString(" "), vaultId, move, shown.joinToString(" ")) }
+
+    override fun planTrash(itemIds: List<String>): TrashPlan = read { app.planTrash(itemIds.joinToString(" ")) }
+
+    override fun trashItems(itemIds: List<String>): TrashResult = read { app.trashItems(itemIds.joinToString(" ")) }
 
     override fun restoreItem(itemId: String) = call { app.restoreItem(itemId) }
 

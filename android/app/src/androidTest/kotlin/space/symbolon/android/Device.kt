@@ -3,6 +3,7 @@ package space.symbolon.android
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.KeyguardManager
 import android.graphics.Rect
+import android.graphics.Region
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
@@ -86,8 +87,15 @@ object Device {
     /** Goes through the tree itself: the search by text finds nothing in the window of the Credential Manager. */
     fun find(text: String): AccessibilityNodeInfo? = roots().flatMap(::tree).firstOrNull { it.text?.toString() == text }
 
+    /** Taps once the window of the text is on top there: a closing notification shade takes taps after its text is gone. */
     fun tap(text: String) {
-        val at = Rect().also { awaitText(text).getBoundsInScreen(it) }
+        val at = await("“$text” on top") {
+            find(text)?.let { node ->
+                val at = Rect().also(node::getBoundsInScreen)
+                val top = ui.windows.firstOrNull { Region().also(it::getRegionInScreen).contains(at.centerX(), at.centerY()) }
+                at.takeIf { top?.id == node.windowId }
+            }
+        }
         shell("input tap ${at.centerX()} ${at.centerY()}")
     }
 

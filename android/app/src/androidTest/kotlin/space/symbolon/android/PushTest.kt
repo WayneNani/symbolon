@@ -216,7 +216,6 @@ class PushTest {
             Device.awaitText("Symbolon ist gesperrt")
             val first = notified(FakeBackend.totpRequest)
             Device.tap(Texts.agentNotificationTitle(first))
-            Device.awaitTrue("closed shade") { Device.find(Texts.agentNotificationTitle(first)) == null }
             Device.tap("Entsperren")
             Device.awaitText(FakeBackend.totpRequest.confirm)
             Device.awaitTrue("taken over") { AgentNotification.confirm(app) == null }

@@ -35,6 +35,8 @@ export interface ItemDetailProps {
   onTag: (tag: string) => void;
   /** Shows every login with a way to sign in at the place. */
   onPlace: (place: string) => void;
+  /** Opens the dialog that moves or copies the item to another vault. */
+  onTransfer: (item: ItemDetail) => void;
   /** Called after the item was moved to the trash (the item view closes). */
   onTrashed: () => void;
 }
@@ -104,6 +106,7 @@ function Detail({
   onChanged,
   onTag,
   onPlace,
+  onTransfer,
   onTrashed,
   onReload,
 }: Omit<ItemDetailProps, 'itemId'> & { item: ItemDetail; onReload: () => void }) {
@@ -119,7 +122,7 @@ function Detail({
   const editable = supported && vault?.writable === true;
 
   const moveToTrash = () => {
-    backend.moveToTrash(item.id).then(() => {
+    backend.trashItems([item.id]).then(() => {
       notify(t('detail.trashed', { title: item.title }));
       onTrashed();
     }, fail);
@@ -144,6 +147,18 @@ function Detail({
               onChanged();
             }}
           />
+          {supported && (
+            <Button
+              size="icon"
+              aria-label={t('transfer.open')}
+              data-tip={t('transfer.open')}
+              onClick={() => {
+                onTransfer(item);
+              }}
+            >
+              <Icon name="move" />
+            </Button>
+          )}
           {editable && (
             <>
               <Button

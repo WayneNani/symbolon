@@ -16,7 +16,7 @@ async function openVersion(rev: number, prepare: (backend: FakeBackend) => void 
   const user = userEvent.setup();
   renderWithBackend(
     <main>
-      <ItemDetailView itemId="forgejo" vaults={vaults} onEdit={vi.fn()} onChanged={onChanged} onTrashed={vi.fn()} onTag={vi.fn()} onPlace={vi.fn()} />
+      <ItemDetailView itemId="forgejo" vaults={vaults} onEdit={vi.fn()} onChanged={onChanged} onTrashed={vi.fn()} onTag={vi.fn()} onPlace={vi.fn()} onTransfer={vi.fn()} />
     </main>,
     backend,
   );
@@ -101,7 +101,7 @@ describe('VersionActions', () => {
     const user = userEvent.setup();
     renderWithBackend(
       <main>
-        <ItemDetailView itemId="netflix" vaults={vaults} onEdit={vi.fn()} onChanged={vi.fn()} onTrashed={vi.fn()} onTag={vi.fn()} onPlace={vi.fn()} />
+        <ItemDetailView itemId="netflix" vaults={vaults} onEdit={vi.fn()} onChanged={vi.fn()} onTrashed={vi.fn()} onTag={vi.fn()} onPlace={vi.fn()} onTransfer={vi.fn()} />
       </main>,
       backend,
     );

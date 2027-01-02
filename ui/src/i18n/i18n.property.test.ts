@@ -21,16 +21,18 @@ describe('texts (properties)', () => {
     );
   });
 
-  it('name the count in every plural text and leave no placeholder open', () => {
+  it('name the count or the names in every plural text and leave no placeholder open', () => {
     fc.assert(
-      fc.property(fc.constantFrom(...plurals), fc.nat(1000), text(10), (key, count, other) => {
+      fc.property(fc.constantFrom(...plurals), fc.nat(1000), text(10), (key, count, value) => {
         const names = placeholders(de[`${key}.other` as MessageKey]);
-        expect(names).toContain('count');
-        expect(placeholders(de[`${key}.one` as MessageKey])).toEqual(names);
-        const params = Object.fromEntries(names.filter((n) => n !== 'count').map((n) => [n, other]));
+        expect(names.some((n) => n === 'count' || n === 'names')).toBe(true);
+        // One may go without saying ("Nach „Familie“ verschieben"); everything else stands in both.
+        const other = (list: string[]) => list.filter((n) => n !== 'count');
+        expect(other(placeholders(de[`${key}.one` as MessageKey]))).toEqual(other(names));
+        const params = Object.fromEntries(names.filter((n) => n !== 'count').map((n) => [n, value]));
         const template = de[`${key}.${count === 1 ? 'one' : 'other'}` as MessageKey];
         expect(i18n.tp(key, count, params)).toBe(
-          template.replace(/\{(\w+)\}/g, (_, n: string) => (n === 'count' ? String(count) : other)),
+          template.replace(/\{(\w+)\}/g, (_, n: string) => (n === 'count' ? String(count) : value)),
         );
       }),
       scaled(3),

@@ -56,8 +56,8 @@ CI runs the same steps in the job `ui` of `.github/workflows/ci.yml`, plus `npm 
 `VaultBackend` is deliberately narrow, in the spirit of "schmale Bindings" (konzept 9.3): list and search items, get
 one item, reveal one field, copy one field, TOTP code, open a URL, favourites, generate a password, create and update
 an item, overview of vaults, security report and alert decisions, lock state, unlock and lock. AP 2.6 adds
-attachments (`addAttachment`, `saveAttachment`, `removeAttachment`), the trash (`listTrash`, `moveToTrash`,
-`restoreItem`, `purgeItem`, `Overview.trashCount`) and history with diff (`getHistory`, `getDiff`, `revealDiffValue`;
+attachments (`addAttachment`, `saveAttachment`, `removeAttachment`), the trash (`listTrash`, `planTrash`,
+`trashItems`, `restoreItem`, `purgeItem`, `Overview.trashCount`), moving and copying (`planTransfer`, `transferItems`, spec 04 §5.1) and history with diff (`getHistory`, `getDiff`, `revealDiffValue`;
 spec 04 §4–§6); restoring an older version and its attachments (`restoreVersion`, `getVersionAttachments`,
 `saveVersionAttachment`, HI-8, HI-9) followed with OI-61. AP 2.8 fills the security report with the password health of spec/10: per item the categories
 `exposed`, `reused`, `weak` (problems) and `old`, `totp-available`, `passkey-available` (hints) with a number, the

@@ -555,6 +555,27 @@ entzieht ihn der nächste Abgleich eines Verwalters. Bei einem Tresor einer Orga
 Verwalter beantworten Anfragen in den „Meldungen“: zulassen (auch weniger, als gefragt war), ablehnen oder dem Notfall
 widersprechen. Zugelassen wird nur genau die Anfrage, die die Meldung gezeigt hat (`changed`).
 
+### Mehrere Einträge: verschieben, kopieren, löschen (spec/04 §5.1)
+
+„Auswählen“ über der Liste (oder Strg+A) schaltet Kästchen ein; „Fertig“ oder Esc beendet die Auswahl. Sie enthält nur, was
+die Liste zeigt: Was eine Suche oder ein anderer Filter ausblendet, ist abgewählt, und die App sagt es. Für die Auswahl gibt es
+„Verschieben oder kopieren“, „Zu Favoriten“ und „In den Papierkorb“; einen einzelnen Eintrag verschiebst du auch aus seiner Ansicht.
+
+- **Vorher:** Kein Ziel ist vorausgewählt. Nach der Wahl nennt der Dialog, wer danach mitliest, wer die Einträge verliert, was
+  liegen bleibt und was neu einzurichten ist; der Knopf nennt Anzahl und Ziel. Hat der Tresor einer Organisation einen
+  Notfallzugriff, steht da auch, wer im Notfall hineinkann; deine eigenen Notfallpersonen bekommen ohnehin dein ganzes Konto.
+  Liest beim Ausführen noch jemand mit, schreibt die App nichts und fragt neu.
+- **Nicht verschieben lassen sich** KI-Agenten (sie stehen nicht in der Liste), Einträge in einem unbekannten Format und alles aus
+  einem Tresor, dessen Organisation keine Kopien erlaubt. Aus einem nur lesbaren Tresor geht nur Kopieren.
+- **Nach dem Verschieben** sieht die App noch einmal nach, ob die Kopie im neuen Tresor liegt, und holt sonst das Original aus dem
+  Papierkorb zurück: Verschiebt ein anderes Gerät denselben Eintrag gerade in die Gegenrichtung, ginge er sonst verloren. Endet
+  die App genau dazwischen, unterbleibt das; dann liegt der Eintrag noch 30 Tage in beiden Papierkörben.
+- **Während es läuft**, hört „Anhalten“ nach dem laufenden Schritt auf (höchstens 100 Einträge). Danach steht da, was wo liegt;
+  „Erneut versuchen“ gibt es nur, wo keine zweite Kopie entstehen kann. Sperrt die App dazwischen, steht auf dem Sperrbildschirm
+  ein fester Hinweis ohne Namen.
+- **In den Papierkorb:** Ab zwei Einträgen fragt die App nach und nennt die Tresore und wer die Einträge verliert. Was nicht
+  ging, bleibt ausgewählt, mit dem Grund.
+
 ### Wartende Tresore (spec/05 SH-11)
 
 Teilt ein Konto, das kein Kontakt ist, einen Tresor mit dir, benutzt die App ihn nicht: Er fehlt in Listen, Suche,

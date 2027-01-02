@@ -35,6 +35,9 @@ import { AgentApprovalMount } from './AgentApprovalDialog';
 import { Sidebar, type View } from './Sidebar';
 import { SyncStatusLine } from './SyncStatus';
 import { WaitingVaultsSection } from './WaitingVaultsView';
+import { SelectionPanel } from './SelectionPanel';
+import { TransferDialog } from './TransferDialog';
+import { useSelection } from './useSelection';
 import { TrashView } from './TrashView';
 import { useItemIcons } from './useItemIcons';
 
@@ -42,7 +45,7 @@ const ALL_SCOPE: ListScope = { kind: 'all' };
 const ALL: View = { kind: 'items', scope: ALL_SCOPE };
 
 /** The unlocked app: sidebar, item list, item view, trash, security center, palette and editor. */
-export function MainView() {
+export function MainView({ onInterrupted }: { onInterrupted: (what: 'move' | 'copy') => void }) {
   const { t } = useI18n();
   const backend = useBackend();
   const notify = useToast();
@@ -71,6 +74,13 @@ export function MainView() {
     [backend, scope, searchText, filter],
   );
   const items = useAsync(loadItems);
+  const selection = useSelection(items.state);
+  const picked =
+    selection.picked === null || items.state.status !== 'ok'
+      ? null
+      : items.state.data.filter((item) => selection.picked?.has(item.id));
+  /** The items of the dialog that moves or copies. */
+  const [transfer, setTransfer] = useState<{ id: string; title: string; vaultId: string }[] | null>(null);
   const itemIcons = useItemIcons(backend.icons, items.state);
 
   const vaults: VaultSummary[] = overview.state.status === 'ok' ? overview.state.data.vaults : [];
@@ -102,8 +112,15 @@ export function MainView() {
     items.reload();
   };
 
+  /** After an action on items: what was open or picked may be gone. */
+  const leaveItems = () => {
+    selection.end();
+    setSelected(null);
+  };
+
   const openItem = (itemId: string) => {
     setView((current) => (current.kind === 'items' ? current : ALL));
+    selection.end();
     setSelected(itemId);
   };
 
@@ -252,9 +269,23 @@ export function MainView() {
                     }
               }
               onRetry={items.reload}
+              selection={selection}
             />
             <section aria-label={t('detail.label')} className="flex min-h-0 flex-col bg-page">
-              {selected === null ? (
+              {picked !== null ? (
+                <SelectionPanel
+                  items={picked}
+                  vaults={vaults}
+                  onTransfer={() => {
+                    setTransfer(picked);
+                  }}
+                  onKept={refresh}
+                  onDone={() => {
+                    leaveItems();
+                    refresh();
+                  }}
+                />
+              ) : selected === null ? (
                 <EmptyState
                   icon="search"
                   title={t('detail.none.title')}
@@ -277,6 +308,9 @@ export function MainView() {
                   onPlace={(name) => {
                     setPlace(name);
                     setView({ kind: 'security' });
+                  }}
+                  onTransfer={(item) => {
+                    setTransfer([item]);
                   }}
                   onTrashed={() => {
                     setSelected(null);
@@ -307,9 +341,43 @@ export function MainView() {
           }}
           onCreated={(vaultId) => {
             setNewVault(false);
+            refresh();
+            if (transfer !== null) {
+              return; // the dialog that asked for it goes on
+            }
             setView({ kind: 'items', scope: { kind: 'vault', vaultId } });
+          }}
+        />
+      )}
+      {transfer !== null && !newVault && (
+        <TransferDialog
+          items={transfer}
+          vaults={vaults}
+          onClose={(done) => {
+            setTransfer(null);
+            if (done === null) {
+              return;
+            }
+            if (done === 'move') {
+              leaveItems();
+            }
+            selection.end();
             refresh();
           }}
+          onNewVault={
+            backend.sharing === undefined
+              ? undefined
+              : () => {
+                  setNewVault(true);
+                }
+          }
+          onTrash={() => {
+            setTransfer(null);
+            leaveItems();
+            setView({ kind: 'trash' });
+            refresh();
+          }}
+          onInterrupted={onInterrupted}
         />
       )}
       {keyOffer && (

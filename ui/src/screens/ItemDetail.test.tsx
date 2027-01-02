@@ -32,6 +32,7 @@ async function renderDetail(itemId: string, options: { data?: FakeData; prepare?
         onChanged={onChanged}
         onTag={onTag}
         onPlace={onPlace}
+        onTransfer={vi.fn()}
         onTrashed={onTrashed}
       />
     </main>,
@@ -385,13 +386,13 @@ describe('ItemDetail', () => {
   it('moves an item to the trash in writable vaults', async () => {
     const user = userEvent.setup();
     const { backend, onTrashed } = await renderDetail('bank');
-    backend.setFailure('moveToTrash', 'unavailable');
+    backend.setFailure('trashItems', 'unavailable');
     await user.click(await screen.findByRole('button', { name: 'In den Papierkorb' }));
     await waitFor(() => {
       expect(toast()).toBe('Der Dienst ist gerade nicht erreichbar.');
     });
     expect(onTrashed).not.toHaveBeenCalled();
-    backend.setFailure('moveToTrash', null);
+    backend.setFailure('trashItems', null);
     await user.click(screen.getByRole('button', { name: 'In den Papierkorb' }));
     await waitFor(() => {
       expect(onTrashed).toHaveBeenCalled();
@@ -419,7 +420,7 @@ describe('ItemDetail', () => {
       unmount();
       await backend.autoType!.setEnabled(true);
       const again = renderWithBackend(
-        <ItemDetailView itemId={itemId} vaults={[]} onEdit={vi.fn()} onChanged={vi.fn()} onTrashed={vi.fn()} onTag={vi.fn()} onPlace={vi.fn()} />,
+        <ItemDetailView itemId={itemId} vaults={[]} onEdit={vi.fn()} onChanged={vi.fn()} onTrashed={vi.fn()} onTag={vi.fn()} onPlace={vi.fn()} onTransfer={vi.fn()} />,
         backend,
       );
       await screen.findByRole('heading', { level: 2 });

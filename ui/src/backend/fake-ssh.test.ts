@@ -54,7 +54,7 @@ describe('FakeSsh', () => {
     await backend.unlock();
     expect(await ssh.getKey(KEY)).toMatchObject({ load: 'off' });
     await ssh.setKey(KEY, { load: 'always', lifetimeMinutes: 0, onDemand: false });
-    await backend.moveToTrash(KEY);
+    await backend.trashItems([KEY]);
     expect(await ssh.getAgent()).toMatchObject({ loadedKeys: 0 });
     expect(await code(ssh.getKey(KEY))).toBe('not-found');
   });

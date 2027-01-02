@@ -19,6 +19,7 @@ const paths = {
   device: 'M7 7h10v10H7zM10 4v3M14 4v3M10 17v3M14 17v3M4 10h3M4 14h3M17 10h3M17 14h3',
   monitor: 'M3 4h18v12H3zM8 20h8M12 16v4',
   alert: 'M12 3 2 20h20zM12 10v4M12 17h.01',
+  move: 'M3 7V5h6l2 2h10v12H3v-4M3 11h9M9 8l3 3-3 3',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01',
   copy: 'M11 9h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM5 15V6a2 2 0 0 1 2-2h8',

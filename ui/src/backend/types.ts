@@ -34,6 +34,7 @@ import type { SettingsBackend } from './settings-types';
 import type { AgentBackend } from './agent-types';
 import type { AccessRequest, SharingBackend } from './sharing-types';
 import type { SshAgentBackend } from './ssh-types';
+import type { TransferMethods } from './transfer-types';
 import type { TransparencyBackend } from './transparency-types';
 import type { ImportBackend } from './import-types';
 import type { ContactsBackend } from './contacts-types';
@@ -663,7 +664,7 @@ export interface BrokenChain {
   reason: BrokenReason;
 }
 
-export interface VaultBackend {
+export interface VaultBackend extends TransferMethods {
   getAppInfo(): Promise<AppInfo>;
   /** Whether this installation holds a device. Hosts without setup (the extension) report "ready". */
   getSetup(): Promise<SetupState>;
@@ -726,8 +727,6 @@ export interface VaultBackend {
 
   /** Items in the trash, most recently trashed first. */
   listTrash(): Promise<TrashedItem[]>;
-  /** Moves a live item to the trash (TR-1). */
-  moveToTrash(itemId: string): Promise<void>;
   /** Restores a trashed item (TR-2). */
   restoreItem(itemId: string): Promise<void>;
   /** Purges a trashed item for good (TR-4). Final; the UI asks for confirmation first. */

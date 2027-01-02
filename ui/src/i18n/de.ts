@@ -16,6 +16,7 @@ import { deIcons } from './de-icons';
 import { deLinks } from './de-links';
 import { deSettings } from './de-settings';
 import { deSharing } from './de-sharing';
+import { deTransfer } from './de-transfer';
 import { deSignIn } from './de-signin';
 import { deSsh } from './de-ssh';
 
@@ -39,6 +40,7 @@ export const de = {
   ...deLinks,
   ...deSettings,
   ...deSharing,
+  ...deTransfer,
   ...deSignIn,
   ...deAccess,
   ...deAgents,

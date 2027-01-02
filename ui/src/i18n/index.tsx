@@ -23,6 +23,8 @@ export interface I18n {
   date: (iso: string) => string;
   /** Date and time like "23.11.2026, 14:05" for an ISO timestamp. */
   dateTime: (iso: string) => string;
+  /** "Bob, Carol und Dave". */
+  list: (names: string[]) => string;
   /** File size like "482,1 kB" (decimal units). */
   size: (bytes: number) => string;
 }
@@ -55,6 +57,7 @@ export function createI18n(messages: Messages): I18n {
   const plural = new Intl.PluralRules(locale);
   const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
   const dates = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
+  const lists = new Intl.ListFormat(locale);
   const times = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
   // A key built from a value this version does not know has no text.
   const t = (key: MessageKey, params?: Params) => format((messages as Partial<Messages>)[key] ?? messages['value.unknown'], params);
@@ -76,6 +79,7 @@ export function createI18n(messages: Messages): I18n {
     },
     date: (iso) => dates.format(Date.parse(iso)),
     dateTime: (iso) => times.format(Date.parse(iso)),
+    list: (names) => lists.format(names),
     size: (bytes) => {
       for (const [unit, factor] of sizeUnits) {
         if (bytes >= factor) {

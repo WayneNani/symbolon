@@ -219,7 +219,7 @@ func newWorld(t *testing.T) *world {
 		// Oldest first, unlike GitHub: the flow sorts.
 		ci: []run{{ID: 1, Event: "push", Status: "completed", Conclusion: "failure"},
 			{ID: 5, Event: "push", Status: "completed", Conclusion: "success"}},
-		mac:       []run{{ID: 3, Event: "push", Status: "completed", Conclusion: "success"}},
+		mac:       []run{{ID: 3, Event: "workflow_dispatch", Status: "completed", Conclusion: "success"}},
 		localTags: map[string]string{"v0.1.1": baseTag}, remoteBase: baseTag,
 		log:   []string{sha, "Me", "Owner@example.org", "a feature"},
 		names: []string{"docs/a.md"}, stat: " docs/a.md | 2 +-\n 1 file changed\n",

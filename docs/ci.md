@@ -14,10 +14,10 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 | Workflow | Auslöser | Jobs | Braucht |
 |---|---|---|---|
 | `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-core`, `race-vaultapp`, `race-cli` (vier Teile), `runtimesecret`, `gates`, `gates-rest`, `testgen`, `mutation-diff-part` (vier Teile) und `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `runtime`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
-| `macos.yml` | PR/Push mit Änderungen an `desktop/`, `ui/`, `internal/`, `cmd/symbolon-nm/`, `tools/desktop/`, den Logos, `go.mod`, `go.sum`, `Makefile` oder dem Workflow, von Hand, aus `nightly.yml` | `macos` | nichts |
+| `macos.yml` | PR mit Änderungen an Code für macOS (`*_darwin*`, Swift, Objective-C, `internal/agentsock`, `internal/ctap`, `internal/sandbox`, Secure Enclave, `macos.sh`) oder dem Workflow, von Hand, aus `nightly.yml` | `macos` | nichts |
 | `server-checks.yml` | PR/Push mit Änderungen an `server/`, `api/`, `core/`, `go.mod`, `go.sum`, `.dockerignore`, `Makefile`, `scripts/build-release.sh` oder dem Workflow | `migrations`, `image` | nichts |
 | `formal.yml` | PR/Push mit Änderungen an `spec/formal/`, `tools/proverif/` oder dem Workflow | `proverif` | nichts |
-| `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `codeql` (Matrix), `changed`, `full-ci` (ruft `ci.yml`), `macos` (ruft `macos.yml`), `mutation`, `typescript` (Matrix), `fuzz-jobs`, `fuzz` (Matrix), `fuzz-corpus`, `cbordiff`, `slhdsa`, `josediff`, `notediff`, `combinations`, `simulation`, `rebuild`, `android-reproducible`, `rebuild-release` | nichts |
+| `nightly.yml` | täglich 19:17 UTC, samstags 20:47 UTC, von Hand | `advisories`, `codeql` (Matrix), `changed`, `full-ci` (ruft `ci.yml`), `macos` (ruft `macos.yml`), `mutation`, `typescript` (Matrix), `fuzz-jobs`, `fuzz` (Matrix), `fuzz-corpus`, `cbordiff`, `slhdsa`, `josediff`, `notediff`, `combinations`, `simulation`, `rebuild`, `android-reproducible`, `rebuild-release` | nichts |
 | `tuf.yml` | alle 6 Stunden (Minute 17), Push auf `release/tuf/**` und `release/flatpak/**`, von Hand | `flatpak`, `publish`, `deploy` | Environment `tuf-online` mit Secret `TUF_ONLINE_KEY`, Pages |
 | `release.yml` | Tag `v*.*.*` | `gate`, `binaries`, `extension`, `share`, `image`, `sign`, `draft`, `publish` | GHCR, Environment `release`, Offline-Signatur |
 
@@ -42,8 +42,9 @@ in eigenen Jobs parallel. GitHub lässt 20 Jobs zugleich laufen; die kurzen Jobs
   jedes ausgelieferten Binarys haben die Unicode-Version des Formats, spec/01 EN-4a; ein Update von
   `golang.org/x/text` oder von Go, das sie ändert, scheitert hier). Fuzzing läuft nur nachts.
 - **race-core, race:** `make race-core`, alles unter `core/` mit `-race` (`core/sync` und `core/crypto` in je vier Teilen), und `make race-rest`, alle übrigen Pakete außer `cmd/symbolon`, `internal/vaultapp` und `server/` (mit swtpm).
-- **race-vaultapp:** `make race-vaultapp`: die Tests von `internal/vaultapp` in vier Teilen gleichzeitig in einem Job,
-  denn nacheinander nutzen sie nur einen Kern.
+- **race-vaultapp:** `make race-vaultapp`: die Tests von `internal/vaultapp` in vier Teilen, denn nacheinander nutzen sie nur einen
+  Kern; zwei Jobs `race-vaultapp-part` mit je zwei Teilen. `race-vaultapp` ist der Name, den die Regeln von `main` verlangen, und nur grün, wenn
+  beide es sind.
 - Alle Race-Läufe nehmen sechs Pakete der Standardbibliothek vom Detektor aus (`RACE_ON` im Makefile): die reine
   Rechnung von ML-DSA, ML-KEM, SHA-3, P-384 und Ed25519. Sie teilt keine Daten mit unserem Code, machte das Prüfen einer
   Signatur aber sechsmal so langsam. Unser Code und alles Übrige bleiben überwacht. Nicht mehr auffallen würde nur, dass
@@ -92,7 +93,8 @@ in eigenen Jobs parallel. GitHub lässt 20 Jobs zugleich laufen; die kurzen Jobs
 - **android:** baut das Image `tools/android/Containerfile` (Podman des Runners), bindet den Kern (gomobile), Unit-
   Tests, Android Lint und Release-APK (`make android-check`).
 - **android-emulator:** baut die Debug- und die Test-APK selbst (`make android-apk`), statt auf `android` zu warten, mit dem Kern nur für die Architektur des Emulators; Emulator mit KVM in `tools/android/Containerfile.emulator`,
-  Instrumentierungs- und Rauchtests.
+  Instrumentierungs- und Rauchtests. Zwei Jobs `android-emulator-part` mit je der Hälfte der Instrumentierungstests;
+  `android-emulator` ist nur grün, wenn beide es sind.
 - **runtime** (nur Pull Requests): nennt die Dauer jedes Jobs. Über 8 Minuten gibt es eine Warnung, über 12 Minuten ist der
   Job rot (docs/engineering.md, „Testing standard“ 12).
 - **desktop-cross:** Cross-Compile der plattformunabhängigen Pakete für darwin und windows.
@@ -104,7 +106,8 @@ in eigenen Jobs parallel. GitHub lässt 20 Jobs zugleich laufen; die kurzen Jobs
 Baut auf einem Mac mit Apple-Chip das App-Bundle (`tools/desktop/macos.sh`: cgo, Objective-C, Swift) und testet die
 Pakete mit eigenem Mac-Code. Tests mit Touch ID und Secure Enclave überspringen sich dort; sie laufen von Hand auf einem
 echten Mac. Ein eigener Workflow, weil GitHub zeitweise keinen Mac frei hat und den Job dann abbricht: So lässt er sich
-sofort allein neu starten und macht `ci` nicht rot. Ein Release verlangt ihn trotzdem.
+sofort allein neu starten und macht `ci` nicht rot. Aus demselben Grund läuft er im PR nur bei Code für macOS: Macht
+gemeinsamer Code die Mac-App kaputt, zeigt das der nächste nächtliche Lauf. Ein Release verlangt ihn immer.
 
 ### server-checks.yml
 
@@ -143,8 +146,11 @@ Ablauf und Prüfungen stehen in `release.md` und `betrieb.md` „Release“. Fü
   `security-extended` mit begründeten Ausnahmen). Funde stehen im Repository unter „Security“, sichtbar nur mit
   Schreibrecht, und machen keinen Lauf rot. Kotlin ist nicht dabei. Lokal: CodeQL-CLI, `codeql database create
   --codescanning-config=.github/codeql.yml` und `codeql database analyze`.
+- **Uhrzeit und Umfang:** GitHub startet geplante Läufe Stunden später. Der Lauf von 02:17 UTC begann deshalb
+  erst gegen 9 Uhr und hielt Pull Requests bis mittags auf (am 2. Januar 2027 wartete ein Job 42 min). Deshalb beginnt er
+  abends, und `mutation` und `fuzz` belegen höchstens je fünf Plätze.
 - **changed:** Der Rest läuft nur, wenn `main` seit dem letzten erfolgreichen Nachtlauf weitergegangen ist; auf
-  demselben Code brächte der Mutationstest dasselbe Ergebnis. Sonntags (03:47 UTC) und von Hand läuft immer alles.
+  demselben Code brächte der Mutationstest dasselbe Ergebnis. Samstags (20:47 UTC) und von Hand läuft immer alles.
 - **full-ci:** ruft `ci.yml` auf (`workflow_call`), also jeden Job einschließlich Android und `extension-e2e`.
 - **mutation** (Matrix, elf Shards): Mutationstests aller strengen Pakete mit mutonce, `make mutonce-shard SHARD=n
   SHARDS=11` (`scripts/mutonce-shard.sh`): Paket für Paket, jedes für sich ≥ 90 %, Berichte als Artefakt

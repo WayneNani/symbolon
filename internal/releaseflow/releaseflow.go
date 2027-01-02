@@ -399,7 +399,7 @@ var ciRuns = []struct {
 	events     []string
 }{
 	{"ci.yml", "full ci run", []string{"workflow_dispatch"}},
-	{"macos.yml", "macos run", []string{"push", "workflow_dispatch"}},
+	{"macos.yml", "macos run", []string{"workflow_dispatch"}},
 }
 
 // ci waits for the gate of the release workflow (ciRuns) and starts the runs that are missing.

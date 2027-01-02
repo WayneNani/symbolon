@@ -66,16 +66,17 @@ core-rest:
 noncore-rest:
 	@$(call run_rest,-e '/symbolon/core/' -e '/cmd/symbolon$$' -e '/server/',.)
 
-# The race run of the CI (docs/ci.md): race-core is core/, race-vaultapp internal/vaultapp, race-cli part SHARD of
-# SHARDS of cmd/symbolon, race-rest every other package except server/ (which runs under -race in the job server-db,
-# against Postgres).
+# The race run of the CI (docs/ci.md): race-core is core/, race-vaultapp internal/vaultapp (HALF=1 or 2: two of its
+# four parts), race-cli part SHARD of SHARDS of cmd/symbolon, race-rest every other package except server/ (which runs
+# under -race in the job server-db, against Postgres).
 SHARDS ?= 4
 SHARD  ?= 1
 .PHONY: race-core race-rest race-cli race-vaultapp test-part-list slow-tests
 race-core:
 	@$(RAMTEST) $(MAKE) --no-print-directory -j 4 -Otarget core-parallel RACE="$(RACE_ON)"
 race-vaultapp:
-	@$(RAMTEST) $(MAKE) --no-print-directory -j 4 -Otarget $(call parts,internal/vaultapp) RACE="$(RACE_ON)"
+	@$(RAMTEST) $(MAKE) --no-print-directory -j 4 -Otarget RACE="$(RACE_ON)" \
+	  $(foreach n,$(if $(HALF),$(HALF) $(word $(HALF),3 4),$(PARTS)),part-$(n)-internal/vaultapp)
 race-rest:
 	@$(RAMTEST) $(MAKE) --no-print-directory noncore-rest RACE="$(RACE_ON)"
 race-cli: RACE := $(RACE_ON)
@@ -503,9 +504,9 @@ ANDROID_RUN    = $(call ANDROID_RUN_WITH,symbolon-android-gradle)
 android-image:
 	nice -n 10 $(PODMAN) build --jobs 1 -f tools/android/Containerfile -t $(ANDROID_IMAGE) tools/android
 
-# The CI job android-emulator needs the core for its emulator only; the job android builds it for every architecture.
+# The CI job android-emulator-part needs the core for its emulator only; the job android builds it for every architecture.
 android-aar:
-	$(ANDROID_RUN) tools/android/build.sh aar $(if $(filter android-emulator,$(GITHUB_JOB)),android/amd64)
+	$(ANDROID_RUN) tools/android/build.sh aar $(if $(filter android-emulator-part,$(GITHUB_JOB)),android/amd64)
 
 android-app android-check android-apk:
 	$(ANDROID_RUN) tools/android/build.sh $(@:android-%=%)
@@ -544,7 +545,7 @@ android-emulator-image:
 	nice -n 10 $(PODMAN) build --jobs 1 -f tools/android/Containerfile.emulator -t $(ANDROID_EMU_IMAGE) tools/android
 
 android-emulator-test:
-	nice -n 10 $(PODMAN) run --rm --security-opt label=disable --device /dev/kvm $(ANDROID_EMU_LIMITS) \
+	nice -n 10 $(PODMAN) run --rm --security-opt label=disable --device /dev/kvm $(ANDROID_EMU_LIMITS) $(if $(HALF),-e HALF=$(HALF)) \
 	  -v $(CURDIR):/src -v symbolon-android-emu:/emu $(ANDROID_EMU_IMAGE) tools/android/emulator.sh test
 
 # Flatpak of the desktop app (AP 2.10, docs/release.md "Flatpak"): packaging/flatpak/build.sh in the image of

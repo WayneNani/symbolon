@@ -24,6 +24,18 @@ func TestTestParts(t *testing.T) {
 	if !strings.Contains(string(ci), "\n        part: [1, 2, 3, 4]\n") {
 		t.Error("race-cli does not have the parts 1 to 4")
 	}
+	if n := strings.Count(string(ci), "\n        half: [1, 2]\n"); n != 2 {
+		t.Errorf("%d jobs have both halves, race-vaultapp and android-emulator need them", n)
+	}
+	halves := ""
+	for _, n := range []string{"1", "2"} {
+		halves += command(t, root, "make", "-n", "race-vaultapp", "HALF="+n)
+	}
+	for _, n := range []string{"1", "2", "3", "4"} {
+		if strings.Count(halves, "part-"+n+"-internal/vaultapp") != 1 {
+			t.Errorf("the halves of race-vaultapp do not run part %s once", n)
+		}
+	}
 	for _, pkg := range []string{"cmd/symbolon", "core/crypto", "core/sync", "internal/vaultapp"} {
 		var got, want []string
 		for _, n := range []string{"1", "2", "3", "4"} {

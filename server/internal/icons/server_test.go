@@ -306,13 +306,13 @@ func TestServiceNoSlot(t *testing.T) {
 	if err != nil || len(got) != 0 {
 		t.Fatal(err, got)
 	}
-	eventually(t, "the client's slot is still held", func() bool {
+	eventually(t, "the client's slot is still held, or the fetch is not counted", func() bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return len(s.clients) == 0
+		return len(s.clients) == 0 && s.Stats.Dropped.Load() == 1 // counted after the slot is given back
 	})
-	if s.Stats.Fetches.Load() != 0 || s.Stats.Dropped.Load() != 1 || s.cache.Len() != 0 {
-		t.Fatal("stats", s.Stats.Fetches.Load(), s.Stats.Dropped.Load())
+	if s.Stats.Fetches.Load() != 0 || s.cache.Len() != 0 {
+		t.Fatal("fetched", s.Stats.Fetches.Load(), s.cache.Len())
 	}
 }
 

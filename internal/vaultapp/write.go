@@ -328,7 +328,7 @@ func (s *session) setTrashed(ctx context.Context, id string, trash bool) error {
 		return CodeNotFound
 	}
 	if trash {
-		if err := devicelayer.EndAgent(ctx, s.conn, e.plain); err != nil {
+		if err := s.layer().EndAgent(ctx, s.conn, e.vault, e.item); err != nil {
 			return err
 		}
 	}
@@ -356,13 +356,8 @@ func (s *session) purge(ctx context.Context, id string) error {
 		return CodeNotFound // only items in the trash are purged
 	}
 	return s.writeTo(e.vault, func(l *devicelayer.Session) error {
-		return l.Purge(ctx, s.conn, s.recordVaults(), e.vault, e.seen())
+		return l.Purge(ctx, s.conn, e.vault, e.rev.Triple())
 	})
-}
-
-// seen returns what a purge needs to know of an entry.
-func (e *entry) seen() devicelayer.SeenItem {
-	return devicelayer.SeenItem{Triple: e.rev.Triple(), Plain: e.plain}
 }
 
 // purgeExpired deletes for good what has been in the trash for 30 days (04 TR-3), in the vaults that this device may write, which
@@ -372,14 +367,14 @@ func (s *session) purgeExpired(ctx context.Context, failed []logs.ID) {
 	if s.reanchor {
 		return // first the re-anchoring (reanchorPending)
 	}
-	due := map[logs.ID][]devicelayer.SeenItem{}
+	due := map[logs.ID][]items.Triple{}
 	for _, e := range s.entries {
 		if e.plain.TrashExpired(s.app.now()) && s.vaultOf(e).writable && !slices.Contains(failed, e.vault) {
-			due[e.vault] = append(due[e.vault], e.seen())
+			due[e.vault] = append(due[e.vault], e.rev.Triple())
 		}
 	}
 	for v, list := range due {
-		_, _ = s.layer().PurgeExpired(ctx, s.conn, s.recordVaults(), v, list[:min(len(list), devicelayer.PurgeBatch)])
+		_, _ = s.layer().PurgeExpired(ctx, s.conn, v, list[:min(len(list), devicelayer.PurgeBatch)])
 	}
 	if len(due) > 0 {
 		s.rebuild(s.vaults)

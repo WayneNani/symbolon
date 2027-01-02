@@ -303,10 +303,12 @@ func (b *Bindings) ListTrash() ([]TrashedItem, error) {
 			if !inTrash(e) {
 				continue
 			}
-			at := time.Unix(int64(e.plain.Trashed), 0)                                //nolint:gosec // G115: a Unix time in seconds
-			purge := time.Unix(int64(e.plain.Trashed)+int64(items.TrashRetention), 0) //nolint:gosec // G115: as above
+			at, purgeAt := time.Unix(int64(e.plain.Trashed), 0), "" //nolint:gosec // G115: a Unix time in seconds
+			if due := e.plain.Trashed + items.TrashRetention; due > s.app.now() && e.plain.TrashExpired(due) {
+				purgeAt = iso(time.Unix(int64(due), 0)) //nolint:gosec // G115: as above
+			}
 			out = append(out, TrashedItem{ID: itemID(e.key), VaultID: e.vault.String(), Type: typeOf(e.plain),
-				Title: e.plain.Title, TrashedAt: iso(at), PurgeAt: iso(purge), Writable: s.vaultOf(e).writable})
+				Title: e.plain.Title, TrashedAt: iso(at), PurgeAt: purgeAt, Writable: s.vaultOf(e).writable})
 		}
 		slices.SortStableFunc(out, func(x, y TrashedItem) int { return cmp.Compare(y.TrashedAt, x.TrashedAt) })
 		return out, nil

@@ -611,7 +611,7 @@ symbolon item rm mail                 # Revision mit Löschzeitpunkt, Inhalt ble
 symbolon trash list                   # gelöschte Einträge, wann sie endgültig gelöscht werden
 symbolon trash restore mail
 symbolon trash purge mail             # endgültig: Grabstein, der Server löscht ältere Revisionen und Anhänge
-symbolon trash purge                  # alle Einträge, die seit 30 Tagen im Papierkorb liegen
+symbolon trash purge                  # alle Einträge, die seit 30 Tagen im Papierkorb liegen; Agenten nur mit Namen
 symbolon item rm mail --purge --yes   # sofort endgültig (früheres Verhalten von item rm)
 ```
 

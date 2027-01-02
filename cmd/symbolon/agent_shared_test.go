@@ -79,6 +79,15 @@ func TestAgentInSharedVault(t *testing.T) {
 			Kid: make([]byte, 32), Secrets: []items.AgentSecret{{Handle: "h", Item: items.ID{1}, Hosts: []string{"a.example.org"}}}}}
 	}
 	writeRaw(t, b, "ci", record("bot", 7))
+	// What bob wrote about alice's machine ends nothing when she deletes it (AG-5).
+	for _, rm := range [][]string{{"item", "rm", "other"}, {"trash", "purge", "other", "--yes"}, {"item", "rm", "other", "--purge", "--yes"}} {
+		if rm[0] == "item" {
+			p := record("other", 0)
+			p.Agent.ID = items.ID(machine)
+			writeRaw(t, b, "ci", p)
+		}
+		a.must("", append(rm, "--vault", "ci")...)
+	}
 	w.onSleep = func() bool {
 		id := requestLine.FindStringSubmatch(a.must("", "agent", "list"))
 		if id == nil {
@@ -103,6 +112,12 @@ func TestAgentInSharedVault(t *testing.T) {
 	writeRaw(t, a, "ci", record("old", 8))
 	a.must("", "agent", "revoke", "old")
 	a.fail("0 agents match", "", "agent", "revoke", "bot")
+	m, r = registerAgent(t, w, a, "runner2", "--vault", "ci", "--name", "bot2", "--secret", "t=token@api.example.org+plain")
+	if r.code != 0 {
+		t.Fatalf("register: %+v", r)
+	}
+	a.must("", "item", "rm", "bot2", "--vault", "ci", "--purge", "--yes") // her own record takes the machine along
+	m.fail("not found", "", "agent", "request", "--host", "api.example.org", "t")
 	hasAll(t, "bob's agent", b.must("", "item", "list", "--vault", "ci"), "bot")
 }
 

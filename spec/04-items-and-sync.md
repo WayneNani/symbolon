@@ -107,7 +107,8 @@ AgentSecret   = { handle: text, item: id, ?field: text, hosts: [text], ?plain: t
   record of the accepted state, looked up again in every attempt (SY-3a), and writes nothing if it changes nothing. Of several
   records the one with the lowest item id counts. Ids of purged items go with the next change; other ids that the client cannot read
   stay and are not shown, ids in the trash stay as well. A record with this tag in any other vault is ignored. So every device of the
-  account has the favourites, no other member of a shared vault sees them, and marking one needs no right in its vault.
+  account has the favourites, no other member of a shared vault sees them, and marking one needs no right in its vault. The server
+  learns that one item of the personal vault changes often, and from its size class (IT-2) roughly how many favourites there are.
 - Still missing (OI-21 remainder): the pin item type (PN-1) and `state-checkpoint` (07 CS-7, MAY, after 1.0, OI-3);
   until they are added they are unsupported items.
 
@@ -606,14 +607,15 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
   - Only in vaults that this sync brought up to date and the device may write (TR-6): not on an unconfirmed or forked device, not on
     the local copy (07 CS-18), not in a vault that stopped (HD-11) or waits for a comparison (07 XC-2).
   - The tombstones of a vault go into one head per sync, at most 100; if nothing is due, the server is asked nothing. A lost race for
-    the head is not repeated: the next sync does it. An agent record ends its machine first (23 AG-5) and stays if that fails. Items
-    that changed since and types the client does not know (IT-9) stay.
+    the head is not repeated: the next sync does it. Items that changed since and types the client does not know (IT-9) stay.
+  - Never an agent record: while the server accepts a machine, a record in the trash can be all that still shows it in the list of
+    agents (23 AG-5). So only a person deletes it.
   - Clocks: a `trashed` in the future counts from the present, and a `trashed` before 2026-01-01, from a clock that was never set,
     makes nothing due; such an item is purged by hand. What remains: a writer whose clock was behind, or a purging device whose
     clock is ahead, shortens the 30 days by that much. An honest server prevents both, since it refuses requests whose time is
     more than a minute off (05 SV-6); with a server that does not, a wrong clock can cost the time to restore.
   - Retention is a client rule: the server sees no trash state and a malicious server can keep anything forever
-    anyway (00 "Adversary" 1). A writer that lies about `trashed` can only do what it could do itself: purge.
+    anyway (00 "Adversary" 1). A writer that lies about `trashed` can only do what it could do itself: purge the item.
 - TR-4 (purge): the purging client writes a tombstone revision (IT-7) through a head, then calls
   `PurgeItem(vault, item, rev)` with the tombstone's revision number.
 - TR-5 (server purge): `PurgeItem` requires `write` or `admin` in the vault and that `rev ≥ 1` is the item's newest

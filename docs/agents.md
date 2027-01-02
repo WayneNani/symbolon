@@ -196,7 +196,8 @@ anderen Tresor wird abgelehnt, weil Anfragen dann mehrdeutig wären (AG-6a).
 **Widerrufen:** in der Desktop-App unter „KI-Agenten“, in der Android-App unter „Sicherheit“ → „KI-Agenten“ oder mit
 `symbolon agent revoke claude-ci`. Beide Apps und `symbolon agent list` zeigen alle Agenten mit ihrem Zustand und die Apps
 auch, wonach jeder fragen darf. Widerrufen sperrt zuerst die Maschine am Server und legt dann den Eintrag in den
-Papierkorb; dasselbe geschieht, wenn du den Eintrag in der CLI löschst. Eine Freigabe, die noch läuft, beendet der Proxy
+Papierkorb; dasselbe geschieht, wenn du den Eintrag in der CLI löschst und ihn zuletzt selbst gespeichert hast. Einen Eintrag, den
+in einem geteilten Tresor jemand anderes zuletzt geändert hat, kannst du löschen, ohne dass eine Maschine endet. Eine Freigabe, die noch läuft, beendet der Proxy
 in der Regel innerhalb von 5 Minuten, ohne Verbindung zum Server nach höchstens einer Stunde. Aus dem Papierkorb
 zurückgeholt bleibt der Agent widerrufen: neu einrichten. Werte, die ein Agent im Klartext bekommen hat, kennt er weiter:
 ändern.

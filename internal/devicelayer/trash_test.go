@@ -6,7 +6,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -17,34 +16,26 @@ type purger struct {
 	machineList
 	dropped []logs.ID
 	dropErr error
+	accepts int // the calls of PurgeItem before dropErr
 }
 
 func (p *purger) PurgeItem(_ context.Context, _, item logs.ID, _ uint64) error {
-	p.dropped = append(p.dropped, item)
+	if p.dropped = append(p.dropped, item); len(p.dropped) <= p.accepts {
+		return nil
+	}
 	return p.dropErr
 }
 
 const trashedAt = 1_800_000_000
 
 // bin writes the items into a vault and returns what the trash of it shows.
-func (w *world) bin(v logs.ID, list ...*items.Plain) []SeenItem {
+func (w *world) bin(v logs.ID, list ...*items.Plain) []items.Triple {
 	w.t.Helper()
 	before := w.eng.VaultState(v).Triples()
 	for _, p := range list {
 		w.putPlain(w.eng, w.d, v, p)
 	}
-	var out []SeenItem
-	for _, tr := range w.eng.VaultState(v).Triples() {
-		if slices.Contains(before, tr) {
-			continue
-		}
-		rev, err := w.eng.Open(v, logs.ID(tr.Item))
-		must(w.t, err)
-		p, err := rev.Plain()
-		must(w.t, err)
-		out = append(out, SeenItem{Triple: tr, Plain: p})
-	}
-	return out
+	return slices.DeleteFunc(w.eng.VaultState(v).Triples(), func(tr items.Triple) bool { return slices.Contains(before, tr) })
 }
 
 func trashedNote(title string) *items.Plain {
@@ -71,12 +62,12 @@ func TestPurgeExpired(t *testing.T) {
 	pv, conn := w.personal(), &purger{}
 	list := w.bin(pv, trashedNote("one"), trashedNote("two"))
 	before := headSeq(w, pv)
-	n, err := s.PurgeExpired(w.ctx, conn, nil, pv, list)
+	n, err := s.PurgeExpired(w.ctx, conn, pv, list)
 	if must(t, err); n != 2 || headSeq(w, pv) != before+1 || w.graves(pv) != 2 || len(conn.dropped) != 2 || len(sleeps.waits) != 0 {
 		t.Fatalf("%d purged, %d heads, %d tombstones, %d dropped", n, headSeq(w, pv)-before, w.graves(pv), len(conn.dropped))
 	}
 	// Seen before somebody changed it: the whole head waits.
-	if n, err := s.PurgeExpired(w.ctx, conn, nil, pv, list); n != 0 || !errors.Is(err, ErrItemChanged) {
+	if n, err := s.PurgeExpired(w.ctx, conn, pv, list); n != 0 || !errors.Is(err, ErrItemChanged) {
 		t.Fatalf("%d purged, %v", n, err)
 	}
 	if headSeq(w, pv) != before+1 {
@@ -98,7 +89,7 @@ func TestPurgeExpiredRace(t *testing.T) {
 		}
 		return nil
 	}
-	n, err := s.PurgeExpired(w.ctx, conn, nil, pv, list)
+	n, err := s.PurgeExpired(w.ctx, conn, pv, list)
 	if n != 0 || !errors.Is(err, ErrNotSaved) || tries != 1 || len(sleeps.waits) != 0 || len(conn.dropped) != 0 {
 		t.Fatalf("%d purged, %v after %d tries and %d waits", n, err, tries, len(sleeps.waits))
 	}
@@ -108,37 +99,17 @@ func TestPurgeExpiredRace(t *testing.T) {
 		}
 		return nil
 	}
-	if n, err = s.PurgeExpired(w.ctx, conn, nil, pv, list); n != 1 || !errors.Is(err, ErrSavedUnread) || len(conn.dropped) != 1 {
+	if n, err = s.PurgeExpired(w.ctx, conn, pv, list); n != 1 || !errors.Is(err, ErrSavedUnread) || len(conn.dropped) != 1 {
 		t.Fatalf("not read back: %d purged, %v", n, err)
 	}
 	w.tr.hook, conn.dropErr = nil, errInjected
 	_, err = w.eng.SyncVault(w.ctx, pv)
 	must(t, err)
-	list = w.bin(pv, trashedNote("two"))
-	if n, err = s.PurgeExpired(w.ctx, conn, nil, pv, list); n != 1 || !errors.Is(err, ErrNotDropped) || w.graves(pv) != 2 {
-		t.Fatalf("not dropped: %d purged, %v", n, err)
-	}
-}
-
-// TestPurgeExpiredAgents (23 AG-5): a record takes its machine along; while the server does not end it, the record stays and
-// holds nothing else up.
-func TestPurgeExpiredAgents(t *testing.T) {
-	w := newWorld(t)
-	s, pv := w.session(), w.personal()
-	conn := &purger{machineList: machineList{list: []client.RegisteredMachine{{Machine: logs.ID{1}}}, revokeErr: errInjected}}
-	list := w.bin(pv, agentRecord("agent", 1, trashedAt), trashedNote("one"))
-	n, err := s.PurgeExpired(w.ctx, conn, []logs.ID{pv}, pv, list)
-	if n != 1 || !errors.Is(err, errInjected) || w.graves(pv) != 1 {
-		t.Fatalf("%d purged, %v", n, err)
-	}
-	list = slices.DeleteFunc(list, func(it SeenItem) bool { return it.Plain.Type != items.TypeAgent })
-	if n, err := s.PurgeExpired(w.ctx, conn, []logs.ID{pv}, pv, list); n != 0 || !errors.Is(err, errInjected) {
-		t.Fatalf("%d purged, %v", n, err)
-	}
-	conn.revokeErr = nil
-	n, err = s.PurgeExpired(w.ctx, conn, []logs.ID{pv}, pv, list)
-	if must(t, err); n != 1 || w.graves(pv) != 2 || conn.revoked[len(conn.revoked)-1] != (logs.ID{1}) {
-		t.Fatalf("%d purged, revoked %v", n, conn.revoked)
+	list = w.bin(pv, trashedNote("two"), trashedNote("three"), trashedNote("four"))
+	conn.dropped, conn.accepts = nil, 1 // the server fails at the second of three: all are deleted, and the third is not asked for
+	n, err = s.PurgeExpired(w.ctx, conn, pv, list)
+	if n != 3 || !errors.Is(err, ErrNotDropped) || w.graves(pv) != 4 || len(conn.dropped) != 2 {
+		t.Fatalf("not dropped: %d purged, %v, %d tombstones, %d asked for", n, err, w.graves(pv), len(conn.dropped))
 	}
 }
 
@@ -148,10 +119,10 @@ func TestPurgeRights(t *testing.T) {
 	s, conn := w.session(), &purger{}
 	list := w.bin(w.shared, trashedNote("one"))
 	s.Writable = func() error { return logs.ErrUnconfirmed }
-	if _, err := s.PurgeExpired(w.ctx, conn, nil, w.shared, list); !errors.Is(err, logs.ErrUnconfirmed) {
+	if _, err := s.PurgeExpired(w.ctx, conn, w.shared, list); !errors.Is(err, logs.ErrUnconfirmed) {
 		t.Fatal(err)
 	}
-	if err := s.Purge(w.ctx, conn, nil, w.shared, list[0]); !errors.Is(err, logs.ErrUnconfirmed) {
+	if err := s.Purge(w.ctx, conn, w.shared, list[0]); !errors.Is(err, logs.ErrUnconfirmed) {
 		t.Fatal(err)
 	}
 	s.Writable = func() error { return nil }
@@ -162,7 +133,7 @@ func TestPurgeRights(t *testing.T) {
 	must(t, err)
 	_, err = w.eng.SyncVault(w.ctx, rv)
 	must(t, err)
-	if _, err := s.PurgeExpired(w.ctx, conn, nil, rv, list); !errors.Is(err, ErrWriteLost) {
+	if _, err := s.PurgeExpired(w.ctx, conn, rv, list); !errors.Is(err, ErrWriteLost) {
 		t.Fatal(err)
 	}
 	if len(conn.dropped) != 0 {
@@ -175,22 +146,20 @@ func TestPurge(t *testing.T) {
 	w := newWorld(t)
 	s, sleeps := w.sleepy(func() error { delete(w.tr.fail, "PutHead"); return nil })
 	pv, conn := w.personal(), &purger{}
-	list := w.bin(pv, trashedNote("one"), agentRecord("agent", 1, trashedAt))
-	slices.SortFunc(list, func(a, b SeenItem) int { return len(a.Plain.Title) - len(b.Plain.Title) })
+	note, record := w.bin(pv, trashedNote("one"))[0], w.bin(pv, agentRecord("agent", 1, 0))[0]
 	w.tr.fail["PutHead"] = sync.ErrConflict
-	must(t, s.Purge(w.ctx, conn, nil, pv, list[0]))
+	must(t, s.Purge(w.ctx, conn, pv, note))
 	if len(sleeps.waits) != 1 || w.graves(pv) != 1 || len(conn.dropped) != 1 {
 		t.Fatalf("%d waits, %d tombstones", len(sleeps.waits), w.graves(pv))
 	}
-	if err := s.Purge(w.ctx, conn, nil, pv, list[0]); !errors.Is(err, ErrItemChanged) {
+	if err := s.Purge(w.ctx, conn, pv, note); !errors.Is(err, ErrItemChanged) {
 		t.Fatal(err)
 	}
-	fresh := SeenItem{Triple: items.Triple{Item: items.ID(logs.NewID())}, Plain: trashedNote("nowhere")}
-	if err := s.Purge(w.ctx, conn, nil, pv, fresh); !errors.Is(err, ErrItemChanged) {
+	if err := s.Purge(w.ctx, conn, pv, items.Triple{Item: items.ID(logs.NewID())}); !errors.Is(err, ErrItemChanged) {
 		t.Fatal(err)
 	}
 	conn.listErr = errInjected
-	if err := s.Purge(w.ctx, conn, nil, pv, list[1]); !errors.Is(err, errInjected) || w.graves(pv) != 1 {
+	if err := s.Purge(w.ctx, conn, pv, record); !errors.Is(err, errInjected) || w.graves(pv) != 1 {
 		t.Fatalf("purged while the machine goes on: %v", err)
 	}
 }

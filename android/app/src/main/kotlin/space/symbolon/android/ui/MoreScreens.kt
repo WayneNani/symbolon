@@ -356,7 +356,8 @@ fun TrashScreen(state: UiState, vm: AppViewModel) {
         items(state.trash, key = { it.id }) { t ->
             val title = t.title.ifEmpty { "(ohne Titel)" }
             HolderRow(title) {
-                Small("gelöscht am ${Texts.time(t.trashedAt)} · endgültig gelöscht am ${Texts.time(t.purgeAt)}")
+                val purge = if (t.purgeAt.isEmpty()) "" else " · endgültig gelöscht am ${Texts.time(t.purgeAt)}"
+                Small("gelöscht am ${Texts.time(t.trashedAt)}$purge")
                 if (!t.writable) {
                     Small("nur lesen")
                 } else {

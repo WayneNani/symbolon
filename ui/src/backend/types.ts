@@ -354,7 +354,7 @@ export interface TrashedItem {
   title: string;
   /** ISO 8601 timestamp of the move to the trash. */
   trashedAt: string;
-  /** ISO 8601 timestamp after which clients purge the item: trashedAt + 30 days (TR-3). */
+  /** ISO 8601 timestamp after which clients purge the item: trashedAt + 30 days (TR-3). Empty: nobody purges it by itself, or it has passed. */
   purgeAt: string;
   /** False in read-only vaults: restoring and purging are writes (TR-6). */
   writable: boolean;

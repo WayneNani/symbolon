@@ -89,7 +89,7 @@ function TrashList({ items, vaults, onChanged }: { items: TrashedItem[]; vaults:
                 {[
                   vaults.find((vault) => vault.id === item.vaultId)?.name,
                   t('trash.trashedAt', { date: date(item.trashedAt) }),
-                  t('trash.purgeAt', { date: date(item.purgeAt) }),
+                  item.purgeAt === '' ? undefined : t('trash.purgeAt', { date: date(item.purgeAt) }),
                 ]
                   .filter((part) => part !== undefined)
                   .join(' · ')}

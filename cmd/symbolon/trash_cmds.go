@@ -88,24 +88,25 @@ func (x *device) findTrashed(vault logs.ID, name string) (entry, error) {
 
 // trashItem moves an item to the trash (TR-1): the same plaintext with the trash time, attachments carried over.
 func (x *device) trashItem(ctx context.Context, vault, item logs.ID, p *items.Plain) error {
-	if err := devicelayer.EndAgent(ctx, x.conn, p); err != nil {
+	if err := x.layer().EndAgent(ctx, x.conn, vault, item); err != nil {
 		return err
 	}
 	now := x.e.clock()
+	var q items.Plain
 	err := x.writeItemWith(ctx, vault, item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		cp, err := currentPlain(cur)
 		if err != nil {
 			return nil, err
 		}
-		q := *cp
+		q = *cp
 		q.Trashed = max(now, 1)
 		return carryAttachments(k, cur, &q)
 	})
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(x.e.stdout, "Moved %q to the trash (%s); 'symbolon trash restore' brings it back, it is purged after %d days.\n",
-		p.Title, shortID(item), items.TrashRetention/86400)
+	fmt.Fprintf(x.e.stdout, "Moved %q to the trash (%s, %s); 'symbolon trash restore' brings it back.\n",
+		p.Title, shortID(item), purgeIn(&q, now))
 	return nil
 }
 
@@ -118,11 +119,7 @@ func (x *device) purgeItem(ctx context.Context, vault, item logs.ID, p *items.Pl
 			return cliError("not deleted")
 		}
 	}
-	vaults, err := x.readVaults()
-	if err != nil {
-		return err
-	}
-	err = x.layer().Purge(ctx, x.conn, vaults, vault, devicelayer.SeenItem{Triple: seen, Plain: p})
+	err := x.layer().Purge(ctx, x.conn, vault, seen)
 	if errors.Is(err, devicelayer.ErrItemChanged) {
 		return errChanged
 	}
@@ -168,10 +165,10 @@ func purgeIn(p *items.Plain, now uint64) string {
 	if p.TrashExpired(now) {
 		return "due for purging"
 	}
-	since := now - min(p.Trashed, now)
-	if since >= items.TrashRetention { // a time before there was a trash, or a type this version does not know
+	if !p.TrashExpired(p.Trashed + items.TrashRetention) { // a time before there was a trash, an agent, a type this version does not know
 		return "purged only by name"
 	}
+	since := now - min(p.Trashed, now)
 	return fmt.Sprintf("purged in %d days", (items.TrashRetention-since+86399)/86400)
 }
 
@@ -243,25 +240,21 @@ func trashPurge(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	vaults, err := x.readVaults()
-	if err != nil {
-		return err
-	}
-	var due []devicelayer.SeenItem
+	var due []items.Triple
 	for _, en := range es {
 		if en.plain.TrashExpired(e.clock()) {
 			seen, _ := x.eng.VaultState(vault).Lookup(items.ID(en.id))
-			due = append(due, devicelayer.SeenItem{Triple: seen, Plain: en.plain})
+			due = append(due, seen)
 		}
 	}
 	n := 0
 	for batch := range slices.Chunk(due, devicelayer.PurgeBatch) {
-		purged, err := x.layer().PurgeExpired(ctx, x.conn, vaults, vault, batch)
-		if err != nil {
-			return err
+		var purged int
+		purged, err = x.layer().PurgeExpired(ctx, x.conn, vault, batch)
+		if n += purged; err != nil {
+			break
 		}
-		n += purged
 	}
 	fmt.Fprintf(e.stdout, "Purged %d item(s) that were in the trash for %d days or more.\n", n, items.TrashRetention/86400)
-	return nil
+	return err
 }

@@ -1339,7 +1339,7 @@ data class TrashedItem(
     val title: String,
     val type: String = "",
     val trashedAt: String,
-    val purgeAt: String,
+    val purgeAt: String, // empty: nobody purges it by itself, or the time has passed
     val writable: Boolean,
 )
 

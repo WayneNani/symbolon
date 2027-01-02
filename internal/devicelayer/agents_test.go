@@ -86,27 +86,12 @@ func TestAgents(t *testing.T) { // spec/23 AG-5
 		t.Fatalf("after the end of the record: %s", got)
 	}
 
-	// Deleting a record from the trash ends the machine only if no live record of this account names it.
-	must(t, s.EndPurged(w.ctx, m, vaults, agentRecord("written by somebody else", 1, 5)))
-	must(t, s.EndPurged(w.ctx, m, vaults, &items.Plain{Type: items.TypeNote}))
-	if len(m.revoked) != 0 {
-		t.Fatalf("a live agent was revoked: %v", m.revoked)
-	}
-	must(t, s.EndPurged(w.ctx, m, vaults, agentRecord("trashed by bob", 6, 5)))
-	must(t, s.EndPurged(w.ctx, m, vaults, agentRecord("saved by bob", 4, 5))) // no request passes AG-6 with it
-	if !slices.Equal(m.revoked, []logs.ID{{6}, {4}}) {
-		t.Fatalf("revoked %v", m.revoked)
-	}
-
 	if got, err := s.Agents(w.ctx, m, []logs.ID{logs.NewID()}); err != nil || len(got) != 0 {
 		t.Fatalf("a vault without items: %v %v", got, err)
 	}
 	m.listErr = errInjected
 	if _, err := s.Agents(w.ctx, m, vaults); !errors.Is(err, errInjected) {
 		t.Fatalf("the server's list failed: %v", err)
-	}
-	if err := s.EndPurged(w.ctx, m, vaults, agentRecord("trashed by bob", 6, 5)); !errors.Is(err, errInjected) {
-		t.Fatalf("purged while the machine goes on: %v", err)
 	}
 	m.listErr = nil
 	w.reopen() // without the keyring no item can be read
@@ -137,9 +122,6 @@ func TestRevokeAgent(t *testing.T) { // spec/23 AG-5
 	if err := s.RevokeAgent(w.ctx, m, agentRecord("a", 1, 5), trash(nil)); !errors.Is(err, errInjected) || trashed != 0 {
 		t.Fatalf("in the trash and not revoked: %v, trashed %d", err, trashed)
 	}
-	if err := EndAgent(w.ctx, m, agentRecord("a", 1, 0)); !errors.Is(err, errInjected) {
-		t.Fatalf("not revoked: %v", err)
-	}
 	m.revoked, m.revokeErr = nil, nil
 	must(t, s.RevokeAgent(w.ctx, m, agentRecord("a", 1, 0), trash(nil)))
 	must(t, s.RevokeAgent(w.ctx, m, agentRecord("in the trash", 1, 5), trash(errInjected)))
@@ -156,22 +138,47 @@ func TestRevokeAgent(t *testing.T) { // spec/23 AG-5
 	}
 }
 
-func TestEndAgent(t *testing.T) { // spec/23 AG-5
-	m := &machineList{list: []client.RegisteredMachine{{Machine: logs.ID{1}}, {Machine: logs.ID{2}, Revoked: true}}}
-	ctx := context.Background()
-	for _, p := range []*items.Plain{nil, {Type: items.TypeNote}, agentRecord("revoked", 2, 0), agentRecord("other", 3, 0)} {
-		must(t, EndAgent(ctx, m, p))
+// TestEndAgent (23 AG-5): only a live record that this account wrote last ends its machine; for anything else the server is asked
+// nothing.
+func TestEndAgent(t *testing.T) {
+	w := newWorld(t)
+	s, pv := w.session(), w.personal()
+	m := &machineList{list: []client.RegisteredMachine{{Machine: logs.ID{1}}, {Machine: logs.ID{2}, Revoked: true}}, listErr: errInjected}
+	end := func(vault logs.ID, tr items.Triple) error { return s.EndAgent(w.ctx, m, vault, logs.ID(tr.Item)) }
+	_, err := w.bobEng.LoadVaultKeys(w.ctx, w.bobD, w.shared)
+	must(t, err)
+	_, err = w.bobEng.SyncVault(w.ctx, w.shared)
+	must(t, err)
+	w.putPlain(w.bobEng, w.bobD, w.shared, agentRecord("by bob", 1, 0))
+	_, err = w.eng.SyncVault(w.ctx, w.shared)
+	must(t, err)
+	for _, tr := range w.eng.VaultState(w.shared).Triples() {
+		must(t, end(w.shared, tr))
 	}
+	for _, p := range []*items.Plain{{Type: items.TypeNote, Title: "note"}, agentRecord("in the trash", 1, 5)} {
+		must(t, end(pv, w.bin(pv, p)[0]))
+	}
+	must(t, s.EndAgent(w.ctx, m, pv, logs.NewID()))
+	if isAgent(nil) {
+		t.Fatal("an item outside the schema is a record")
+	}
+
+	mine := w.bin(pv, agentRecord("mine", 1, 0))[0]
+	if err := end(pv, mine); !errors.Is(err, errInjected) {
+		t.Fatalf("the server's list failed: %v", err)
+	}
+	m.listErr = nil
+	must(t, end(pv, w.bin(pv, agentRecord("revoked", 2, 0))[0]))
+	must(t, end(pv, w.bin(pv, agentRecord("of another account", 3, 0))[0]))
 	if len(m.revoked) != 0 {
 		t.Fatalf("revoked %v", m.revoked)
 	}
-	must(t, EndAgent(ctx, m, agentRecord("mine", 1, 0)))
+	must(t, end(pv, mine))
 	if !slices.Equal(m.revoked, []logs.ID{{1}}) {
 		t.Fatalf("revoked %v", m.revoked)
 	}
-	m.listErr = errInjected
-	must(t, EndAgent(ctx, m, &items.Plain{Type: items.TypeNote})) // asks the server nothing
-	if err := EndAgent(ctx, m, agentRecord("mine", 1, 0)); !errors.Is(err, errInjected) {
-		t.Fatalf("the server's list failed: %v", err)
+	m.revokeErr = errInjected
+	if err := end(pv, mine); !errors.Is(err, errInjected) {
+		t.Fatalf("not revoked: %v", err)
 	}
 }

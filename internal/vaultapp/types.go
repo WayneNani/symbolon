@@ -189,7 +189,7 @@ type TrashedItem struct {
 	Type      *string `json:"type"`
 	Title     string  `json:"title"`
 	TrashedAt string  `json:"trashedAt"`
-	PurgeAt   string  `json:"purgeAt"`
+	PurgeAt   string  `json:"purgeAt"` // empty: no client purges it by itself, or the time has passed
 	Writable  bool    `json:"writable"`
 }
 

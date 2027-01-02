@@ -3,7 +3,6 @@ package devicelayer
 import (
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 
 	"github.com/WayneNani/symbolon/core/agent"
@@ -116,28 +115,27 @@ func (s *Session) RevokeAgent(ctx context.Context, m Machines, p *items.Plain, t
 	return err
 }
 
-// EndAgent revokes the machine of an agent record at the server before the live record p goes to the trash (23 AG-5); every
-// other item, and the agent of another account, is left alone. The machine comes first: only its end reaches an approval
-// that is still open (PX-21), and while the record is live the user can repeat what broke off.
-func EndAgent(ctx context.Context, m Machines, p *items.Plain) error {
+// EndAgent revokes the machine of a live agent record at the server before the record goes to the trash or is deleted (23 AG-5);
+// every other item is left alone. The machine comes first: only its end reaches an approval that is still open (PX-21), and while
+// the record is live the user can repeat what broke off.
+//
+// In a shared vault others write as well, and a record can name any machine. So the accepted revision itself decides, not what the
+// caller holds: a record that another account wrote last ends nothing, nor does one in the trash, whose revision says who moved it
+// there and not whose record it was. RevokeAgent ends the machine of any record.
+func (s *Session) EndAgent(ctx context.Context, m Machines, vault, item logs.ID) error {
+	rev, _ := s.Eng.Open(vault, item)
+	if rev == nil {
+		return nil // what this device cannot read is no record
+	}
+	p, _ := rev.Plain()
 	if !isAgent(p) {
+		return nil
+	}
+	if p.InTrash() || logs.ID(rev.Header.Author.Account) != s.D.Log().Account() {
 		return nil
 	}
 	_, err := endMachine(ctx, m, p)
 	return err
-}
-
-// EndPurged is EndAgent for a record p that is deleted from the trash. The machine goes on if a live record of this account
-// names it: p is then the remains of an earlier registration, or somebody else in a shared vault wrote it.
-func (s *Session) EndPurged(ctx context.Context, m Machines, vaults []logs.ID, p *items.Plain) error {
-	if !isAgent(p) {
-		return nil
-	}
-	_, err := agent.FindRecord(s.agentRecords(vaults), s.D.Log().Account(), logs.ID(p.Agent.ID))
-	if !errors.Is(err, agent.ErrNoRecord) {
-		return nil
-	}
-	return EndAgent(ctx, m, p)
 }
 
 // endMachine revokes the machine of an agent record; it reports whether the server accepted it until then.

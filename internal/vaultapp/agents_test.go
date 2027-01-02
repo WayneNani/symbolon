@@ -331,22 +331,11 @@ func TestAgentList(t *testing.T) {
 	}
 	w.net.failAt = 0
 
-	// The normal way of deleting an item ends the machine as well, and so does the deletion of a record that another
-	// device moved to the trash without it.
+	// The normal way of deleting an item ends the machine as well.
 	account := w.srv.Session(w.phone.d.Log().Account())
 	must(t, x.b.MoveToTrash(old.ID))
 	if _, ok := account.Machines()[logs.ID{7}]; ok {
 		t.Fatal("the machine of a trashed record goes on")
-	}
-	w.srv.RegisterAgent(logs.ID{7}, w.phone.d.Log().Account(), m.Identity().Keys().Bundle())
-	w.net.failAt = w.net.calls + 1
-	if err := x.b.PurgeItem(old.ID); err == nil {
-		t.Fatal("deleted while the machine goes on")
-	}
-	w.net.failAt = 0
-	must(t, x.b.PurgeItem(old.ID))
-	if _, ok := account.Machines()[logs.ID{7}]; ok {
-		t.Fatal("the machine of a deleted record goes on")
 	}
 }
 

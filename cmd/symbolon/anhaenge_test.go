@@ -221,6 +221,9 @@ func TestPurgeIn(t *testing.T) {
 			t.Errorf("trashed %d: %q, want %q", trashed, got, want)
 		}
 	}
+	if got := purgeIn(&items.Plain{Type: items.TypeAgent, Trashed: now}, now); got != "purged only by name" {
+		t.Errorf("agent: %q", got)
+	}
 }
 
 // TestTrashCLI: rm moves to the trash, restore brings an item back, purge deletes for good (one item, or every

@@ -137,6 +137,9 @@ func TestTrash(t *testing.T) { // TR-1, TR-3
 	if (&Plain{Type: "future", Trashed: at}).TrashExpired(1 << 40) {
 		t.Error("an unknown type is purged")
 	}
+	if (&Plain{Type: TypeAgent, Trashed: at}).TrashExpired(1 << 40) {
+		t.Error("an agent record is purged")
+	}
 	// The trash marker is part of every type except the tombstone (IT-11).
 	for typ := range typeSpecs {
 		q := &Plain{Type: typ, Trashed: 1}

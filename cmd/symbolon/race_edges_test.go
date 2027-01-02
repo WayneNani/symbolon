@@ -5,6 +5,10 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/WayneNani/symbolon/core/importer"
+	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // runRacing runs a command of c whose readCall-th read of vault items (env.entries) first lets other write: another
@@ -217,6 +221,35 @@ func TestReplaceMeetsOtherDevice(t *testing.T) {
 		}
 		hasAll(t, "changed item", w.of(laptop).must("", "item", "get", "mail", "--reveal"), "three")
 	})
+}
+
+// TestTrashPurgeBatches (04 TR-3): more than one head holds goes through several, and a run that breaks off says how many items it
+// deleted.
+func TestTrashPurgeBatches(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := w.cli()
+	a.initAccount("alice")
+	list := make([]importer.Item, devicelayer.PurgeBatch+1)
+	for i := range list {
+		list[i].Plain = &items.Plain{Type: items.TypeNote, Title: "old", Trashed: uint64(w.clock)}
+	}
+	x := openDeviceForTest(t, a)
+	noErr(t, x.layer().WriteImport(t.Context(), x.conn, x.personal(), list, uint64(w.clock)))
+	w.clock += 31 * day
+
+	whole := w.fork(t)
+	if out := whole.of(a).must("", "trash", "purge"); !strings.Contains(out, "Purged 101 item(s)") {
+		t.Fatal(out)
+	}
+	w.onPutHead = func() { w.failAt = w.calls + devicelayer.PurgeBatch/2 } // while the server drops the revisions of the first head
+	r := a.run("", "trash", "purge")
+	if r.code == 0 || !strings.Contains(r.out, "Purged 100 item(s)") || !strings.Contains(r.err, "did not drop its older revisions") {
+		t.Fatalf("%+v", r)
+	}
+	if out := a.must("", "trash", "purge"); !strings.Contains(out, "Purged 1 item(s)") {
+		t.Fatal(out)
+	}
 }
 
 // TestTrashPurgeExpiredFaults (TR-4): every transport failure while purging the expired items of the trash ends with a

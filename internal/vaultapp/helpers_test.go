@@ -210,8 +210,9 @@ type memNet struct {
 	// hideLog makes the server refuse the account log of this account.
 	hideLog logs.ID
 	// noLogs are vaults whose log cannot be fetched; noHeads is a vault that takes no head.
-	noLogs  []logs.ID
-	noHeads logs.ID
+	noLogs   []logs.ID
+	purgeErr error // answers every PurgeItem
+	noHeads  logs.ID
 	// orgRoleErr fails every change of a server-side role in an org, after the entry it follows (05 SH-9); vaultRoleErr
 	// fails those in a vault from the next log append on.
 	orgRoleErr, vaultRoleErr error
@@ -592,6 +593,9 @@ func (c *memConn) ListVaults(ctx context.Context) ([]sync.Membership, error) {
 func (c *memConn) PurgeItem(ctx context.Context, v, item logs.ID, rev uint64) error {
 	if err := c.hit(); err != nil {
 		return err
+	}
+	if c.n.purgeErr != nil {
+		return c.n.purgeErr
 	}
 	return c.Session.PurgeItem(ctx, v, item, rev)
 }

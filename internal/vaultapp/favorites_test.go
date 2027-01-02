@@ -58,6 +58,19 @@ func starred(t *testing.T) (*world, *desk) {
 	return w, x
 }
 
+// TestFavoritesReadOnly (04 IT-17; 07 UC-2): an unconfirmed device shows the favourites and changes none.
+func TestFavoritesReadOnly(t *testing.T) {
+	w, x := starred(t)
+	must(t, x.star(true, "A"))
+	heads := w.heads(w.phone.personal())
+	unconfirm(t, x)
+	x.wantFavorites("A")
+	wantCode(t, x.star(true, "B"), CodeInvalid)
+	if x.wantFavorites("A"); w.heads(w.phone.personal()) != heads {
+		t.Fatal("written")
+	}
+}
+
 // TestFavoritesTwoDevices (04 IT-17, SY-3a): what two devices mark at the same moment adds up in one record, also the very
 // first ones.
 func TestFavoritesTwoDevices(t *testing.T) {

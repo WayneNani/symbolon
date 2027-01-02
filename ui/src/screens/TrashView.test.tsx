@@ -93,6 +93,14 @@ describe('TrashView', () => {
     await expectAccessible();
   });
 
+  it('names no purge date for an item without one', async () => {
+    await openTrash({}, (backend) => {
+      const list = backend.listTrash.bind(backend);
+      vi.spyOn(backend, 'listTrash').mockImplementation(async () => (await list()).map((item) => ({ ...item, purgeAt: '' })));
+    });
+    expect(await screen.findByText('Privat · gelöscht am 17.11.2026')).toBeTruthy();
+  });
+
   it('works without vault names', async () => {
     await openTrash({}, (backend) => {
       backend.setFailure('getOverview', 'unavailable');

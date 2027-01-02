@@ -484,16 +484,13 @@ func (a *App) sessionOver(rec *record, k, sk crypto.Secret, d *account.Device, c
 	if err != nil {
 		return nil, err
 	}
-	s = &session{app: a, rec: rec, kek: k, sk: sk, d: d, eng: eng, conn: conn, guard: g, favorites: map[key]bool{},
+	s = &session{app: a, rec: rec, kek: k, sk: sk, d: d, eng: eng, conn: conn, guard: g,
 		former: map[key]*entry{}, stopped: map[logs.ID]sync.Contradiction{}, shown: map[logs.ID]map[logs.ID][]byte{},
 		released: map[logs.ID]sync.Release{}, vaultReleases: map[logs.ID]sync.VaultRelease{}, viewed: map[logs.ID]logs.LogRef{},
 		answers: map[answerID]*answer{}, drafts: map[logs.ID]policyDraft{},
 		opened:   map[items.Hash]*entry{},
 		offered:  map[logs.ID]logs.AccountRef{},
 		logForks: map[logs.LogID]sync.LogFork{}}
-	if err := s.loadFavorites(); err != nil {
-		return nil, err
-	}
 	if err := s.checkKeys(); err != nil {
 		return nil, err
 	}

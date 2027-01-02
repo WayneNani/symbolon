@@ -356,14 +356,17 @@ fun TrashScreen(state: UiState, vm: AppViewModel) {
         items(state.trash, key = { it.id }) { t ->
             val title = t.title.ifEmpty { "(ohne Titel)" }
             HolderRow(title) {
-                Small("gelöscht am ${Texts.time(t.trashedAt)} · endgültig gelöscht am ${Texts.time(t.purgeAt)}")
+                val purge = if (t.purgeAt.isEmpty()) "" else " · endgültig gelöscht am ${Texts.time(t.purgeAt)}"
+                Small("gelöscht am ${Texts.time(t.trashedAt)}$purge")
                 if (!t.writable) {
                     Small("nur lesen")
                 } else {
                     Row {
-                        TextButton(onClick = { vm.restoreItem(t.id) }, enabled = !state.busy,
-                            modifier = Modifier.semantics { contentDescription = "„$title“ wiederherstellen" },
-                        ) { Text("Wiederherstellen") }
+                        if (t.type != "agent") { // set up again instead (spec/23 AG-5)
+                            TextButton(onClick = { vm.restoreItem(t.id) }, enabled = !state.busy,
+                                modifier = Modifier.semantics { contentDescription = "„$title“ wiederherstellen" },
+                            ) { Text("Wiederherstellen") }
+                        }
                         TextButton(onClick = { vm.askPurge(t.id) }, enabled = !state.busy,
                             modifier = Modifier.semantics { contentDescription = "„$title“ endgültig löschen" },
                         ) { Text("Endgültig löschen") }

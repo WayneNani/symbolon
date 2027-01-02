@@ -69,9 +69,9 @@ func TestSavedUnread(t *testing.T) {
 	if got := titled("wieder"); !slices.Equal(got, ids) {
 		t.Fatalf("got %v", got)
 	}
-	run(func() error { return x.b.MoveToTrash(id) })
+	run(func() error { return x.trash(id) })
 	run(func() error { return x.b.RestoreItem(id) })
-	must(t, x.b.MoveToTrash(id))
+	must(t, x.trash(id))
 
 	// The older revisions go although the tombstone was not read back: nothing asks for it later.
 	k := mustKey(t, id)

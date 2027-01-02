@@ -365,7 +365,7 @@ class FeaturesViewModelTest {
         assertTrue(vm.state.value.trash.isEmpty())
         assertTrue("restore v:1" in b.calls)
 
-        b.moveToTrash("v:1")
+        b.trashItems(listOf("v:1"))
         vm.openTrash()
         advanceUntilIdle()
         vm.askPurge("nope")

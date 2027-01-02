@@ -73,10 +73,11 @@ symbolon vault create agent-ci
 symbolon item add --vault agent-ci --type api-key --title "forgejo token" --key
 ```
 
-Ein Gerät gibt nur Einträge frei, deren aktuelle Version dein eigenes Konto geschrieben hat (wie den
-Agenten-Eintrag selbst, spec/23 AG-6, AG-9). Hat in einem geteilten Tresor jemand anderes den Eintrag geändert
-(etwa das Token rotiert), lehnt `symbolon agent list` die Anfragen mit „last changed by another account“ ab, bis du
-Titel und Wert geprüft und den Eintrag selbst wieder gespeichert hast.
+Ein Gerät gibt nur Einträge frei, deren Titel und Werte du selbst geschrieben oder geprüft hast (spec/23 AG-9). Hat in
+einem geteilten Tresor jemand anderes den Eintrag geändert (etwa das Token rotiert), lehnt `symbolon agent list` die
+Anfragen mit „written by another account and not checked since“ ab, bis du Titel und Wert geprüft und den Eintrag in der
+App oder mit `item edit` gespeichert hast. Zurückholen, Verschieben, Kopieren oder ein neuer Anhang zählen nicht als
+Prüfung.
 
 ### 2. Die Agenten-Identität (auf dem Host des Proxys)
 
@@ -183,7 +184,7 @@ Du tippst den Fingerabdruck ab, den Schritt 2 gezeigt hat. Das Format von `--sec
   ```
 
 `--vault` darf auch ein Tresor sein, den ein anderes Konto mit dir teilt, wenn du dort schreiben darfst. Die genannten
-Einträge musst du selbst zuletzt gespeichert haben (spec/23 AG-9): Hat ein anderes Mitglied einen Eintrag geändert, prüfe
+Einträge musst du selbst geschrieben oder geprüft haben (spec/23 AG-9): Hat ein anderes Mitglied einen Eintrag geändert, prüfe
 ihn und speichere ihn mit `item edit` noch einmal; vorher lehnt `agent register` ihn ab.
 
 **Rechte ändern:** in der Desktop-App oder in der Android-App unter „Sicherheit“ → „KI-Agenten“: Zugriffe hinzufügen,
@@ -196,9 +197,10 @@ anderen Tresor wird abgelehnt, weil Anfragen dann mehrdeutig wären (AG-6a).
 **Widerrufen:** in der Desktop-App unter „KI-Agenten“, in der Android-App unter „Sicherheit“ → „KI-Agenten“ oder mit
 `symbolon agent revoke claude-ci`. Beide Apps und `symbolon agent list` zeigen alle Agenten mit ihrem Zustand und die Apps
 auch, wonach jeder fragen darf. Widerrufen sperrt zuerst die Maschine am Server und legt dann den Eintrag in den
-Papierkorb; dasselbe geschieht, wenn du den Eintrag in der CLI löschst. Eine Freigabe, die noch läuft, beendet der Proxy
-in der Regel innerhalb von 5 Minuten, ohne Verbindung zum Server nach höchstens einer Stunde. Aus dem Papierkorb
-zurückgeholt bleibt der Agent widerrufen: neu einrichten. Werte, die ein Agent im Klartext bekommen hat, kennt er weiter:
+Papierkorb; dasselbe geschieht, wenn du den Eintrag in der CLI löschst und ihn zuletzt selbst gespeichert hast. Einen Eintrag, den
+in einem geteilten Tresor jemand anderes zuletzt geändert hat, kannst du löschen, ohne dass eine Maschine endet. Eine Freigabe, die noch läuft, beendet der Proxy
+in der Regel innerhalb von 5 Minuten, ohne Verbindung zum Server nach höchstens einer Stunde. Wiederherstellen
+lässt sich ein Agent nicht, weder aus dem Papierkorb noch aus einer alten Version: Richte ihn neu ein. Werte, die ein Agent im Klartext bekommen hat, kennt er weiter:
 ändern.
 
 ### 4. Den Proxy starten

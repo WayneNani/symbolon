@@ -74,6 +74,9 @@ sealed interface Screen {
     data class Edit(val itemId: String?) : Screen
     data class History(val itemId: String) : Screen
     data object Trash : Screen
+
+    /** Moving or copying items to another vault; what it shows is in [TransferState]. */
+    data object Transfer : Screen
     data object Alerts : Screen
 
     /** The acceptance of a transparency alarm: the evidence, then an explicit check (spec/20 TL-7). */
@@ -225,6 +228,8 @@ data class UiState(
     val vaultId: String = "",
     /** The tag whose items are listed instead of those of a vault, "" for none. */
     val tag: String = "",
+    /** The list shows the favourites instead. */
+    val favorites: Boolean = false,
     val items: List<ItemSummary> = emptyList(),
     /** [items] are loaded, so that an empty list means that there are none. */
     val listed: Boolean = false,
@@ -245,6 +250,9 @@ data class UiState(
     /** The new scan after an acceptance found a contradiction again: the alarm stays. */
     val acceptAgain: Boolean = false,
     val editor: EditorState? = null,
+    /** The items picked in the list, null while nothing is being selected. */
+    val selection: Selection? = null,
+    val transfer: TransferState? = null,
     val trash: List<TrashedItem> = emptyList(),
     val history: History? = null,
     /** The changes from version [diffFrom] to the current one. */
@@ -301,6 +309,13 @@ data class UiState(
 ) {
     val writableVaults: List<Vault> get() = overview?.vaults.orEmpty().filter { it.writable }
 
+    /** Favourites are a record of the personal vault (spec/04 IT-17); before the counts are there, the core decides. */
+    val favoritesWritable: Boolean get() = overview == null || writableVaults.any { it.section == "personal" }
+
+    /** With another choice of what the list shows, whose items are still to come. */
+    fun lists(vaultId: String = "", tag: String = "", favorites: Boolean = false) =
+        copy(vaultId = vaultId, tag = tag, favorites = favorites, items = emptyList(), listed = false)
+
     val message: String? get() = notice?.text
 
     /** With [text] as the message, null for none. */
@@ -314,6 +329,7 @@ data class UiState(
         notice = when {
             backup != null -> says(Texts.BACKUP_LOCKED, Notice.Kind.ERROR).notice
             account.codes != null -> says(AccountTexts.CODES_LOCKED, Notice.Kind.ERROR).notice
+            transfer?.run != null -> says(TransferTexts.interrupted(transfer.moves), Notice.Kind.ERROR).notice
             else -> notice?.takeIf { !it.ofVault }
         },
         push = push,
@@ -519,13 +535,18 @@ class AppViewModel(
 
     /** Lists the items of one vault, or of all for "". */
     fun showVault(id: String) {
-        action().show { it.copy(vaultId = id, tag = "", items = emptyList(), listed = false) }
+        action().show { it.lists(vaultId = id) }
+        launch { refreshList() }
+    }
+
+    fun showFavorites() {
+        action().show { it.lists(favorites = true) }
         launch { refreshList() }
     }
 
     /** Lists all items with a tag, also from the screen of an item. */
     fun showTag(tag: String) = launch {
-        val list = { s: UiState -> s.left().copy(fromMenu = null, query = "", tag = tag, vaultId = "", items = emptyList(), listed = false) }
+        val list = { s: UiState -> s.left().lists(tag = tag).copy(fromMenu = null, query = "") }
         if (!goTo(Screen.Vault, list)) return@launch
         refreshList()
         refreshOverview()
@@ -535,8 +556,9 @@ class AppViewModel(
         val q = state.value.query
         val vault = state.value.vaultId
         val tag = state.value.tag
+        val favorites = state.value.favorites
         val items = try {
-            withContext(io) { backend.listItems(q, vault, tag) }
+            withContext(io) { backend.listItems(q, vault, tag, favorites) }
         } catch (e: BackendException) {
             if (vault.isEmpty() || e.code != ErrorCode.NOT_FOUND) return failed(e)
             show { if (it.vaultId == vault) it.copy(vaultId = "") else it } // the account lost the vault
@@ -546,7 +568,8 @@ class AppViewModel(
         // Not the items of another vault or search than the one chosen by now, whose own call follows.
         show {
             val now = it.copy(sync = sync)
-            if (it.vaultId == vault && it.tag == tag && it.query == q) now.copy(items = items, listed = true) else now
+            val asked = it.vaultId == vault && it.tag == tag && it.favorites == favorites && it.query == q
+            if (asked) now.copy(items = items, listed = true).pruned() else now
         }
     }
 
@@ -578,7 +601,7 @@ class AppViewModel(
     internal fun Action.goTo(screen: Screen, change: (UiState) -> UiState = { it }): Boolean {
         val shown = show {
             change(it.copy(screen = screen, item = null, revealed = emptyMap(), totp = null, editor = null,
-                history = null, diff = null, diffFrom = null, diffRevealed = emptyMap(), share = null))
+                history = null, diff = null, diffFrom = null, diffRevealed = emptyMap(), share = null, selection = null, transfer = null))
         }
         if (shown) totpJob?.cancel()
         return shown
@@ -591,6 +614,8 @@ class AppViewModel(
 
     private fun Action.back() {
         when (val s = state.value.screen) {
+            Screen.Vault -> endSelection()
+            Screen.Transfer -> backFromTransfer(this)
             is Screen.Item -> toVault()
             is Screen.Edit -> if (s.itemId != null) open(s.itemId) else toVault()
             is Screen.History -> open(s.itemId)
@@ -618,7 +643,8 @@ class AppViewModel(
                 leaveTo(AccountScreen.Devices)
             }
             Screen.Scan -> show { it.copy(screen = Screen.AddDevice) }
-            Screen.NewVault, is Screen.Access -> toVault()
+            Screen.NewVault -> if (state.value.transfer != null) backToTransfer() else toVault()
+            is Screen.Access -> toVault()
             is Screen.AddMember -> leaveTo(Screen.Access(s.vaultId))
             is Screen.NewContact -> leaveTo(s.from)
             is Screen.Contact -> leaveTo(s.from)
@@ -785,11 +811,24 @@ class AppViewModel(
         if (!showItem(id)) toVault()
     }
 
+    /** Turns the star of the item shown: at once, and back if that fails. Meanwhile "busy" keeps the next tap away. */
+    fun toggleFavorite() {
+        if (!state.value.favoritesWritable) return action().say(Texts.FAVORITES_BLOCKED, Notice.Kind.ERROR)
+        launch {
+            val item = state.value.item ?: return@launch
+            val turn = { on: Boolean -> show { if (it.item?.id == item.id) it.copy(item = it.item.copy(favorite = on)) else it } }
+            turn(!item.favorite)
+            call({ if (it.code == ErrorCode.INVALID) Texts.FAVORITES_FULL else messageOf(it) }) {
+                backend.setFavorites(listOf(item.id), !item.favorite)
+            } ?: turn(item.favorite)
+        }
+    }
+
     // Trash.
 
     fun trashItem() = launch {
         val item = state.value.item ?: return@launch
-        call { backend.moveToTrash(item.id) } ?: return@launch
+        call { backend.trashItems(listOf(item.id)) } ?: return@launch
         tell("„${item.title}“ liegt im Papierkorb.")
         toVault()
     }
@@ -863,6 +902,7 @@ class AppViewModel(
             is AgentConfirm -> changeAgent(this, c)
             is RequestConfirm -> changeRequest(this, c, typed)
             is RefuseRequest -> refuse(this, c.alert)
+            is TrashConfirm -> trash(this, c.plan.items)
             ReuploadLost -> reupload(this)
             is Confirm.Decide -> {
                 val done = call { backend.resolveAlert(c.alert.id, c.alert.decision) } != null
@@ -1409,7 +1449,7 @@ class AppViewModel(
 
     /**
      * Asks the core for the open requests. [open]: go to the approval screen if there are any and the vault list is
-     * shown (after unlock, a sync, the app coming to the front), never away from another screen.
+     * shown (after unlock, a sync, the app coming to the front), never away from another screen or a selection.
      */
     private suspend fun Action.refreshAgents(open: Boolean) {
         val list = try {
@@ -1420,7 +1460,7 @@ class AppViewModel(
         if (!show { it.copy(agents = list.open, agentsRefused = list.refused) }) return
         if (state.value.screen == Screen.Agents) {
             showAgents(list)
-        } else if (open && list.open.isNotEmpty() && state.value.screen == Screen.Vault) {
+        } else if (open && list.open.isNotEmpty() && state.value.screen == Screen.Vault && state.value.selection == null) {
             goTo(Screen.Agents)
             showAgents(list)
             startAgentPoll()
@@ -1503,11 +1543,13 @@ class AppViewModel(
             backend.createVault(title, kind)
         } ?: return@launch
         tell("Tresor „$title“ ist angelegt.")
-        if (state.value.screen == Screen.NewVault) {
-            show { it.copy(vaultId = id, tag = "", items = emptyList(), listed = false) }
-            toVault()
-        } else {
-            refreshOverview()
+        when {
+            state.value.screen != Screen.NewVault -> refreshOverview()
+            state.value.transfer != null -> backToTransfer()
+            else -> {
+                show { it.lists(vaultId = id) }
+                toVault()
+            }
         }
     }
 
@@ -1799,8 +1841,8 @@ class AppViewModel(
                 "Der lokale Zustand dieses Geräts fehlt. Es wurde nichts geändert. In der App Symbolon kannst du neu " +
                     "beginnen."
             ErrorCode.STATE_CHANGED ->
-                "Die Daten dieses Geräts wurden inzwischen geändert. Es wurde nichts gespeichert; bitte noch einmal " +
-                    "versuchen."
+                "Die Daten dieses Geräts wurden inzwischen geändert. Es wurde nichts gespeichert. Bitte versuche es " +
+                    "noch einmal."
             ErrorCode.STORAGE_FULL ->
                 "Der Speicherplatz für Einträge auf dem Server ist voll. Es wurde nichts gespeichert. Der Betreiber " +
                     "des Servers kann das Limit erhöhen; lösche sonst Einträge endgültig aus dem Papierkorb."
@@ -1823,6 +1865,7 @@ class AppViewModel(
                     "anderes Gerät. Hat keins eine Kopie, hilft nur, das Gerät neu zu koppeln oder einen neuen Tresor anzulegen."
             ErrorCode.WRITE_LOST ->
                 "Dieser Tresor nimmt keine Änderungen von dir mehr an. Es wurde nichts gespeichert."
+            ErrorCode.AGENT_RESTORE -> "Ein KI-Agent lässt sich nicht wiederherstellen. Richte ihn neu ein."
             ErrorCode.KEY_PENDING ->
                 "Der Tresor bekommt gerade einen neuen Schlüssel, und dieses Gerät hat ihn noch nicht. Es wurde nichts " +
                     "gespeichert. Bitte versuche es gleich noch einmal."

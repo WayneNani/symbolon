@@ -24,6 +24,7 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -32,6 +33,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.lifecycle.viewModelScope
 import androidx.test.espresso.Espresso
@@ -54,6 +56,7 @@ import space.symbolon.android.core.Approval
 import space.symbolon.android.core.ContactCheck
 import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.ForkFact
+import space.symbolon.android.core.ItemSummary
 import space.symbolon.android.core.KeyAccess
 import space.symbolon.android.core.OrgGroup
 import space.symbolon.android.core.OwnAccessRequest
@@ -61,6 +64,11 @@ import space.symbolon.android.core.RequestField
 import space.symbolon.android.core.ReuploadFailure
 import space.symbolon.android.core.Reuploaded
 import space.symbolon.android.core.SignInWay
+import space.symbolon.android.core.SourceVault
+import space.symbolon.android.core.TransferResult
+import space.symbolon.android.core.TransferredItem
+import space.symbolon.android.core.TrashPlan
+import space.symbolon.android.core.VaultReader
 import space.symbolon.android.core.WaitingChange
 
 /**
@@ -398,6 +406,64 @@ class ScreensTest {
         waitFor("Symbolon ist gesperrt")
         compose.onNodeWithText("s3cret").assertDoesNotExist()
         compose.onNodeWithText("Mail").assertDoesNotExist()
+    }
+
+    /** The star of an item, and the list of the favourites. */
+    @Test
+    fun favorites() {
+        show(FakeBackend().apply { unlock() })
+        waitFor("Mail")
+        compose.onNodeWithText("Favoriten").performClick()
+        waitFor(Texts.NO_FAVORITES)
+        compose.onNodeWithText(SharingTexts.ALL_ITEMS).performClick()
+        waitFor("Mail")
+        compose.onNodeWithText("Mail").performClick()
+        waitForAction("Zu Favoriten hinzufügen")
+        compose.onNodeWithContentDescription("Zu Favoriten hinzufügen").performClick()
+        waitForAction("Aus Favoriten entfernen")
+        screen("05a-favorite")
+        compose.onNodeWithContentDescription("Zurück").performClick()
+        waitForAction("Favorit")
+        compose.onNodeWithText("Favoriten").performClick()
+        waitFor("Mail")
+        screen("04a-favorites")
+    }
+
+    /** Two items picked with a long press and a tap: the question before the trash, then the move with its readers and its end. */
+    @Test
+    fun selectAndMove() {
+        val b = FakeBackend().apply {
+            vaults = vaults + FakeBackend.householdVault
+            more = listOf(ItemSummary("v:9", "Bank", "", "login", emptyList(), "", false))
+            target = { it.copy(readers = listOf(VaultReader("bob", "Bob")), shown = listOf("bob"), losers = listOf("Carol")) }
+            trashPlan = TrashPlan(listOf("v:1", "v:9"), sources = listOf(SourceVault("v", "Persönlich", 2)))
+            unlock()
+        }
+        show(b)
+        waitFor("Bank")
+        compose.onNodeWithText("Mail").performTouchInput { longClick() }
+        waitFor("1 ausgewählt")
+        compose.onNodeWithText("Bank").performClick()
+        waitFor("2 ausgewählt")
+        screen("04b-selection")
+        compose.onNodeWithContentDescription("In den Papierkorb").performClick()
+        waitFor("2 Einträge in den Papierkorb?")
+        screen("04c-trash-question")
+        compose.onNodeWithText("Abbrechen").performClick()
+        compose.onNodeWithContentDescription(TransferTexts.OPEN).performClick()
+        waitFor("Nach")
+        compose.onNode(hasText("Verschieben") and hasClickAction() and !isSelected()).assertIsNotEnabled()
+        compose.onNodeWithText("Haushalt").performScrollTo().performClick()
+        waitFor("2 nach „Haushalt“ verschieben")
+        compose.onNodeWithText("Bob kann danach alles in diesen Einträgen lesen").assertIsDisplayed()
+        screen("04d-transfer")
+        b.answers += { TransferResult(listOf(TransferredItem("v:1", "target")), "unavailable", true) }
+        compose.onNodeWithText("2 nach „Haushalt“ verschieben").performClick()
+        waitFor("1 Eintrag liegt noch am alten Ort")
+        screen("04e-transfer-result")
+        compose.onNodeWithText("Erneut versuchen").performClick()
+        waitFor("2 Einträge sind jetzt in „Haushalt“")
+        waitForHeading("Tresor")
     }
 
     /** What the user waits for is seen: the unlock, the list and a new account; a success goes by itself, an error stays. */

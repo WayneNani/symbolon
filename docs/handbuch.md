@@ -236,7 +236,10 @@ symbolon item restore mail --rev 3            # alte Version als neue Revision
 ```
 
 Die Desktop-App hat dieselben Funktionen (Anhänge, Papierkorb, Verlauf mit Vergleich und Wiederherstellen), die
-Android-App auch.
+Android-App auch. Beide verschieben und kopieren außerdem Einträge in einen anderen Tresor, auch mehrere auf einmal
+([desktop.md](desktop.md#mehrere-einträge-verschieben-kopieren-löschen-spec04-51)). Was 30 Tage im Papierkorb liegt, löschen die
+Apps beim Abgleich endgültig, außer KI-Agenten; die CLI tut es mit
+`symbolon trash purge`.
 
 - Der Server sieht weder Namen noch Typ noch genaue Größe eines Anhangs, nur aufgefüllte Stückgrößen.
 - Jeder Anhang und jede alte Revision wird beim Herunterladen geprüft. Ein vertauschter, gekürzter oder fremder Anhang

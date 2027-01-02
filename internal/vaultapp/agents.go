@@ -183,7 +183,10 @@ func (s *session) revokeAgent(ctx context.Context, id string) error {
 	if !isAgent(e) {
 		return CodeInvalid
 	}
-	return s.layer().RevokeAgent(ctx, s.conn, e.plain, func() error { return s.setTrashed(ctx, id, true) })
+	return s.layer().RevokeAgent(ctx, s.conn, e.plain, func() error {
+		_, err := s.trash(ctx, []string{id})
+		return err
+	})
 }
 
 // GetAgents lists the account's agents (23 AG-5), by name.

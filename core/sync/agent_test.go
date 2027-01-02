@@ -283,6 +283,11 @@ func TestAgentSecretByOtherWriter(t *testing.T) {
 	if len(relay.decisions) != 0 {
 		t.Fatal("released a value another account wrote")
 	}
+	// Her revision with bob's content, which she only took over (04 IT-18).
+	taken := token("staging token", "bobs-token")
+	taken.Unchecked = true
+	a.writeIn(v, secret, taken)
+	want(t, views()[0].Err, agent.ErrSecretAuthor)
 	// The owner saves the item again: her revision, her value.
 	a.writeIn(v, secret, token("staging token", "tok-456-not-a-secret"))
 	if vs := views(); vs[0].Err != nil {

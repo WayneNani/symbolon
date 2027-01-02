@@ -91,7 +91,7 @@ in eigenen Jobs parallel. GitHub lässt 20 Jobs zugleich laufen; die kurzen Jobs
   `make desktop-mcdc` (mutonce, ≥ 90 % je Paket), Build mit WebKitGTK 4.1, Rauchtest unter Xvfb.
 - **android:** baut das Image `tools/android/Containerfile` (Podman des Runners), bindet den Kern (gomobile), Unit-
   Tests, Android Lint und Release-APK (`make android-check`).
-- **android-emulator:** baut die Debug- und die Test-APK selbst (`make android-apk`), statt auf `android` zu warten; Emulator mit KVM in `tools/android/Containerfile.emulator`,
+- **android-emulator:** baut die Debug- und die Test-APK selbst (`make android-apk`), statt auf `android` zu warten, mit dem Kern nur für die Architektur des Emulators; Emulator mit KVM in `tools/android/Containerfile.emulator`,
   Instrumentierungs- und Rauchtests.
 - **runtime** (nur Pull Requests): nennt die Dauer jedes Jobs. Über 8 Minuten gibt es eine Warnung, über 12 Minuten ist der
   Job rot (docs/engineering.md, „Testing standard“ 12).

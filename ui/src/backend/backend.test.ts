@@ -207,7 +207,7 @@ describe('FakeBackend', () => {
     await fake.openUrl('forgejo', 0);
     expect(fake.opened).toEqual([{ itemId: 'forgejo', urlIndex: 0 }]);
     await expect(fake.openUrl('forgejo', 1)).rejects.toMatchObject({ code: 'not-found' });
-    await fake.setFavorite('netflix', true);
+    await fake.setFavorites(['netflix'], true);
     expect((await fake.getItem('netflix')).favorite).toBe(true);
   });
 
@@ -503,6 +503,22 @@ describe('fake diff', () => {
   });
 });
 
+describe('FakeBackend transfer', () => {
+  it('plans what stays and what to set up again, and writes nothing for a reader that was not shown', async () => {
+    const fake = backend();
+    const key = (await fake.listItems(query())).find((i) => i.type === 'ssh-key')!;
+    const plan = await fake.planTransfer([key.id, 'netflix'], true);
+    const targets = new Map(plan.targets.map((t) => [t.vaultId, t]));
+    expect(targets.get('household')).toMatchObject({
+      blocked: '', steps: [[key.id]], stays: [{ id: 'netflix', reason: 'read-only' }], setup: [{ kind: 'ssh-key', name: key.title }],
+    });
+    expect(targets.get('streaming')).toMatchObject({ blocked: 'read-only', steps: [], setup: [] });
+    const result = await fake.transferItems([key.id], 'household', true, []);
+    expect(result).toMatchObject({ code: 'changed', retry: false, items: [{ id: key.id, place: 'source', open: true }] });
+    expect((await fake.getItem(key.id)).vaultId).toBe(key.vaultId);
+  });
+});
+
 describe('FakeBackend trash', () => {
   it('lists trashed items, newest first, with the purge date and write access', async () => {
     const trash = await backend().listTrash();
@@ -532,7 +548,7 @@ describe('FakeBackend trash', () => {
 
   it('moves to the trash, restores and purges with versions', async () => {
     const fake = backend();
-    await fake.moveToTrash('bank');
+    await fake.trashItems(['bank']);
     await expect(fake.getItem('bank')).rejects.toMatchObject({ code: 'not-found' });
     expect((await fake.getOverview()).trashCount).toBe(3);
     expect((await fake.listTrash())[0]).toMatchObject({ id: 'bank', trashedAt: '2026-11-20T12:00:00.000Z' });
@@ -551,11 +567,12 @@ describe('FakeBackend trash', () => {
 
   it('refuses trash writes in read-only vaults and for unknown items', async () => {
     const fake = backend();
-    await expect(fake.moveToTrash('netflix')).rejects.toMatchObject({ code: 'invalid' });
-    await expect(fake.moveToTrash('missing')).rejects.toMatchObject({ code: 'not-found' });
+    await expect(fake.trashItems(['netflix'])).rejects.toMatchObject({ code: 'invalid' });
+    await expect(fake.trashItems(['missing'])).rejects.toMatchObject({ code: 'not-found' });
     await expect(fake.restoreItem('old-streaming')).rejects.toMatchObject({ code: 'invalid' });
     await expect(fake.purgeItem('old-streaming')).rejects.toMatchObject({ code: 'invalid' });
     await expect(fake.purgeItem('bank')).rejects.toMatchObject({ code: 'not-found' });
+    expect(await fake.trashItems(['bank', 'netflix'])).toEqual({ kept: [{ id: 'netflix', title: 'Netflix', code: 'write-lost' }] });
   });
 });
 
@@ -641,7 +658,7 @@ describe('FakeBackend history', () => {
     const wifi = data.items.find((item) => item.detail.id === 'wifi');
     delete wifi?.secrets['wifi-f1'];
     const fake = new FakeBackend({ locked: false, now: () => NOW, data });
-    await fake.moveToTrash('wifi');
+    await fake.trashItems(['wifi']);
     await fake.restoreItem('wifi');
     const field = (await fake.getDiff('wifi', 1, 3)).find((e) => e.path === 'field');
     expect(await fake.revealDiffValue('wifi', 1, 3, field?.id ?? '')).toEqual({ old: 'Kiefer-Regal-47', new: '' });

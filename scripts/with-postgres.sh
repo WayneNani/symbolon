@@ -17,7 +17,7 @@ case "$mode" in
   inside) network=(--network none) ;;
   *) echo "with-postgres: unknown mode $mode" >&2; exit 2 ;;
 esac
-trap '"${podman[@]}" rm -f "$PG_CONTAINER" >/dev/null 2>&1 || true' EXIT
+trap '"${podman[@]}" rm -f -v "$PG_CONTAINER" >/dev/null 2>&1 || true' EXIT # -v: the data too, 90 MB and more a run
 "${podman[@]}" run -d --rm --name "$PG_CONTAINER" "${network[@]}" -e POSTGRES_PASSWORD=postgres "$PG_IMAGE" \
   -c "fsync=${PG_FSYNC:-off}" -c max_connections=300 >/dev/null
 ready=false

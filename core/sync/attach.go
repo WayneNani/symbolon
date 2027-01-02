@@ -15,7 +15,7 @@ import (
 // AttachmentTransport stores and serves attachment chunks and purges items (04 AT-6…AT-8, TR-5). It is separate
 // from Transport because only full clients use it (machine sessions have no attachment RPCs, AT-13); the Connect
 // client (core/client) and the harness (testing/harness/memserver) implement it. Refusals are the transport errors
-// of this package; a quota that is full is ErrRateLimited.
+// of this package; a quota that is full is ErrRateLimited (04 AT-8).
 type AttachmentTransport interface {
 	// PutChunk stores chunk index of attachment att of item in vault (writers; index n needs n − 1).
 	PutChunk(ctx context.Context, vault, item, att ID, index uint64, chunk []byte) error
@@ -49,13 +49,61 @@ func UploadAttachment(ctx context.Context, t AttachmentTransport, vault ID, k *i
 // a chunk that fails a check is items.ErrIntegrity. Only a nil result means the whole file arrived.
 func DownloadAttachment(ctx context.Context, t AttachmentTransport, vault ID, rev *items.Revision,
 	ref *items.AttachmentRef, w io.Writer) error {
-	return rev.OpenAttachment(ref, func(i uint64) ([]byte, error) {
-		ct, err := t.GetChunk(ctx, vault, ID(ref.ID), i)
-		if errors.Is(err, ErrNotFound) {
-			return nil, fmt.Errorf("%w: %w", ErrMissing, err)
+	return rev.OpenAttachment(ref, func(i uint64) ([]byte, error) { return fetchChunk(ctx, t, vault, ref, i) }, w)
+}
+
+func fetchChunk(ctx context.Context, t AttachmentTransport, vault ID, ref *items.AttachmentRef, i uint64) ([]byte, error) {
+	ct, err := t.GetChunk(ctx, vault, ID(ref.ID), i)
+	if errors.Is(err, ErrNotFound) {
+		return nil, fmt.Errorf("%w: %w", ErrMissing, err)
+	}
+	return ct, err
+}
+
+// attachmentReader reads an attachment chunk by chunk (NewAttachmentReader). It holds the last chunk and the current one.
+type attachmentReader struct {
+	chunk func(i uint64) ([]byte, error) // fetched and verified
+	next  uint64
+	last  uint64
+	tail  []byte // the last chunk
+	data  []byte // what is left of the current chunk
+}
+
+// NewAttachmentReader returns the data of the attachment ref of the accepted revision rev as a stream that fetches and
+// verifies each chunk when it is needed, with the errors of DownloadAttachment: the source of a copy (04 MV-5). The last
+// chunk comes first: it can be empty (AT-2), and nobody who reads ref.Length bytes would notice that it is missing.
+func NewAttachmentReader(ctx context.Context, t AttachmentTransport, vault ID, rev *items.Revision,
+	ref *items.AttachmentRef) (io.Reader, error) {
+	r := &attachmentReader{last: ref.Chunks - 1, chunk: func(i uint64) ([]byte, error) {
+		ct, err := fetchChunk(ctx, t, vault, ref, i)
+		if err != nil {
+			return nil, err
 		}
-		return ct, err
-	}, w)
+		return rev.OpenChunk(ref, i, ct)
+	}}
+	var err error
+	r.tail, err = r.chunk(r.last)
+	return r, err
+}
+
+// Read implements io.Reader.
+func (r *attachmentReader) Read(p []byte) (int, error) {
+	for len(r.data) == 0 { // the last chunk can be empty
+		if r.next > r.last {
+			return 0, io.EOF
+		}
+		r.data = r.tail
+		if r.next < r.last {
+			var err error
+			if r.data, err = r.chunk(r.next); err != nil {
+				return 0, err
+			}
+		}
+		r.next++
+	}
+	n := copy(p, r.data)
+	r.data = r.data[n:]
+	return n, nil
 }
 
 // History returns the accepted revision of an item and up to depth previous revisions, newest first, verified

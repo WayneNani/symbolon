@@ -11,6 +11,7 @@ import (
 // either in Diff or here.
 var notInDiff = map[string]string{
 	"PwChanged":             "changes only together with a password field, which the diff shows (IT-14)",
+	"Unchecked":             "says nothing about the content (IT-18)",
 	"Attachments.Name":      "an attachment id never changes its content (AT-4)",
 	"Attachments.MediaType": "AT-4",
 	"Attachments.Length":    "AT-4",

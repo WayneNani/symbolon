@@ -12,6 +12,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/core/text"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // History and diff (spec/04 §6, docs/cli.md): the previous revisions of an item, verified through the revision
@@ -311,7 +312,7 @@ func itemRestore(ctx context.Context, e *env, args []string) error {
 	}
 	now := e.clock()
 	v, id := logs.ID(acc.Header.Vault), logs.ID(acc.Header.Item)
-	err = x.writeItemWith(ctx, v, id, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+	err = x.writeChecked(ctx, v, id, acc.Triple(), func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		cp, err := seenOnly(cur, acc.Triple()) // the restore replaces the whole content
 		if err != nil {
 			return nil, err
@@ -321,9 +322,10 @@ func itemRestore(ctx context.Context, e *env, args []string) error {
 			return nil, err
 		}
 		q := *p
-		q.Attachments, q.Trashed, q.PwChanged = carried, 0, cp.PwChanged
+		q.Attachments, q.PwChanged = carried, cp.PwChanged
 		q.StampPassword(cp, now)
-		return &q, nil
+		q.TakenFrom(old, items.ID(x.d.Log().Account()))
+		return &q, devicelayer.Restore(&q)
 	})
 	if err != nil {
 		return err

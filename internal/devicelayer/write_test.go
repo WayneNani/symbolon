@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -25,7 +26,7 @@ func note(title string) Build {
 
 // tryPut is one attempt of a write into v.
 func (w *world) tryPut(v logs.ID) error {
-	return w.session().put(w.ctx, v, []change{{logs.NewID(), note("written")}})
+	return w.session().put(w.ctx, v, []change{{item: logs.NewID(), build: note("written")}})
 }
 
 // sleeper records the waits of a session and runs a step in each.
@@ -267,7 +268,7 @@ func TestWriteItem(t *testing.T) {
 	if err := s.WriteItem(w.ctx, pv, logs.NewID(), invalid); !errors.Is(err, items.ErrInvalid) {
 		t.Errorf("seal: %v", err)
 	}
-	if err := s.put(w.ctx, pv, []change{{item, note("a")}, {item, note("b")}}); !errors.Is(err, items.ErrInvalid) {
+	if err := s.put(w.ctx, pv, []change{{item: item, build: note("a")}, {item: item, build: note("b")}}); !errors.Is(err, items.ErrInvalid) {
 		t.Errorf("one item twice in a head: %v", err)
 	}
 	if got := w.titles(pv); got != n {
@@ -275,17 +276,51 @@ func TestWriteItem(t *testing.T) {
 	}
 	// An accepted revision whose blob this device does not hold (restored from the state, not synced in this run).
 	w.reopen()
-	if err := w.session().put(w.ctx, pv, []change{{logs.NewID(), note("no key")}}); !errors.Is(err, sync.ErrNoKey) {
-		t.Errorf("written without the vault key: %v", err)
+	upload := func(*items.RevisionKey, *items.Revision) (*items.Plain, error) { return nil, errInjected }
+	if err := w.session().put(w.ctx, pv, []change{{item: logs.NewID(), build: upload}}); !errors.Is(err, sync.ErrNoKey) {
+		t.Errorf("built without the vault key: %v", err)
+	}
+	if _, err := w.session().seal(w.ctx, pv, nil); !errors.Is(err, sync.ErrNoKey) {
+		t.Errorf("sealed without the vault key: %v", err)
 	}
 	_, err := w.eng.LoadKeyring(w.ctx, w.d)
 	must(t, err)
-	if err := w.session().put(w.ctx, pv, []change{{item, note("three")}}); err == nil {
+	if err := w.session().put(w.ctx, pv, []change{{item: item, build: note("three")}}); err == nil {
 		t.Error("written on a revision that does not open")
 	}
 }
 
-// TestWriteImport (11 IE-19): the items are written in heads of importBatch, those with attachments before them. A head
+// TestWriteRecord (04 IT-15, SY-3a): the record is looked up again in every attempt, so a change is applied to what another
+// device wrote meanwhile; nothing to change or an error writes nothing.
+func TestWriteRecord(t *testing.T) {
+	w := newWorld(t)
+	s, p := w.sleepy()
+	pv := w.personal()
+	item, n := logs.NewID(), 0
+	must(t, s.WriteRecord(w.ctx, func() (logs.ID, *items.Plain, error) {
+		n++
+		delete(w.tr.fail, "PutHead")
+		if n == 1 {
+			w.tr.fail["PutHead"] = sync.ErrConflict
+		}
+		return item, NewRecord(TagFavorites, strconv.Itoa(n), nil), nil
+	}))
+	rev, err := w.eng.Open(pv, item)
+	must(t, err)
+	if got, err := rev.Plain(); err != nil || got.Title != "2" || n != 2 || len(p.waits) != 1 {
+		t.Fatalf("record %+v, %v after %d attempts", got, err, n)
+	}
+	before := headSeq(w, pv)
+	must(t, s.WriteRecord(w.ctx, func() (logs.ID, *items.Plain, error) { return item, nil, nil }))
+	if err := s.WriteRecord(w.ctx, func() (logs.ID, *items.Plain, error) { return item, nil, errInjected }); !errors.Is(err, errInjected) {
+		t.Fatalf("got %v", err)
+	}
+	if headSeq(w, pv) != before {
+		t.Fatal("a head for no change")
+	}
+}
+
+// TestWriteImport (11 IE-19): the items are written in heads of headItems, those with attachments before them. A head
 // that was only not read back does not end the import: a later one settles it, else the error says that it is saved.
 func TestWriteImport(t *testing.T) {
 	list := func(n int, atts ...importer.Attachment) []importer.Item {
@@ -305,10 +340,10 @@ func TestWriteImport(t *testing.T) {
 		want   error
 	}{
 		{"none", nil, 0, false, nil},
-		{"one head", list(importBatch), 1, false, nil},
-		{"two heads", list(importBatch + 1), 2, false, nil},
+		{"one head", list(headItems), 1, false, nil},
+		{"two heads", list(headItems + 1), 2, false, nil},
 		{"an attachment", list(2, importer.Attachment{Name: "a.txt", MediaType: "text/plain", Data: []byte("abc")}), 2, false, nil},
-		{"settled", list(importBatch + 1), 2, true, nil},
+		{"settled", list(headItems + 1), 2, true, nil},
 		{"unread", list(1), 1, true, ErrSavedUnread},
 	} {
 		t.Run(c.name, func(t *testing.T) {

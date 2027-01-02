@@ -273,7 +273,7 @@ func TestAgentList(t *testing.T) {
 	}
 
 	// The server's list fails: nothing changes, and the user can try again (PX-21).
-	for _, end := range []func(string) error{x.b.MoveToTrash, x.b.RevokeAgent} {
+	for _, end := range []func(string) error{x.trash, x.b.RevokeAgent} {
 		w.net.failAt = w.net.calls + 1
 		if err := end(a.ID); err == nil {
 			t.Fatal("trashed while the machine goes on")
@@ -299,11 +299,15 @@ func TestAgentList(t *testing.T) {
 	if list, err := x.b.ListItems(ListQuery{Scope: ListScope{Kind: "all"}}); err != nil || slices.ContainsFunc(list, hidden) {
 		t.Fatalf("a record in the trash is in the list: %+v %v", list, err)
 	}
-	// Back from the trash the record is listed, and the server refuses the agent all the same.
-	must(t, x.b.RestoreItem(a.ID))
+	// A live record whose machine the server refuses is listed as revoked.
+	record := agentPlain(id, 0)
+	record.Agent.Secrets[0].Item = items.ID(mustKey(t, a.Secrets[0].ItemID).item)
+	w.phone.put(w.phone.personal(), logs.NewID(), record)
+	x.syncs()
 	if got, err = x.b.GetAgents(); err != nil || len(got) != 2 || got[0].State != "revoked" {
-		t.Fatalf("restored: %+v %v", got, err)
+		t.Fatalf("without its machine: %+v %v", got, err)
 	}
+	a = got[0]
 	if err := x.b.RevokeAgent(hexOf(w.phone.personal()) + ":" + hexOf(logs.NewID())); !errors.Is(err, CodeNotFound) {
 		t.Fatalf("no such item: %v", err)
 	}
@@ -320,7 +324,7 @@ func TestAgentList(t *testing.T) {
 	if err := x.b.RevokeAgent(token); !errors.Is(err, CodeInvalid) {
 		t.Fatalf("no agent: %v", err)
 	}
-	must(t, x.b.MoveToTrash(token))
+	must(t, x.trash(token))
 	if got, err = x.b.GetAgents(); err != nil || got[0].Secrets[0].Secret != "" {
 		t.Fatalf("the secret is in the trash: %+v %v", got, err)
 	}
@@ -331,22 +335,11 @@ func TestAgentList(t *testing.T) {
 	}
 	w.net.failAt = 0
 
-	// The normal way of deleting an item ends the machine as well, and so does the deletion of a record that another
-	// device moved to the trash without it.
+	// The normal way of deleting an item ends the machine as well.
 	account := w.srv.Session(w.phone.d.Log().Account())
-	must(t, x.b.MoveToTrash(old.ID))
+	must(t, x.trash(old.ID))
 	if _, ok := account.Machines()[logs.ID{7}]; ok {
 		t.Fatal("the machine of a trashed record goes on")
-	}
-	w.srv.RegisterAgent(logs.ID{7}, w.phone.d.Log().Account(), m.Identity().Keys().Bundle())
-	w.net.failAt = w.net.calls + 1
-	if err := x.b.PurgeItem(old.ID); err == nil {
-		t.Fatal("deleted while the machine goes on")
-	}
-	w.net.failAt = 0
-	must(t, x.b.PurgeItem(old.ID))
-	if _, ok := account.Machines()[logs.ID{7}]; ok {
-		t.Fatal("the machine of a deleted record goes on")
 	}
 }
 

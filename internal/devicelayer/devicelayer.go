@@ -3,7 +3,8 @@
 // authorities (05 RV-5, OI-140), completing a pending rotation (AL-5), the re-anchoring after the own rotation (03
 // AN-2) and of org logs and vaults that wait for it (RV-2a), the sharing follow-ups (05 SH-9), the org pins of a
 // device that joined without a handover (PN-4), the choice of the account log to restore from (FR-2, 07 CS-13), the
-// check that an approval signs exactly the proposal the user saw (13 QU-4), writing items (04 SY-3), the records of the
+// check that an approval signs exactly the proposal the user saw (13 QU-4), writing items (04 SY-3), moving and copying
+// them to another vault (04 §5.1), the records of the
 // clients (04 IT-15), sealing local files (07 CS-2), presenting an IdP login (24 IP-9) and the offline copy of the apps
 // (07 CS-18). The callers keep their device records, data directories and messages; they hand this package their engine,
 // device and a few functions (Session).

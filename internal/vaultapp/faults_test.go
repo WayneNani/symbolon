@@ -105,7 +105,7 @@ func TestFaultSweeps(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if err := x.b.MoveToTrash(d.ID); err != nil {
+		if err := x.trash(d.ID); err != nil {
 			return err
 		}
 		return x.b.PurgeItem(d.ID)
@@ -324,26 +324,21 @@ func TestStorageFaults(t *testing.T) {
 
 	w2, y := paired(t)
 	_ = w2
-	d, err := firstItem(y)
-	must(t, err)
-	// A read-only data directory: favourites and the device record cannot be saved.
+	// A read-only data directory: the device record cannot be saved.
 	must(t, os.Chmod(y.dir, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(y.dir, 0o700) })
-	wantCode(t, y.b.SetFavorite(d.ID, true), CodeUnknown)
 	st, err := y.b.SyncNow()
 	must(t, err)
 	if st.State != "error" {
 		t.Fatalf("status %+v", st)
 	}
 	must(t, os.Chmod(y.dir, 0o700))
-	// Damaged favourites refuse the unlock (the file is sealed under K_state).
-	fav := filepath.Join(y.dir, "favorites")
-	for _, bad := range [][]byte{{1, 2, 3}} {
-		must(t, os.WriteFile(fav, bad, 0o600))
-		y.app.Lock()
-		wantCode(t, y.b.Unlock(), CodeUnknown)
-	}
-	must(t, os.Remove(fav))
+	// Damaged settings refuse the unlock (the file is sealed under K_state).
+	settings := filepath.Join(y.dir, fileSettings)
+	must(t, os.WriteFile(settings, []byte{1, 2, 3}, 0o600))
+	y.app.Lock()
+	wantCode(t, y.b.Unlock(), CodeUnknown)
+	must(t, os.Remove(settings))
 	must(t, y.b.Unlock())
 	// Damaged client state.
 	y.app.Lock()

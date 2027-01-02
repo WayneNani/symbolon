@@ -110,7 +110,7 @@ func TestVaultsOfAllKinds(t *testing.T) {
 	wantCode(t, err, CodeWriteLost)
 	teamItems, err := x.b.ListItems(ListQuery{Scope: ListScope{Kind: "vault", VaultID: team.ID}})
 	must(t, err)
-	wantCode(t, x.b.MoveToTrash(teamItems[0].ID), CodeWriteLost)
+	wantCode(t, x.trash(teamItems[0].ID), CodeWriteLost)
 	// bob sees alice's item.
 	_, err = f.bob.eng.SyncVault(f.ctx, f.shared)
 	must(t, err)
@@ -173,12 +173,15 @@ func TestFailingVaultsAreSkipped(t *testing.T) {
 }
 
 // TestWaitingVaultIsNamed (07 XC-2): bob wrote into the shared vault and rotated his account without anchoring it (03
-// AN-1). The app names that vault once, compares everything else with the account's other devices and syncs.
+// AN-1). The app names that vault once, compares everything else with the account's other devices and syncs. Nothing is deleted
+// by itself in it (04 TR-3).
 func TestWaitingVaultIsNamed(t *testing.T) {
 	for _, during := range []bool{false, true} { // before the sync, or between its vaults and the comparison
 		f := newFamily(t)
 		x := f.desk()
 		x.pair()
+		f.trashed(f.bob, f.shared, 31)
+		heads := f.heads(f.shared)
 		waits := func() {
 			f.bob.put(f.shared, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "neu"})
 			_, err := f.phone.eng.LoadVaultKeys(f.ctx, f.phone.d, f.shared)
@@ -200,6 +203,9 @@ func TestWaitingVaultIsNamed(t *testing.T) {
 		must(t, err)
 		if st.State != "ok" || !slices.Equal(st.FailedVaults, []string{f.shared.String()}) {
 			t.Fatalf("during the sync %v: status %+v", during, st)
+		}
+		if got := f.heads(f.shared) - heads; got != 1 {
+			t.Fatalf("during the sync %v: %d heads, want only bob's", during, got)
 		}
 	}
 }

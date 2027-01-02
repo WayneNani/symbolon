@@ -207,6 +207,25 @@ func TestAttachmentCLI(t *testing.T) {
 	a.fail("", "", "item", "download", "Bank", "report.bin", "--out", filepath.Join(t.TempDir(), "no", "dir"))
 }
 
+// TestPurgeIn (04 TR-3): a time in the future counts from now, and what no client purges by itself says so.
+func TestPurgeIn(t *testing.T) {
+	const now = 1_800_000_000
+	for trashed, want := range map[uint64]string{
+		now:                            "purged in 30 days",
+		now + 5*86400:                  "purged in 30 days",
+		now - items.TrashRetention + 1: "purged in 1 days",
+		now - items.TrashRetention:     "due for purging",
+		1:                              "purged only by name",
+	} {
+		if got := purgeIn(&items.Plain{Type: items.TypeNote, Trashed: trashed}, now); got != want {
+			t.Errorf("trashed %d: %q, want %q", trashed, got, want)
+		}
+	}
+	if got := purgeIn(&items.Plain{Type: items.TypeAgent, Trashed: now}, now); got != "purged only by name" {
+		t.Errorf("agent: %q", got)
+	}
+}
+
 // TestTrashCLI: rm moves to the trash, restore brings an item back, purge deletes for good (one item, or every
 // item older than 30 days); trashed items are hidden from lists and lookups (spec/04 §5).
 func TestTrashCLI(t *testing.T) {
@@ -448,12 +467,6 @@ func TestAnhaengeHelpers(t *testing.T) {
 	if _, err := carryAttachments(x.eng.VaultState(x.personal()).NextRevisionKey(items.ID(id)), cur,
 		&items.Plain{Type: items.TypeNote, Attachments: []items.AttachmentRef{{ID: items.ID{9}}}}); err == nil {
 		t.Fatal("carried an attachment the revision does not have")
-	}
-	if got := purgeIn(&items.Plain{Trashed: 100}, 100+86400); got != "purged in 29 days" {
-		t.Fatalf("purgeIn: %s", got)
-	}
-	if got := purgeIn(&items.Plain{Trashed: 200}, 100); got != "purged in 30 days" {
-		t.Fatalf("purgeIn with a future trash time: %s", got)
 	}
 	if got := changeSummary(cur, cur); got != "no changes" {
 		t.Fatalf("summary: %s", got)

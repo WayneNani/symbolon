@@ -12,6 +12,7 @@ import { FakeLinks } from './fake-links';
 import { FakeSecurityKey } from './fake-securitykey';
 import { FakeSettings } from './fake-settings';
 import { FakeSharing } from './fake-sharing';
+import { FakeTransfer } from './fake-transfer';
 import { FakeTransparency } from './fake-transparency';
 import { FakeImport } from './fake-import';
 import type { WaitingVault } from './consent-types';
@@ -186,6 +187,20 @@ export class FakeBackend implements VaultBackend {
   readonly contacts: FakeContacts | undefined;
   /** Vaults and sharing with samples, unless the options leave it out. */
   readonly sharing: FakeSharing | undefined;
+  private readonly transfer = new FakeTransfer({
+    call: (method, run) => this.call(method, true, run),
+    live: () => this.live(),
+    vaults: () => this.data.vaults,
+    audience: (vaultId) => this.sharing?.audience(vaultId) ?? { owner: '', ofOrg: false, readers: [], machines: 0 },
+    trash: (item) => {
+      item.trashedAt = this.now();
+      this.record(item, 'trashed');
+    },
+    copy: (item, vaultId) => {
+      const id = `${item.detail.id}-${vaultId}`;
+      this.data.items.push({ ...structuredClone(item), detail: { ...structuredClone(item.detail), id, vaultId } });
+    },
+  });
   /** Vaults that wait for the acceptance of their owner, unless the options leave them out. */
   readonly consent: FakeConsent | undefined;
   /** The IdP login, unless the options leave it out. */
@@ -634,9 +649,11 @@ export class FakeBackend implements VaultBackend {
     });
   }
 
-  setFavorite(itemId: string, favorite: boolean): Promise<void> {
-    return this.call('setFavorite', true, () => {
-      this.find(itemId).detail.favorite = favorite;
+  setFavorites(itemIds: string[], favorite: boolean): Promise<void> {
+    return this.call('setFavorites', true, () => {
+      for (const id of itemIds) {
+        this.find(id).detail.favorite = favorite;
+      }
     });
   }
 
@@ -775,13 +792,10 @@ export class FakeBackend implements VaultBackend {
     );
   }
 
-  moveToTrash(itemId: string): Promise<void> {
-    return this.call('moveToTrash', true, () => {
-      const item = this.writable(itemId);
-      item.trashedAt = this.now();
-      this.record(item, 'trashed');
-    });
-  }
+  readonly planTransfer: FakeTransfer['planTransfer'] = (...args) => this.transfer.planTransfer(...args);
+  readonly transferItems: FakeTransfer['transferItems'] = (...args) => this.transfer.transferItems(...args);
+  readonly planTrash: FakeTransfer['planTrash'] = (...args) => this.transfer.planTrash(...args);
+  readonly trashItems: FakeTransfer['trashItems'] = (...args) => this.transfer.trashItems(...args);
 
   restoreItem(itemId: string): Promise<void> {
     return this.call('restoreItem', true, () => {

@@ -37,6 +37,16 @@ const props = (icons?: Record<string, string>): ItemListProps => ({
   onSelect: () => undefined,
   onNew: () => undefined,
   onRetry: () => undefined,
+  selection: {
+    picked: null,
+    shown: 2,
+    dropped: 0,
+    start: () => undefined,
+    end: () => undefined,
+    all: () => undefined,
+    none: () => undefined,
+    toggle: () => undefined,
+  },
   ...(icons === undefined ? {} : { icons }),
 });
 

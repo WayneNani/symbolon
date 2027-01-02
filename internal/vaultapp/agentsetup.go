@@ -34,7 +34,7 @@ type AgentChoice struct {
 	Fields []AgentField `json:"fields"`
 	// TOTP: the item can give one-time codes.
 	TOTP bool `json:"totp"`
-	// Foreign: another account wrote the item last. An agent gets it only after this account saved it again (AG-9).
+	// Foreign: another account wrote the item. An agent gets it only after this account saved it in the editor (AG-9).
 	Foreign  bool   `json:"foreign"`
 	BrokerID string `json:"brokerId"`
 	// Broker tells the brokers apart: the vault and the start of the fingerprint.
@@ -132,7 +132,7 @@ func (s *session) agentChoices(ctx context.Context, vaultID string) ([]AgentChoi
 			continue
 		}
 		c := AgentChoice{ItemID: itemID(k), Title: s.titleOf(k), Fields: []AgentField{},
-			Foreign: logs.ID(e.rev.Header.Author.Account) != s.d.Log().Account()}
+			Foreign: !e.rev.CheckedBy(items.ID(s.d.Log().Account()))}
 		add := func(name string) {
 			if v, err := agent.Value(e.plain, name); err == nil {
 				c.Fields = append(c.Fields, AgentField{Name: name, Short: len(v) < agent.MinProxyValue})

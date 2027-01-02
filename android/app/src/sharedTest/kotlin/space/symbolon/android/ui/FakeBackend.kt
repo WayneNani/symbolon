@@ -52,6 +52,7 @@ import space.symbolon.android.core.Invitation
 import space.symbolon.android.core.ItemDetail
 import space.symbolon.android.core.ItemDraft
 import space.symbolon.android.core.ItemSummary
+import space.symbolon.android.core.KeptItem
 import space.symbolon.android.core.KeyAccess
 import space.symbolon.android.core.LockState
 import space.symbolon.android.core.LogChange
@@ -83,14 +84,22 @@ import space.symbolon.android.core.Setup
 import space.symbolon.android.core.ShareDraft
 import space.symbolon.android.core.ShareLinkInfo
 import space.symbolon.android.core.SignInWay
+import space.symbolon.android.core.SourceVault
+import space.symbolon.android.core.StayingItem
 import space.symbolon.android.core.Submission
 import space.symbolon.android.core.SubmissionField
 import space.symbolon.android.core.SyncStatus
 import space.symbolon.android.core.TagCount
 import space.symbolon.android.core.TotpCode
 import space.symbolon.android.core.TotpInfo
+import space.symbolon.android.core.TransferPlan
+import space.symbolon.android.core.TransferResult
+import space.symbolon.android.core.TransferTarget
+import space.symbolon.android.core.TransferredItem
 import space.symbolon.android.core.Transparency
 import space.symbolon.android.core.TransparencyAlarm
+import space.symbolon.android.core.TrashPlan
+import space.symbolon.android.core.TrashResult
 import space.symbolon.android.core.TrashedItem
 import space.symbolon.android.core.Vault
 import space.symbolon.android.core.VaultAccess
@@ -324,19 +333,30 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     /** The vaults of the account; the only item is in "v". */
     var vaults = listOf(Vault("v", "Persönlich", "personal", true))
 
-    override fun listItems(text: String, vaultId: String, tag: String): List<ItemSummary> {
+    override fun listItems(text: String, vaultId: String, tag: String, favorites: Boolean): List<ItemSummary> {
         gate?.await()
         locked()
         if (vaultId.isNotEmpty() && vaults.none { it.id == vaultId }) throw BackendException(ErrorCode.NOT_FOUND)
-        if (mailTrashed || vaultId !in setOf("", mail.vaultId) || tag !in mail.tags + "") return emptyList()
-        val all = listOf(ItemSummary("v:1", mail.title, "alice", "login", emptyList(), "0.1"))
-        return all.filter { it.title.contains(text, ignoreCase = true) }
+        val own = ItemSummary("v:1", mail.title, "alice", "login", emptyList(), "0.1", mail.favorite)
+        val shown = !mailTrashed && vaultId in setOf("", mail.vaultId) && tag in mail.tags + "" && (!favorites || mail.favorite)
+        return (listOf(own).filter { shown } + more).filter { it.title.contains(text, ignoreCase = true) }
     }
 
     override fun item(id: String): ItemDetail {
         locked()
         if (id != mail.id || mailTrashed) throw BackendException(ErrorCode.NOT_FOUND)
         return mail
+    }
+
+    /** What the next changes of the favourites fail with. */
+    var favoritesFail: ErrorCode? = null
+
+    override fun setFavorites(itemIds: List<String>, favorite: Boolean) {
+        gate?.await()
+        locked()
+        favoritesFail?.let { throw BackendException(it) }
+        calls += "favorite $itemIds $favorite"
+        mail = mail.copy(favorite = favorite)
     }
 
     override fun revealField(itemId: String, fieldId: String): String {
@@ -764,10 +784,52 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         mail = mail.copy(title = draft.title)
     }
 
-    override fun moveToTrash(itemId: String) {
+    /** More items of the list, by id "vault:item"; they have no screen. */
+    var more = listOf<ItemSummary>()
+
+    /** Changes each plan, and what the next steps answer or fail with; without an answer they do what they should. */
+    var target: (TransferTarget) -> TransferTarget = { it }
+    val answers = ArrayDeque<() -> TransferResult>()
+
+    override fun planTransfer(itemIds: List<String>, move: Boolean): TransferPlan {
         locked()
-        calls += "trash $itemId"
-        mailTrashed = true
+        calls += "plan $itemIds $move"
+        val readOnly = vaults.none { v -> v.writable && itemIds.any { it.startsWith("${v.id}:") } }
+        return TransferPlan(readOnly, vaults.filter { v -> itemIds.any { !it.startsWith("${v.id}:") } }.map { v ->
+            val (there, going) = itemIds.partition { it.startsWith("${v.id}:") }
+            target(TransferTarget(v.id, v.name, owner = "", ofOrg = false, blocked = if (v.writable) "" else "read-only",
+                steps = if (v.writable) listOf(going) else emptyList(), machines = 0, noReturn = false,
+                stays = there.map { StayingItem(it, it, "there") }, sources = listOf(SourceVault("v", "Persönlich", going.size))))
+        })
+    }
+
+    override fun transferItems(itemIds: List<String>, vaultId: String, move: Boolean, shown: List<String>): TransferResult {
+        locked()
+        calls += "${if (move) "move" else "copy"} $itemIds $vaultId $shown"
+        answers.removeFirstOrNull()?.let { return it() }
+        if (move) remove(itemIds)
+        return TransferResult(itemIds.map { TransferredItem(it, "target") }, "", true)
+    }
+
+    private fun remove(itemIds: List<String>) {
+        if (mail.id in itemIds) mailTrashed = true
+        more = more.filter { it.id !in itemIds }
+    }
+
+    /** What the next question about the trash finds, and what the next items in it leave behind. */
+    var trashPlan: TrashPlan? = null
+    var kept = listOf<KeptItem>()
+
+    override fun planTrash(itemIds: List<String>): TrashPlan {
+        locked()
+        return trashPlan ?: TrashPlan(itemIds, sources = listOf(SourceVault("v", "Persönlich", itemIds.size)))
+    }
+
+    override fun trashItems(itemIds: List<String>): TrashResult {
+        locked()
+        calls += "trash $itemIds"
+        remove(itemIds)
+        return TrashResult(kept)
     }
 
     override fun restoreItem(itemId: String) {

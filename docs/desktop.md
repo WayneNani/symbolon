@@ -181,7 +181,8 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
 - **Offline** (spec/07 CS-18, CS-19): Ist der Server beim Entsperren nicht erreichbar, öffnet die App **nur lesend**
   die eigene, bereits geprüfte Kopie: das Konto aus der Kopie des eigenen Zweigs im Client-Zustand, die Tresore aus
   der Offline-Kopie (`sync/offline`, unter `K_state`), die eine Engine gegen dieselben Hochwassermarken noch einmal
-  prüft. Die Statusleiste zeigt „offline – lokale Kopie“ (`localCopy`); nichts lässt sich schreiben, Anhänge, ältere
+  prüft. Die Statusleiste zeigt „offline – lokale Kopie“ (`localCopy`); nichts lässt sich schreiben (auch die Favoriten
+  nicht, die im persönlichen Tresor stehen und auf allen Geräten gleich sind, spec/04 IT-17), Anhänge, ältere
   Versionen und Links brauchen den Server. Jeder Sync versucht es wieder; erst wenn der Server antwortet, das
   Konto-Log die gespeicherte Marke enthält und der ganze Sync gelingt, ersetzt die Online-Sitzung die lokale. Ein
   Server, der mit älterem Stand zurückkommt, fällt wie beim normalen Entsperren auf (Rollback), die lokale Ansicht
@@ -554,6 +555,27 @@ entzieht ihn der nächste Abgleich eines Verwalters. Bei einem Tresor einer Orga
 Verwalter beantworten Anfragen in den „Meldungen“: zulassen (auch weniger, als gefragt war), ablehnen oder dem Notfall
 widersprechen. Zugelassen wird nur genau die Anfrage, die die Meldung gezeigt hat (`changed`).
 
+### Mehrere Einträge: verschieben, kopieren, löschen (spec/04 §5.1)
+
+„Auswählen“ über der Liste (oder Strg+A) schaltet Kästchen ein; „Fertig“ oder Esc beendet die Auswahl. Sie enthält nur, was
+die Liste zeigt: Was eine Suche oder ein anderer Filter ausblendet, ist abgewählt, und die App sagt es. Für die Auswahl gibt es
+„Verschieben oder kopieren“, „Zu Favoriten“ und „In den Papierkorb“; einen einzelnen Eintrag verschiebst du auch aus seiner Ansicht.
+
+- **Vorher:** Kein Ziel ist vorausgewählt. Nach der Wahl nennt der Dialog, wer danach mitliest, wer die Einträge verliert, was
+  liegen bleibt und was neu einzurichten ist; der Knopf nennt Anzahl und Ziel. Hat der Tresor einer Organisation einen
+  Notfallzugriff, steht da auch, wer im Notfall hineinkann; deine eigenen Notfallpersonen bekommen ohnehin dein ganzes Konto.
+  Liest beim Ausführen noch jemand mit, schreibt die App nichts und fragt neu.
+- **Nicht verschieben lassen sich** KI-Agenten (sie stehen nicht in der Liste), Einträge in einem unbekannten Format und alles aus
+  einem Tresor, dessen Organisation keine Kopien erlaubt. Aus einem nur lesbaren Tresor geht nur Kopieren.
+- **Nach dem Verschieben** sieht die App noch einmal nach, ob die Kopie im neuen Tresor liegt, und holt sonst das Original aus dem
+  Papierkorb zurück: Verschiebt ein anderes Gerät denselben Eintrag gerade in die Gegenrichtung, ginge er sonst verloren. Endet
+  oder sperrt die App genau dazwischen, unterbleibt das; dann liegt der Eintrag noch 30 Tage in beiden Papierkörben.
+- **Während es läuft**, hört „Anhalten“ nach dem laufenden Schritt auf (höchstens 100 Einträge). Danach steht da, was wo liegt;
+  „Erneut versuchen“ gibt es nur, wo keine zweite Kopie entstehen kann. Sperrt die App dazwischen, steht auf dem Sperrbildschirm
+  ein fester Hinweis ohne Namen.
+- **In den Papierkorb:** Ab zwei Einträgen fragt die App nach und nennt die Tresore und wer die Einträge verliert. Was nicht
+  ging, bleibt ausgewählt, mit dem Grund.
+
 ### Wartende Tresore (spec/05 SH-11)
 
 Teilt ein Konto, das kein Kontakt ist, einen Tresor mit dir, benutzt die App ihn nicht: Er fehlt in Listen, Suche,
@@ -673,7 +695,7 @@ und an den Einträgen und gibt nur diese frei.
   `production`); nur GET und HEAD am Asset-Server. URLs öffnet Go nach Prüfung des Schemas (http, https) im
   System-Browser.
 - **Schlüssel**: KEK_dev = HKDF(Plattform-Secret, Autoritäts-Id) wie in der CLI; Gerätedatensatz mit versiegeltem
-  gespeichertem Gerät (CS-12), Client-Zustand und Favoriten unter K_state (CS-2, KS-8). Als Speicherart steht
+  gespeichertem Gerät (CS-12), Client-Zustand und Einstellungen unter K_state (CS-2). Als Speicherart steht
   `"software"` im Konto-Log (DV-2).
 - **Was die App nicht schützt** (KS-7): Schadcode desselben Nutzers kann den Entsperr-Dialog auslösen (der Nutzer sieht
   ihn), das Secret in den Millisekunden lesen, in denen die Sammlung offen ist, oder den Speicher der entsperrten App

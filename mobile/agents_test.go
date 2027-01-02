@@ -157,7 +157,8 @@ func TestAgentList(t *testing.T) { // spec/23 AG-5
 	if s := a.Secrets[0]; len(s.Allow) != 1 || s.Allow[0].Path != "/api/v1/repos/**" || a.Secrets[2].BrokerID == "" {
 		t.Fatalf("secrets %+v", a.Secrets)
 	}
-	must(t, app.MoveToTrash(a.ID))
+	_, err = app.TrashItems(a.ID)
+	must(t, err)
 	l, err = read[[]vaultapp.AgentView](app.Agents())
 	must(t, err)
 	if _, ok := s.w.srv.Session(s.w.laptop.d.Log().Account()).Machines()[s.m.Identity().ID()]; ok || len(l) != 0 {

@@ -121,6 +121,8 @@ const (
 	// CodeNoCopy: this device cannot compare two versions of a log, because its copy does not reach back to where they part
 	// (07 CS-16, sync.ErrNoCopy).
 	CodeNoCopy Code = "no-copy"
+	// CodeAgentRestore: an agent is not restored, but set up again (23 AG-5).
+	CodeAgentRestore Code = "agent-restore"
 )
 
 func (c Code) Error() string { return string(c) }
@@ -150,11 +152,14 @@ var codeMap = []struct {
 }{
 	{errNoDevice, CodeNotFound},
 	{devicelayer.ErrSavedUnread, CodeSavedUnread}, // before the errors that they explain
+	{devicelayer.ErrReplan, CodeChanged},          // also with the error that stopped the source
+	{devicelayer.ErrSourceStopped, CodeVaultStopped},
 	{devicelayer.ErrWriteLost, CodeWriteLost},
 	{devicelayer.ErrKeyPending, CodeKeyPending},
 	{devicelayer.ErrOriginUnconfirmed, CodeKeyUnconfirmed},
 	{devicelayer.ErrExportForbidden, CodeNoCopies},
 	{devicelayer.ErrItemChanged, CodeChanged},
+	{devicelayer.ErrAgentRestore, CodeAgentRestore},
 	{devicelayer.ErrSecretAuthor, CodeInvalid},
 	{devicelayer.ErrSecretShort, CodeInvalid},
 	{agent.ErrSecretItem, CodeInvalid},

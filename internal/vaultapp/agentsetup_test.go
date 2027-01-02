@@ -341,6 +341,52 @@ func TestAgentChoices(t *testing.T) {
 	if got, err = x.b.GetAgentChoices(f.shared.String()); err != nil || len(got) != 2 || !got[0].Foreign || !got[1].Foreign {
 		t.Fatalf("bob's: %+v %v", got, err)
 	}
+	// Only saving it in the editor checks it (04 IT-18), not the trash and not an older version.
+	i := slices.IndexFunc(got, func(c AgentChoice) bool { return c.Title == "von Bob" })
+	item := got[i].ItemID
+	foreign := func(step string, err error, want bool) {
+		t.Helper()
+		must(t, err)
+		got, err := x.b.GetAgentChoices(f.shared.String())
+		must(t, err)
+		if i := slices.IndexFunc(got, func(c AgentChoice) bool { return c.ItemID == item }); got[i].Foreign != want {
+			t.Errorf("%s: foreign %v", step, !want)
+		}
+	}
+	_, err = x.b.TrashItems([]string{item})
+	must(t, err)
+	foreign("restored", x.b.RestoreItem(item), true)
+	d, err := x.b.GetItem(item)
+	must(t, err)
+	draft := ItemDraft{Type: items.TypeAPIKey, Title: "von Bob", Fields: []DraftField{{ID: ptr(d.Fields[0].ID), Kind: items.KindAPIKey}}}
+	for _, draft.Versions = range []uint64{0, d.Versions - 1} {
+		foreign("saved without the editor or on an older version", x.b.UpdateItem(item, draft), true)
+		d, err = x.b.GetItem(item)
+		must(t, err)
+		draft.Fields[0].ID = ptr(d.Fields[0].ID)
+	}
+	draft.Versions = d.Versions
+	foreign("saved", x.b.UpdateItem(item, draft), false)
+	_, err = x.b.TrashItems([]string{item})
+	must(t, err)
+	foreign("own restored", x.b.RestoreItem(item), false)
+	foreign("older version", x.b.RestoreVersion(item, 0), true)
+	foreign("own older version", x.b.RestoreVersion(item, d.Versions), false)
+	foreign("older version again", x.b.RestoreVersion(item, 0), true)
+	// The personal copy of a draft: a check only with what the editor showed.
+	d, err = x.b.GetItem(item)
+	must(t, err)
+	draft.Fields[0].ID = ptr(d.Fields[0].ID)
+	for versions, want := range map[uint64]bool{d.Versions: false, d.Versions - 1: true, 0: true} {
+		draft.Versions = versions
+		id, err := x.b.SaveToPersonal(item, draft)
+		must(t, err)
+		got, err := x.b.GetAgentChoices(vault.String())
+		must(t, err)
+		if i := slices.IndexFunc(got, func(c AgentChoice) bool { return c.ItemID == id }); got[i].Foreign != want {
+			t.Errorf("personal copy, %d versions shown: foreign %v", versions, !want)
+		}
+	}
 	for _, id := range []string{"x", logs.NewID().String()} {
 		_, err = x.b.GetAgentChoices(id)
 		wantCode(t, err, CodeNotFound)
@@ -389,7 +435,7 @@ func TestChangeAgentSecret(t *testing.T) {
 		t.Fatal("a refused change was written")
 	}
 
-	must(t, x.b.MoveToTrash(before[0].ItemID)) // does not hold up a change of the other one
+	must(t, x.trash(before[0].ItemID)) // does not hold up a change of the other one
 	gone := &AgentSecretDraft{Handle: "gone", ItemID: before[0].ItemID, Hosts: []string{"example.org"}, WindowSeconds: 900}
 	if m.ChangeAgentSecret(a.ID, a.Revision, "", gone) == nil || now().Revision != a.Revision {
 		t.Fatal("a new access to an item in the trash")

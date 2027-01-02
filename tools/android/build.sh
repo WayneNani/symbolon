@@ -8,7 +8,8 @@
 #   make android-reproducible  the library and the release APK built twice and compared (step release, nightly.yml)
 #   make android-verify regenerate gradle/verification-metadata.xml and app/gradle.lockfile (after a dependency
 #                       change; review the diff)
-# Gradle runs without a daemon, with two workers and 2 GiB heap (android/gradle.properties).
+# Gradle runs with two workers and 2 GiB heap (android/gradle.properties). Its daemon serves the calls of one container
+# and ends with it.
 set -euo pipefail
 cd /src
 
@@ -16,11 +17,12 @@ cd /src
 GRADLE_VERSION=9.9.0
 GRADLE_SHA256=0b00b0ffe07c4d4789c12d4935a44a7057d55774b7540bd4a3f76f336deb177a
 WRAPPER_JAR_SHA256=621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8
-GRADLE_ARGS=(--no-daemon --max-workers=2 --console=plain)
+GRADLE_ARGS=(--daemon --max-workers=2 --console=plain)
 CHECK=(testDebugUnitTest lintDebug assembleRelease)
 APK=(assembleDebug assembleDebugAndroidTest)
+ABIS=android/arm,android/arm64,android/amd64
 
-aar() {
+aar() { # gomobile targets
   cd /src/android/gobind
   have="$(go list -m -f '{{.Version}}' golang.org/x/mobile)"
   if [ "$have" != "$SYMBOLON_GOMOBILE_VERSION" ]; then
@@ -33,7 +35,7 @@ aar() {
     echo "android/gobind resolves other versions than the main module:"; diff <(echo "$want") <(echo "$got"); exit 1
   fi
   mkdir -p /src/android/app/libs
-  nice -n 10 gomobile bind -target=android/arm,android/arm64,android/amd64 -androidapi 34 -javapkg space.symbolon \
+  nice -n 10 gomobile bind -target="${1:-$ABIS}" -androidapi 34 -javapkg space.symbolon \
     -trimpath -ldflags "-s -w -buildid=" -o /src/android/app/libs/symbolon-core.aar \
     github.com/WayneNani/symbolon/mobile
   strip-nondeterminism --type zip /src/android/app/libs/symbolon-core.aar
@@ -77,7 +79,7 @@ wrapper() {
 }
 
 case "${1:-}" in
-  aar) aar ;;
+  aar) aar "${2:-}" ;;
   app) gradle_build "${CHECK[@]}" "${APK[@]}" ;;
   check) gradle_build "${CHECK[@]}" ;;
   apk) gradle_build "${APK[@]}" ;;

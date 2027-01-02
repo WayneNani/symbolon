@@ -15,9 +15,19 @@ import (
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
-// write seals a new revision of an item and writes a head (devicelayer.Session.WriteItem). The index is rebuilt
-// afterwards; a vault that turned out to take no changes any more is shown as read-only.
+// write seals a new revision of an item and writes a head (devicelayer.Session.WriteItem).
 func (s *session) write(ctx context.Context, vault, item logs.ID, build devicelayer.Build) error {
+	return s.writeChecked(ctx, vault, item, items.Triple{}, build)
+}
+
+// writeChecked is write with devicelayer.Session.WriteChecked.
+func (s *session) writeChecked(ctx context.Context, vault, item logs.ID, seen items.Triple, build devicelayer.Build) error {
+	return s.writeTo(vault, func(l *devicelayer.Session) error { return l.WriteChecked(ctx, vault, item, seen, build) })
+}
+
+// writeTo runs fn, which changes an item of a vault. The index is rebuilt afterwards; a vault that turned out to take no changes
+// any more is shown as read-only.
+func (s *session) writeTo(vault logs.ID, fn func(l *devicelayer.Session) error) error {
 	v, ok := s.vault(vault)
 	if !ok {
 		return CodeNotFound
@@ -25,16 +35,16 @@ func (s *session) write(ctx context.Context, vault, item logs.ID, build devicela
 	if !v.writable {
 		return s.readOnly()
 	}
-	err := s.layer().WriteItem(ctx, vault, item, build)
+	err := fn(s.layer())
 	if errors.Is(err, devicelayer.ErrWriteLost) {
 		v.writable = false // until the next sync says more
 		return err
 	}
-	if err != nil {
+	if err != nil && !errors.Is(err, devicelayer.ErrNotDropped) {
 		return err
 	}
 	s.rebuild(s.vaults)
-	return nil
+	return err
 }
 
 // readOnly is why a vault that this session lists cannot be written: the device writes nowhere, or the account may not
@@ -126,7 +136,7 @@ func (s *session) update(ctx context.Context, id string, d ItemDraft) error {
 		return err
 	}
 	seen := e.rev.Header.Rev
-	return s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+	build := func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		if cur == nil {
 			return nil, errChanged
 		}
@@ -144,7 +154,12 @@ func (s *session) update(ctx context.Context, id string, d ItemDraft) error {
 		p.PwChanged, p.Attachments = old.PwChanged, old.Attachments
 		p.StampPassword(old, s.app.now())
 		return p, nil
-	})
+	}
+	var checked items.Triple
+	if d.Versions == seen+1 {
+		checked = e.rev.Triple()
+	}
+	return s.writeChecked(ctx, e.vault, e.item, checked, build)
 }
 
 // lost returns the entry of an item that the user opened in a vault which this session does not read any more, or nil
@@ -211,6 +226,9 @@ func (s *session) copyOf(id string, d ItemDraft) (*items.Plain, error) {
 	}
 	p.PwChanged = e.plain.PwChanged
 	p.StampPassword(e.plain, s.app.now())
+	if d.Versions != e.rev.Header.Rev+1 { // not what the editor showed
+		p.TakenFrom(e.rev, items.ID(s.d.Log().Account()))
+	}
 	return p, nil
 }
 
@@ -314,36 +332,104 @@ func draftTOTP(secret *string, old *items.Plain) (*items.TOTP, error) {
 	return t, nil
 }
 
-// setTrashed moves a live item to the trash (TR-1) or restores a trashed one (TR-2).
-func (s *session) setTrashed(ctx context.Context, id string, trash bool) error {
+// chosen returns the entries of the live items that the user selected; what went away since is left out.
+func (s *session) chosen(itemIDs []string) ([]*entry, error) {
+	var out []*entry
+	for _, id := range itemIDs {
+		k, _ := parseItemID(id) // the zero key names no item
+		if e, ok := s.entries[k]; ok && !inTrash(e) {
+			out = append(out, e)
+		}
+	}
+	if len(out) == 0 {
+		return nil, CodeNotFound
+	}
+	return out, nil
+}
+
+// trash moves live items to the trash (TR-1), each vault through heads of its own. The machine of an agent record ends before
+// (23 AG-5). It names what had to stay, or returns why if nothing could go.
+func (s *session) trash(ctx context.Context, itemIDs []string) (TrashResult, error) {
+	list, err := s.chosen(itemIDs)
+	if err != nil {
+		return TrashResult{}, err
+	}
+	out := TrashResult{Kept: []KeptItem{}}
+	var failed, unread error
+	keep := func(err error, es ...*entry) {
+		failed = err
+		for _, e := range es {
+			out.Kept = append(out.Kept, KeptItem{ID: itemID(e.key), Title: s.titleOf(e.key), Code: string(codeOf(err))})
+		}
+	}
+	for _, es := range byVault(list) {
+		for batch := range slices.Chunk(es, devicelayer.PurgeBatch) {
+			var going []*entry
+			err := s.writeTo(batch[0].vault, func(l *devicelayer.Session) error {
+				var ids []logs.ID
+				for _, e := range batch {
+					if !e.plain.Supported() {
+						keep(CodeNotFound, e) // it is never written (IT-9)
+					} else if err := l.EndAgent(ctx, s.conn, e.vault, e.item); err != nil {
+						keep(err, e)
+					} else {
+						going, ids = append(going, e), append(ids, e.item)
+					}
+				}
+				return l.Trash(ctx, batch[0].vault, ids, s.app.now())
+			})
+			switch {
+			case stored(err) == nil:
+				unread = cmp.Or(unread, err)
+			case going == nil:
+				keep(err, batch...) // the vault takes no changes
+			default:
+				keep(err, going...)
+			}
+		}
+	}
+	if len(out.Kept) == len(list) {
+		return out, failed
+	}
+	if len(out.Kept) > 0 {
+		return out, nil
+	}
+	return out, unread
+}
+
+// byVault splits entries by their vault, in the order of the first of each.
+func byVault(list []*entry) [][]*entry {
+	var out [][]*entry
+	for _, e := range list {
+		i := slices.IndexFunc(out, func(es []*entry) bool { return es[0].vault == e.vault })
+		if i < 0 {
+			out = append(out, []*entry{e})
+			continue
+		}
+		out[i] = append(out[i], e)
+	}
+	return out
+}
+
+// restoreTrashed restores a trashed item (TR-2).
+func (s *session) restoreTrashed(ctx context.Context, id string) error {
 	e, err := s.anyItem(id)
 	if err != nil {
 		return err
 	}
-	if e.plain.InTrash() == trash {
+	if !inTrash(e) {
 		return CodeNotFound
 	}
-	if trash {
-		if err := devicelayer.EndAgent(ctx, s.conn, e.plain); err != nil {
-			return err
-		}
-	}
-	now := max(s.app.now(), 1)
 	return s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		q, err := nextOf(k, cur, noAttachment)
 		if err != nil {
 			return nil, err
 		}
-		q.Trashed = 0
-		if trash {
-			q.Trashed = now
-		}
-		return q, nil
+		return q, devicelayer.Restore(q)
 	})
 }
 
-// purge deletes a trashed item for good (TR-4): a tombstone, then the server drops the older revisions (TR-5), also if this
-// device could not read the tombstone back: nothing would ask for it later, since the item is in the trash no more.
+// purge deletes a trashed item for good (devicelayer.Session.Purge).
 func (s *session) purge(ctx context.Context, id string) error {
 	e, err := s.anyItem(id)
 	if err != nil {
@@ -352,35 +438,28 @@ func (s *session) purge(ctx context.Context, id string) error {
 	if !e.plain.InTrash() {
 		return CodeNotFound // only items in the trash are purged
 	}
-	if err := s.layer().EndPurged(ctx, s.conn, s.recordVaults(), e.plain); err != nil {
-		return err
-	}
-	var rev uint64
-	err = s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, _ *items.Revision) (*items.Plain, error) {
-		rev = k.Rev()
-		return &items.Plain{Type: items.TypeTombstone}, nil
+	return s.writeTo(e.vault, func(l *devicelayer.Session) error {
+		return l.Purge(ctx, s.conn, e.vault, e.rev.Triple())
 	})
-	if stored(err) != nil {
-		return err
-	}
-	delete(s.favorites, e.key)
-	dropped := s.conn.PurgeItem(ctx, e.vault, e.item, rev)
-	return cmp.Or(err, dropped)
 }
 
-// setFavorite marks or unmarks a live item as favourite (device-local, 07 KS-8).
-func (s *session) setFavorite(id string, on bool) error {
-	e, err := s.item(id)
-	if err != nil {
-		return err
+// purgeExpired deletes for good what has been in the trash for 30 days (04 TR-3), in the vaults that this device may write, which
+// leaves out those that stopped (HD-11), and that the sync which just ended brought up to date, all but failed. What does not
+// work, as after a lost race, is due again at the next sync, so nobody hears of it.
+func (s *session) purgeExpired(ctx context.Context, failed []logs.ID) {
+	if s.reanchor {
+		return // first the re-anchoring (reanchorPending)
 	}
-	if on {
-		if len(s.favorites) >= maxFavorites {
-			return CodeInvalid
+	due := map[logs.ID][]items.Triple{}
+	for _, e := range s.entries {
+		if e.plain.TrashExpired(s.app.now()) && s.vaultOf(e).writable && !slices.Contains(failed, e.vault) {
+			due[e.vault] = append(due[e.vault], e.rev.Triple())
 		}
-		s.favorites[e.key] = true
-	} else {
-		delete(s.favorites, e.key)
 	}
-	return s.saveFavorites()
+	for v, list := range due {
+		_, _ = s.layer().PurgeExpired(ctx, s.conn, v, list[:min(len(list), devicelayer.PurgeBatch)])
+	}
+	if len(due) > 0 {
+		s.rebuild(s.vaults)
+	}
 }

@@ -35,6 +35,8 @@ export interface ItemDetailProps {
   onTag: (tag: string) => void;
   /** Shows every login with a way to sign in at the place. */
   onPlace: (place: string) => void;
+  /** Opens the dialog that moves or copies the item to another vault. */
+  onTransfer: (item: ItemDetail) => void;
   /** Called after the item was moved to the trash (the item view closes). */
   onTrashed: () => void;
 }
@@ -53,6 +55,50 @@ export function ItemDetailView({ itemId, ...props }: ItemDetailProps) {
   return <Detail item={state.data} onReload={reload} {...props} />;
 }
 
+/**
+ * The star, kept in the personal vault (spec 04 IT-17): it turns at once, takes no second click until the changed item is there,
+ * and turns back when the change fails. Blocked it stays focusable, so that everybody gets the reason.
+ */
+function FavoriteButton({ item, writable, onChanged }: { item: ItemDetail; writable: boolean; onChanged: () => void }) {
+  const { t } = useI18n();
+  const backend = useBackend();
+  const notify = useToast();
+  const fail = useFailure();
+  const [sent, setSent] = useState<ItemDetail | null>(null);
+  const waits = sent === item;
+  const on = item.favorite !== waits;
+  const label = on ? t('detail.unfavorite') : t('detail.favorite');
+
+  const toggle = () => {
+    if (waits || !writable) {
+      return;
+    }
+    setSent(item);
+    backend.setFavorites([item.id], !on).then(onChanged, (error: unknown) => {
+      setSent(null);
+      if (errorCode(error) === 'invalid') {
+        notify(t('detail.favoritesFull'));
+      } else {
+        fail(error);
+      }
+    });
+  };
+
+  return (
+    <Button
+      size="icon"
+      aria-pressed={on}
+      aria-label={label}
+      aria-disabled={waits || !writable}
+      data-tip={writable ? label : t('detail.favoriteBlocked')}
+      {...(!writable && { 'aria-description': t('detail.favoriteBlocked'), className: 'cursor-not-allowed opacity-50' })}
+      onClick={toggle}
+    >
+      <Icon name="star" className={cn(on && 'fill-current text-warn')} />
+    </Button>
+  );
+}
+
 function Detail({
   item,
   vaults,
@@ -60,6 +106,7 @@ function Detail({
   onChanged,
   onTag,
   onPlace,
+  onTransfer,
   onTrashed,
   onReload,
 }: Omit<ItemDetailProps, 'itemId'> & { item: ItemDetail; onReload: () => void }) {
@@ -75,16 +122,9 @@ function Detail({
   const editable = supported && vault?.writable === true;
 
   const moveToTrash = () => {
-    backend.moveToTrash(item.id).then(() => {
+    backend.trashItems([item.id]).then(() => {
       notify(t('detail.trashed', { title: item.title }));
       onTrashed();
-    }, fail);
-  };
-
-  const toggleFavorite = () => {
-    backend.setFavorite(item.id, !item.favorite).then(() => {
-      onReload();
-      onChanged();
     }, fail);
   };
 
@@ -99,15 +139,26 @@ function Detail({
           <p className="m-0 text-muted">{vault?.name}</p>
         </div>
         <div className="ml-auto flex gap-1.5">
-          <Button
-            size="icon"
-            aria-pressed={item.favorite}
-            aria-label={item.favorite ? t('detail.unfavorite') : t('detail.favorite')}
-            data-tip={item.favorite ? t('detail.unfavorite') : t('detail.favorite')}
-            onClick={toggleFavorite}
-          >
-            <Icon name="star" className={cn(item.favorite && 'fill-current text-warn')} />
-          </Button>
+          <FavoriteButton
+            item={item}
+            writable={vaults.some((own) => own.section === 'personal' && own.writable)}
+            onChanged={() => {
+              onReload();
+              onChanged();
+            }}
+          />
+          {supported && (
+            <Button
+              size="icon"
+              aria-label={t('transfer.open')}
+              data-tip={t('transfer.open')}
+              onClick={() => {
+                onTransfer(item);
+              }}
+            >
+              <Icon name="move" />
+            </Button>
+          )}
           {editable && (
             <>
               <Button

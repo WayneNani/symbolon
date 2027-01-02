@@ -207,15 +207,15 @@ func TestOfflineUnlockRefusals(t *testing.T) {
 	must(t, os.WriteFile(stateFile, []byte{1}, 0o600))
 	wantCode(t, x.b.Unlock(), CodeUnknown)
 	must(t, os.WriteFile(stateFile, raw, 0o600))
-	// A journal that does not decode, favourites that do not open.
+	// A journal that does not decode, settings that do not open.
 	journal := filepath.Join(x.dir, devicelayer.FileJournal)
 	must(t, os.WriteFile(journal, []byte{0xff}, 0o600))
 	wantCode(t, x.b.Unlock(), CodeUnknown)
 	must(t, os.Remove(journal))
-	favorites := filepath.Join(x.dir, fileFavorites)
-	must(t, os.WriteFile(favorites, []byte{1}, 0o600))
+	settings := filepath.Join(x.dir, fileSettings)
+	must(t, os.WriteFile(settings, []byte{1}, 0o600))
 	wantCode(t, x.b.Unlock(), CodeUnknown) // sync.ErrState
-	must(t, os.Remove(favorites))
+	must(t, os.Remove(settings))
 	must(t, x.b.Unlock())
 	// A local session whose server is still away: a sync attempt keeps it.
 	x.app.mu.Lock()

@@ -230,12 +230,13 @@ func (b *Bindings) OpenUrl(itemID string, urlIndex int) error { //nolint:revive 
 	})
 }
 
-// SetFavorite marks or unmarks a favourite (device-local).
-func (b *Bindings) SetFavorite(itemID string, favorite bool) error {
-	return do(b, func(context.Context) error {
-		_, err := with(b.app, func(s *session) (struct{}, error) { return struct{}{}, s.setFavorite(itemID, favorite) })
-		return err
+// SetFavorites marks or unmarks live items as favourites, on every device of the account (04 IT-17). CodeInvalid: there are as
+// many as one can have.
+func (b *Bindings) SetFavorites(itemIDs []string, favorite bool) error {
+	_, err := on(b, func(ctx context.Context, s *session) (struct{}, error) {
+		return struct{}{}, s.setFavorites(ctx, itemIDs, favorite)
 	})
+	return err
 }
 
 // GeneratePassword returns a random password of 20 characters.
@@ -302,24 +303,58 @@ func (b *Bindings) ListTrash() ([]TrashedItem, error) {
 			if !inTrash(e) {
 				continue
 			}
-			at := time.Unix(int64(e.plain.Trashed), 0)                                //nolint:gosec // G115: a Unix time in seconds
-			purge := time.Unix(int64(e.plain.Trashed)+int64(items.TrashRetention), 0) //nolint:gosec // G115: as above
+			at, purgeAt := time.Unix(int64(e.plain.Trashed), 0), "" //nolint:gosec // G115: a Unix time in seconds
+			if due := e.plain.Trashed + items.TrashRetention; due > s.app.now() && e.plain.TrashExpired(due) {
+				purgeAt = iso(time.Unix(int64(due), 0)) //nolint:gosec // G115: as above
+			}
 			out = append(out, TrashedItem{ID: itemID(e.key), VaultID: e.vault.String(), Type: typeOf(e.plain),
-				Title: e.plain.Title, TrashedAt: iso(at), PurgeAt: iso(purge), Writable: s.vaultOf(e).writable})
+				Title: e.plain.Title, TrashedAt: iso(at), PurgeAt: purgeAt, Writable: s.vaultOf(e).writable})
 		}
 		slices.SortStableFunc(out, func(x, y TrashedItem) int { return cmp.Compare(y.TrashedAt, x.TrashedAt) })
 		return out, nil
 	})
 }
 
-// MoveToTrash moves a live item to the trash.
-func (b *Bindings) MoveToTrash(itemID string) error {
-	return b.write(func(ctx context.Context, s *session) error { return s.setTrashed(ctx, itemID, true) })
+// PlanTrash says what TrashItems would do, for the question before it.
+func (b *Bindings) PlanTrash(itemIDs []string) (TrashPlan, error) {
+	return on(b, func(_ context.Context, s *session) (TrashPlan, error) { return s.planTrash(itemIDs) })
+}
+
+// TrashItems moves live items to the trash and names those that had to stay. It fails only if nothing could go.
+func (b *Bindings) TrashItems(itemIDs []string) (TrashResult, error) {
+	return on(b, func(ctx context.Context, s *session) (TrashResult, error) {
+		defer b.app.agentReloadLocked()
+		return s.trash(ctx, itemIDs)
+	})
+}
+
+// PlanTransfer says where items can be moved or copied, and for each vault who reads them there, who loses them and what
+// stays (04 MV-8). It asks the server nothing.
+func (b *Bindings) PlanTransfer(itemIDs []string, move bool) (TransferPlan, error) {
+	return on(b, func(_ context.Context, s *session) (TransferPlan, error) { return s.planTransfer(itemIDs, move) })
+}
+
+// TransferItems runs one step of a plan (TransferTarget.Steps). shown is what the user agreed to (TransferTarget.Shown). What
+// broke the step off is the Code of the result, except before its begin and after a lock.
+func (b *Bindings) TransferItems(itemIDs []string, vaultID string, move bool, shown []string) (TransferResult, error) {
+	return run(b, func(ctx context.Context) (TransferResult, error) {
+		r, err := online(b.app, ctx, func(ctx context.Context, s *session) (TransferResult, error) {
+			defer b.app.agentReloadLocked()
+			return s.transfer(ctx, itemIDs, vaultID, move, shown)
+		})
+		if r.Items == nil {
+			return r, err
+		}
+		if err != nil {
+			r.Code = string(codeOf(err))
+		}
+		return r, nil
+	})
 }
 
 // RestoreItem restores a trashed item.
 func (b *Bindings) RestoreItem(itemID string) error {
-	return b.write(func(ctx context.Context, s *session) error { return s.setTrashed(ctx, itemID, false) })
+	return b.write(func(ctx context.Context, s *session) error { return s.restoreTrashed(ctx, itemID) })
 }
 
 // PurgeItem deletes a trashed item for good.

@@ -41,10 +41,10 @@ var (
 	// ErrTooYoung: the authority was registered less than 7 days ago and may not delete the account yet (spec/05
 	// §15.1 AD-1).
 	ErrTooYoung = errors.New("store: the authority was registered too recently")
-	// ErrVaultFull and ErrAccountFull: the item revisions of the vault, or of the writing account in all vaults, reached
-	// their quota (spec/04 IQ-1).
-	ErrVaultFull   = errors.New("store: the item quota of the vault is full")
-	ErrAccountFull = errors.New("store: the item quota of the account is full")
+	// ErrVaultFull and ErrAccountFull: the item revisions or the attachments of the vault, or of the writing account in all
+	// vaults, reached their quota (spec/04 IQ-1, AT-8).
+	ErrVaultFull   = errors.New("store: the storage quota of the vault is full")
+	ErrAccountFull = errors.New("store: the storage quota of the account is full")
 	// ErrCode: a link with email confirmation was opened without the current code or with a wrong one (spec/18
 	// MC-6; a wrong one is counted).
 	ErrCode = errors.New("store: email code missing, expired or wrong")

@@ -30,7 +30,8 @@ const (
 
 // PutAttachmentChunk stores chunk index of attachment att of vault for item (AT-7). No write access or another
 // uploader is ErrForbidden, an index written before ErrConflict, an index that does not continue the upload
-// ErrSequence, a committed attachment or another item ErrInvalid, a full quota ErrRateLimited.
+// ErrSequence, a committed attachment or another item ErrInvalid, a full quota ErrVaultFull or
+// ErrAccountFull.
 func (s *Store) PutAttachmentChunk(ctx context.Context, id Identity, vault, item, att ID, index int, chunk []byte,
 	q Quota) error {
 	return s.tx(ctx, &id, func(tx pgx.Tx) error {

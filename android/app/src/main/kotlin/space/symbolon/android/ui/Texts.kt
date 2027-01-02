@@ -387,6 +387,13 @@ object Texts {
 
     // The encrypted backup (spec/05 EX-3; ui/src/i18n/de-export.ts) and a new SSH key (de-ssh.ts).
 
+    const val NO_FAVORITES = "Noch keine Favoriten. Öffne einen Eintrag und tippe auf den Stern."
+    const val FAVORITES_FULL = "Mehr als 1000 Favoriten gehen nicht."
+    const val FAVORITES_BLOCKED = "Favoriten lassen sich nur online und mit bestätigtem Gerät ändern."
+
+    /** What a tap on the star does. */
+    fun favorite(on: Boolean) = if (on) "Aus Favoriten entfernen" else "Zu Favoriten hinzufügen"
+
     const val BACKUP_FILE = "symbolon-sicherung.symbolon"
     const val BACKUP = "Verschlüsselte Sicherung"
     const val BACKUP_HINT = "Alles samt Anhängen und Verlauf. Öffnen lässt sie sich nur mit einem Code, den du gleich " +

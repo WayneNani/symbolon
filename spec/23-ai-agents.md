@@ -104,14 +104,18 @@ AgentBroker = { machine: id,                     # the symbolon-broker's machine
   older than this type shows the item as unsupported (IT-9) and never uses it. The record is display and policy
   data only: nothing in it drives a request of the client (IT-8).
 - AG-5 (revocation): trashing or deleting the record item revokes the agent for every device: none approves its requests
-  any more. A client that trashes or deletes a record of its account first revokes the machine at the server, unless the
-  server lists it as revoked, and leaves the record as it is if that fails: only the end of the machine reaches an
-  approval that is still open (PX-21), and while the record is live the user sees the agent and can repeat what broke
-  off. A record restored from the trash does not bring the machine back. The other members of a shared vault write there
-  too: so the list of agents also shows a record in the trash while the server accepts its machine, prefers a live record
-  of the own account to any other for the same machine, and deleting a record from the trash leaves the machine alone if
-  such a live record names it. `expires` limits the record (konzept §11: "kurze Gültigkeit"); the device compares it with
-  its own clock.
+  any more. A client that trashes or deletes a live record whose accepted revision its own account wrote first revokes the
+  machine at the server, unless the server lists it as revoked, and leaves the record as it is if that fails: only the
+  end of the machine reaches an approval that is still open (PX-21), and while the record is live the user sees the agent
+  and can repeat what broke off. A revoked machine does not come back, so clients
+  do not restore an agent record (04 TR-2, HI-8): the user sets the agent up again.
+  - The other members of a shared vault write there too, and a record can name any machine. So trashing or deleting a record
+    that another account wrote last ends no machine, nor does deleting one from the trash: its revision says who moved it
+    there, not whose record it was, and a machine of the own account ended at that moment. No client deletes a record
+    by itself (04 TR-3).
+  - The list of agents also shows a record in the trash while the server accepts its machine, and prefers a live record of
+    the own account to any other for the same machine. Revoking an agent there ends its machine whoever wrote the record.
+  - `expires` limits the record (konzept §11: "kurze Gültigkeit"); the device compares it with its own clock.
 - AG-6 (lookup): a device uses a record only if (a) the item is live (not trashed, not a tombstone) in a vault the
   device reads, (b) its revision's author account is the device's own account (IT-3), (c) its `id` equals the
   machine id under which the server lists the request and (d) it is the only such live record of that machine id in
@@ -121,7 +125,7 @@ AgentBroker = { machine: id,                     # the symbolon-broker's machine
   is left out and does not stop the lookup in the others.
 - AG-6a (registration): a device registers only an agent whose requests AG-6 and AG-9 can accept. Before the machine is
   registered it checks that the account may write to the vault, that the machine has no live record in another vault it
-  reads (AG-6 d) and that the account itself wrote the current revision of every named item (AG-9).
+  reads (AG-6 d) and that the account itself wrote or checked the title and values of every named item (AG-9).
 - AG-16 (allow rules): a secret's `allow` narrows the grant from "any request to the destination" to requests whose
   method is named by a rule (byte for byte) and whose path matches that rule's pattern. A pattern is `/` followed by
   segments separated by `/`: `*` matches one non-empty segment, `**` (only as the last segment) any number of
@@ -231,11 +235,12 @@ of this section.
   seconds before and at most 120 seconds after the device's clock; the handle is in the record; every host is in that
   secret's `hosts`; mode `plain` only if the secret has `plain`; for a secret with `totp` only mode `plain`
   (`agent.ErrTOTPMode`, AG-23); the referenced item is live in the record's vault, the author account of its current
-  revision is the device's own account (as for the record, AG-6 b) and the field exists (for `totp`: a TOTP
-  configuration, AG-23); in mode `proxy` its value is at least 16 bytes long (PX-12, `agent.ErrShortValue`). In a shared vault another writer
-  could otherwise rename the item or replace its value (for example with a token of an account the writer controls), and
-  the dialog would show a title the owner never wrote as authenticated. After a co-writer changed the item, the owner
-  saves it again (checking title and value) before the agent can use it.
+  revision is the device's own account (as for the record, AG-6 b), the revision is not marked `unchecked` (04 IT-18) and
+  the field exists (for `totp`: a TOTP configuration, AG-23); in mode `proxy` its value is at least 16 bytes long (PX-12,
+  `agent.ErrShortValue`). In a shared vault another writer could otherwise rename the item or replace its value (for example with a token of an account the writer controls), and
+  the dialog would show a title the owner never wrote as authenticated. After a co-writer changed the item, the owner checks
+  title and value and saves it in the editor before the agent can use it. Nothing else the owner does with the item counts as
+  that check (04 IT-18): restoring, moving and copying do not show the value.
 - AG-10 (what the human sees): the agent's name (the record's title, authenticated) with the fingerprint of the bundle
   the record pins (01 §11 of the record's `kid`: the text compared at the registration, AG-1, and printed by
   `symbolon machine init` and symbolon-proxy's start on the agent's host), the request's confirmation code (AG-27)
@@ -622,7 +627,7 @@ HTTP socket (PX-20). TLS interception stays an open option for tools that can do
 | Server replays an old request | `created` window (AG-9), one decision per request at the server and on the device (07 CS-20); a decision for a request the agent no longer waits for is ignored (AG-12); M16 Q2 (injective) |
 | Server replays an old decision | ctx names the request; the agent accepts one decision per pending request (AG-12) |
 | Compromised agent identity seals two requests under one id; the server lists one while the human reads it and the other at the decision | the answer carries the `request_hash` of the request shown and the device decides only that request (AG-10); M16 Q5, S5 |
-| Another writer of a shared vault renames the secret's item or replaces its value | the item's current revision must be the owner's own (AG-9), like the record (AG-6 b) |
+| Another writer of a shared vault renames the secret's item or replaces its value | the item's current revision must be the owner's own (AG-9), like the record (AG-6 b), and not hold content that the owner only took over (04 IT-18) |
 | Agent process asks for another secret or host than allowed | the record (AG-9) and the proxy configuration (PX-3, PX-4) refuse before the human is asked |
 | Agent process uses an approved credential for other operations at the allowed host (delete instead of read) | allow rules in the record (AG-16), carried in the signed decision and enforced by the proxy on method and path (PX-13); M16 Q6; L6 |
 | A long-lived API credential is copied out of the agent's reach anyway (logs, a compromised agent host within a window) | a secret with a broker (AG-17): the agent side only ever holds a token the broker minted for the window, at most the role's `ttl`; the credential that mints it stays on the broker host (22 BR-38) |

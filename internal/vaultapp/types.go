@@ -189,7 +189,7 @@ type TrashedItem struct {
 	Type      *string `json:"type"`
 	Title     string  `json:"title"`
 	TrashedAt string  `json:"trashedAt"`
-	PurgeAt   string  `json:"purgeAt"`
+	PurgeAt   string  `json:"purgeAt"` // empty: no client purges it by itself, or the time has passed
 	Writable  bool    `json:"writable"`
 }
 
@@ -256,6 +256,9 @@ type ItemDraft struct {
 	Tags       []string     `json:"tags"`
 	SignIn     []SignInWay  `json:"signIn"`
 	TotpSecret *string      `json:"totpSecret"`
+	// Versions is ItemDetail.Versions of what the editor showed: then the user checked title and values (04 IT-18). 0 in a draft
+	// that no editor made.
+	Versions uint64 `json:"versions"`
 }
 
 // SecurityFinding is one finding of the security report.

@@ -87,8 +87,14 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
 
     override fun syncNow(): SyncStatus = read { app.syncNow() }
 
-    override fun listItems(text: String, vaultId: String, tag: String): List<ItemSummary> = read {
-        app.listItems(if (tag.isNotEmpty()) "tag" else if (vaultId.isNotEmpty()) "vault" else "all", tag.ifEmpty { vaultId }, text, "")
+    override fun listItems(text: String, vaultId: String, tag: String, favorites: Boolean): List<ItemSummary> = read {
+        val scope = when {
+            favorites -> "favorites"
+            tag.isNotEmpty() -> "tag"
+            vaultId.isNotEmpty() -> "vault"
+            else -> "all"
+        }
+        app.listItems(scope, tag.ifEmpty { vaultId }, text, "")
     }
 
     override fun item(id: String): ItemDetail = read { app.item(id) }
@@ -105,6 +111,9 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
     override fun copyTotpCode(itemId: String): Int = call { app.copyTotpCode(itemId).toInt() }
 
     override fun openUrl(itemId: String, index: Int) = call { app.openURL(itemId, index.toLong()) }
+
+    override fun setFavorites(itemIds: List<String>, favorite: Boolean) =
+        call { app.setFavorites(itemIds.joinToString(" "), favorite) }
 
     override fun autofillCandidates(target: AutofillTarget): List<Candidate> =
         read { parts(target).let { (web, pkg) -> app.autofillCandidates(web, pkg) } }
@@ -195,7 +204,15 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
 
     override fun saveToPersonal(itemId: String, draft: ItemDraft): String = call { app.saveToPersonal(itemId, write(draft)) }
 
-    override fun moveToTrash(itemId: String) = call { app.moveToTrash(itemId) }
+    override fun planTransfer(itemIds: List<String>, move: Boolean): TransferPlan =
+        read { app.planTransfer(itemIds.joinToString(" "), move) }
+
+    override fun transferItems(itemIds: List<String>, vaultId: String, move: Boolean, shown: List<String>): TransferResult =
+        read { app.transferItems(itemIds.joinToString(" "), vaultId, move, shown.joinToString(" ")) }
+
+    override fun planTrash(itemIds: List<String>): TrashPlan = read { app.planTrash(itemIds.joinToString(" ")) }
+
+    override fun trashItems(itemIds: List<String>): TrashResult = read { app.trashItems(itemIds.joinToString(" ")) }
 
     override fun restoreItem(itemId: String) = call { app.restoreItem(itemId) }
 

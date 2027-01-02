@@ -22,7 +22,7 @@ async function renderDetail(itemId: string, options: { links?: boolean } = {}) {
   }
   renderWithBackend(
     <main>
-      <ItemDetailView itemId={itemId} vaults={vaults} onEdit={() => undefined} onChanged={() => undefined} onTrashed={() => undefined} onTag={() => undefined} onPlace={() => undefined} />
+      <ItemDetailView itemId={itemId} vaults={vaults} onEdit={() => undefined} onChanged={() => undefined} onTrashed={() => undefined} onTag={() => undefined} onPlace={() => undefined} onTransfer={() => undefined} />
     </main>,
     backend,
   );

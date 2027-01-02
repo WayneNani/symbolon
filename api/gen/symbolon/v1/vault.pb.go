@@ -828,9 +828,9 @@ func (*PutItemBlobsResponse) Descriptor() ([]byte, []int) {
 	return file_symbolon_v1_vault_proto_rawDescGZIP(), []int{14}
 }
 
-// StorageQuotaExceeded is the error detail of an item revision refused with ResourceExhausted because the quota of the
-// vault, or (account) of the writing account over all vaults, is full (spec/04 IQ-1). Without it the code means a rate
-// limit.
+// StorageQuotaExceeded is the error detail of an item revision or attachment chunk refused with ResourceExhausted because
+// the quota of the vault, or (account) of the writing account over all vaults, is full (spec/04 IQ-1, AT-8). Without it the
+// code means a rate limit.
 type StorageQuotaExceeded struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Account       bool                   `protobuf:"varint,1,opt,name=account,proto3" json:"account,omitempty"`

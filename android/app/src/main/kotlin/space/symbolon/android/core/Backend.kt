@@ -77,16 +77,19 @@ interface VaultBackend {
     fun syncNow(): SyncStatus
 
     /**
-     * The items that match [text], all or only those of [vaultId] or with [tag]; [ErrorCode.NOT_FOUND]: the account does not hold
-     * the vault.
+     * The items that match [text], all or only those of [vaultId], with [tag] or the [favorites]; [ErrorCode.NOT_FOUND]: the
+     * account does not hold the vault.
      */
-    fun listItems(text: String, vaultId: String = "", tag: String = ""): List<ItemSummary>
+    fun listItems(text: String, vaultId: String = "", tag: String = "", favorites: Boolean = false): List<ItemSummary>
     fun item(id: String): ItemDetail
     fun revealField(itemId: String, fieldId: String): String
     fun copyField(itemId: String, fieldId: String): Int
     fun totpCode(itemId: String): TotpCode
     fun copyTotpCode(itemId: String): Int
     fun openUrl(itemId: String, index: Int)
+
+    /** On every device of the account (spec/04 IT-17); [ErrorCode.INVALID]: there are as many as one can have. */
+    fun setFavorites(itemIds: List<String>, favorite: Boolean)
     fun autofillCandidates(target: AutofillTarget): List<Candidate>
     fun autofillLogin(itemId: String, target: AutofillTarget): Login
 
@@ -233,7 +236,16 @@ interface VaultBackend {
      * user's explicit choice. [itemId] is the item the draft changes, "" for a new one; attachments are not copied.
      */
     fun saveToPersonal(itemId: String, draft: ItemDraft): String
-    fun moveToTrash(itemId: String)
+
+    /** What moving (or copying) the items to each other vault would do; asks the server nothing. */
+    fun planTransfer(itemIds: List<String>, move: Boolean): TransferPlan
+
+    /** Runs one of [TransferTarget.steps]. Fails only if nothing was tried, and as locked if the app was locked meanwhile. */
+    fun transferItems(itemIds: List<String>, vaultId: String, move: Boolean, shown: List<String>): TransferResult
+    fun planTrash(itemIds: List<String>): TrashPlan
+
+    /** Moves live items to the trash (TR-1); fails if none could go. */
+    fun trashItems(itemIds: List<String>): TrashResult
     fun restoreItem(itemId: String)
     fun purgeItem(itemId: String)
     fun listTrash(): List<TrashedItem>
@@ -529,7 +541,7 @@ data class AgentSecretInfo(
     fun withHosts(hosts: List<String>): AgentSecretInfo = copy(destination = hosts.joinToString(", "))
 }
 
-/** An item an agent may be allowed to ask for. [foreign]: somebody else changed it last, so no agent gets it (AG-9). */
+/** An item an agent may be allowed to ask for. [foreign]: somebody else wrote it, and the user did not check it (AG-9). */
 @Serializable
 data class AgentChoice(
     val itemId: String,
@@ -1315,7 +1327,10 @@ class DraftField(val id: String?, val kind: String, val label: String = "", val 
     override fun toString(): String = "DraftField($kind, redacted)"
 }
 
-/** The input of create and update; [totpSecret] null keeps the stored secret, "" removes it. */
+/**
+ * The input of create and update; [totpSecret] null keeps the stored secret, "" removes it. [versions] is that of the
+ * [ItemDetail] that the editor showed: then title and values count as checked (04 IT-18).
+ */
 @Serializable
 class ItemDraft(
     val type: String,
@@ -1326,6 +1341,7 @@ class ItemDraft(
     val fields: List<DraftField>,
     val totpSecret: String?,
     val signIn: List<SignInWay> = emptyList(),
+    val versions: Long = 0,
 ) {
     override fun toString(): String = "ItemDraft($type, redacted)"
 }
@@ -1336,7 +1352,7 @@ data class TrashedItem(
     val title: String,
     val type: String = "",
     val trashedAt: String,
-    val purgeAt: String,
+    val purgeAt: String, // empty: nobody purges it by itself, or the time has passed
     val writable: Boolean,
 )
 
@@ -1455,6 +1471,9 @@ enum class ErrorCode(val code: String) {
     /** The new vault key after a removal has not arrived yet; nothing was saved, try again. */
     KEY_PENDING("key-pending"),
 
+    /** An AI agent is not restored, but set up again (spec/23 AG-5). */
+    AGENT_RESTORE("agent-restore"),
+
     /** Other devices changed the vault during every attempt; nothing was saved, try again. */
     VAULT_BUSY("vault-busy"),
 
@@ -1555,6 +1574,7 @@ data class ItemSummary(
     val type: String = "",
     val badges: List<String> = emptyList(),
     val copyFieldId: String = "",
+    val favorite: Boolean = false,
 )
 
 @Serializable
@@ -1592,6 +1612,8 @@ data class ItemDetail(
     val vaultId: String = "",
     val attachments: List<AttachmentInfo> = emptyList(),
     val signIn: List<SignInWay> = emptyList(),
+    val favorite: Boolean = false,
+    val versions: Long = 0,
 )
 
 @Serializable

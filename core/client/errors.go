@@ -39,8 +39,8 @@ const (
 	// ErrUnavailable: the server could not be reached or answered Unavailable (connection refused, DNS, TLS
 	// handshake timeout, a proxy without upstream). Machines may then use their cache (spec/07 MS-3).
 	ErrUnavailable Error = "client: server unavailable"
-	// ErrStorageFull: the item revisions of the vault, or of this account in all vaults, reached the server's quota
-	// (spec/04 IQ-1). It also matches sync.ErrRateLimited, but waiting does not help.
+	// ErrStorageFull: the item revisions or the attachments of the vault, or of this account in all vaults, reached the
+	// server's quota (spec/04 IQ-1, AT-8). It also matches sync.ErrRateLimited, but waiting does not help.
 	ErrStorageFull Error = "client: storage quota reached"
 	// ErrClock: the server refused a request only because the time of its proof lies outside its window (spec/05
 	// SV-11): this device's clock or the server's is off. Signing in again would not help, so the client does not.

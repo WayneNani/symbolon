@@ -65,6 +65,24 @@ func TestSealOpen(t *testing.T) { // IT-1
 	}
 }
 
+// TestRule_MV4_SameContent: two items of different vault and id with the same plaintext have the same content; any other
+// plaintext is another one.
+func TestRule_MV4_SameContent(t *testing.T) {
+	f, g := newFixture(t), newFixture(t)
+	open := func(f *fixture, title string) *Revision {
+		t.Helper()
+		rev, err := openBlob(f.reader, f.vault, f.seal(t, randomID(), 0, &Plain{Type: TypeNote, Title: title}).Bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rev
+	}
+	a := open(f, "Mail")
+	if !a.SameContent(open(g, "Mail")) || a.SameContent(open(g, "mail")) || a.SameContent(nil) {
+		t.Fatal("same content")
+	}
+}
+
 func TestSealErrors(t *testing.T) {
 	f := newFixture(t)
 	params := SealParams{VaultLog: f.log1, Author: f.authorA}

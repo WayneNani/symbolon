@@ -15,7 +15,7 @@
 --
 -- Error codes of the functions (internal/store maps them): 42501 not allowed, 23505 position or id taken, SY001 does
 -- not continue the chain, SY002 invalid input, SY003 invite, SY004 unknown account, SY005 no such object, SY006 only
--- admin or owner, SY010 rate or count limit, SY011 IdP login, SY012 authority too young, SY013 and SY014 item quotas.
+-- admin or owner, SY010 rate or count limit, SY011 IdP login, SY012 authority too young, SY013 and SY014 storage quotas.
 --
 -- Sections: 1 foundations and audit log, 2 accounts and authorities, 3 machines, 4 sign-in and sessions, 5 rendezvous
 -- (pairing, confirmation, machine requests), 6 account envelopes, recovery and gossip, 7 orgs, 8 vaults, 9 IdP policy,
@@ -2499,7 +2499,7 @@ $$;
 
 -- Stores chunk p_idx of attachment p_att (AT-7, AT-8). Errors: 42501 no write right or not the uploader; 23505
 -- index already written or attachment exists; SY001 index does not continue the upload or attachment missing;
--- SY002 committed attachment or another item; SY010 quota exceeded.
+-- SY002 committed attachment or another item; SY013 the vault's and SY014 the account's quota exceeded.
 create function app.put_attachment_chunk(p_vault uuid, p_item uuid, p_att uuid, p_idx integer, p_chunk bytea,
                                          p_vault_quota bigint, p_account_quota bigint) returns void
 language plpgsql security definer set search_path = app, pg_temp
@@ -2536,10 +2536,10 @@ begin
     raise exception using errcode = 'SY001', message = 'chunk does not continue the upload';
   end if;
   if (select coalesce(sum(a.size), 0) from app.attachments a where a.vault_id = p_vault) + v_len > p_vault_quota then
-    raise exception using errcode = 'SY010', message = 'vault attachment quota exceeded';
+    raise exception using errcode = 'SY013', message = 'attachment quota of the vault exceeded';
   end if;
   if (select coalesce(sum(a.size), 0) from app.attachments a where a.author_account = v_me) + v_len > p_account_quota then
-    raise exception using errcode = 'SY010', message = 'account attachment quota exceeded';
+    raise exception using errcode = 'SY014', message = 'attachment quota of the account exceeded';
   end if;
   insert into app.attachment_chunks (vault_id, attachment_id, idx, chunk) values (p_vault, p_att, p_idx, p_chunk);
   update app.attachments a set chunks = a.chunks + 1, size = a.size + v_len

@@ -23,6 +23,7 @@ const (
 	TagContact     = items.RecordTag + "contact"
 	TagAuthority   = items.RecordTag + "authority-name" // 05 SH-8a
 	TagOffboarding = items.RecordTag + "offboarding"    // 13 OB-2
+	TagFavorites   = items.RecordTag + "favorites"      // 04 IT-17
 
 	LabelVault     = "vault-id"
 	LabelOrg       = "org-id"

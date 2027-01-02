@@ -10,7 +10,7 @@ import (
 )
 
 // Device-local settings of the app (OI-75): idle lock, clipboard clearing and the breach check. They are sealed
-// under K_state like the favourites (07 KS-8, CS-2), so that a program with write access to the data directory cannot
+// under K_state (07 CS-2), so that a program with write access to the data directory cannot
 // stretch the idle lock unnoticed; they take effect at the next unlock and when changed.
 const (
 	fileSettings     = "settings"

@@ -136,7 +136,7 @@ func TestSetUpBroker(t *testing.T) {
 	// The rules: another item with the title makes them ambiguous, one that the broker refuses gives nothing. Other vaults and
 	// other items in the trash do not count.
 	x.rules(w.phone.personal().String(), brokerPolicy, "{}")
-	must(t, x.b.MoveToTrash(x.rules(vault, "alt", "{}")))
+	must(t, x.trash(x.rules(vault, "alt", "{}")))
 	if b := x.onlyBroker(); !b.Valid {
 		t.Fatalf("not the only policy %+v", b)
 	}
@@ -145,11 +145,11 @@ func TestSetUpBroker(t *testing.T) {
 		t.Fatalf("two policies %+v", b)
 	}
 	first := b.PolicyID
-	must(t, x.b.MoveToTrash(first))
+	must(t, x.trash(first))
 	if b := x.onlyBroker(); b.PolicyID != second || b.Valid || b.Roles == nil || len(b.Roles) != 0 {
 		t.Fatalf("invalid policy %+v", b)
 	}
-	must(t, x.b.MoveToTrash(second))
+	must(t, x.trash(second))
 	if b := x.onlyBroker(); b.PolicyID != "" || b.Valid {
 		t.Fatalf("no policy %+v", b)
 	}
@@ -236,7 +236,7 @@ func TestAgentWithBroker(t *testing.T) {
 	must(t, err)
 
 	// The rules are gone: what the record has stays, nothing new.
-	must(t, x.b.MoveToTrash(x.onlyBroker().PolicyID))
+	must(t, x.trash(x.onlyBroker().PolicyID))
 	for _, change := range []func(s *AgentSecretDraft){
 		func(s *AgentSecretDraft) { s.Handle = "web2" }, func(s *AgentSecretDraft) { s.Handle = "a" },
 		func(s *AgentSecretDraft) { s.Role = "idp" }, func(s *AgentSecretDraft) { s.Role = "zz" }, func(s *AgentSecretDraft) { s.BrokerID = "0" },

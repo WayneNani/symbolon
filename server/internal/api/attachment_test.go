@@ -133,7 +133,8 @@ func TestAttachmentFlow(t *testing.T) {
 	}
 }
 
-// TestAttachmentQuota: the vault quota and the account quota both bound uploads, uncommitted chunks included (AT-8).
+// TestAttachmentQuota: the vault quota and the account quota both bound uploads, uncommitted chunks included, and the
+// refusal says that it is no rate limit (AT-8).
 func TestAttachmentQuota(t *testing.T) {
 	e := newEnvWith(t, func(c *api.Config) { c.Attachments = store.Quota{Vault: 2 * smallChunk, Account: 3 * smallChunk} })
 	alice := e.signUp("alice")
@@ -141,9 +142,9 @@ func TestAttachmentQuota(t *testing.T) {
 	a := randID()
 	expect(t, "first", putChunk(alice, v1, item, a, 0, smallChunk), 0)
 	expect(t, "up to the vault quota", putChunk(alice, v1, item, randID(), 0, smallChunk), 0)
-	expect(t, "over the vault quota", putChunk(alice, v1, item, randID(), 0, smallChunk), connect.CodeResourceExhausted)
+	wantFull(t, "over the vault quota", putChunk(alice, v1, item, randID(), 0, smallChunk), false)
 	expect(t, "another vault, up to the account quota", putChunk(alice, v2, item, randID(), 0, smallChunk), 0)
-	expect(t, "over the account quota", putChunk(alice, v2, item, randID(), 0, smallChunk), connect.CodeResourceExhausted)
+	wantFull(t, "over the account quota", putChunk(alice, v2, item, randID(), 0, smallChunk), true)
 }
 
 // TestPurgeItem: the purge keeps only the newest revision and drops the item's attachments (TR-5).

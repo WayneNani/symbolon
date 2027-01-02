@@ -252,6 +252,8 @@ Das ist kein Fehler, sondern das bewusste Budget von G10. Wer den Server betreib
 - Eintrags-IDs, Revisionen, Zeitstempel, aufgefüllte Größen, Anzahl und Größe von Anhängen in Stückklassen,
 - wer wann welchen Eintrag, Anhang oder Umschlag abgerufen hat (Abruf-Audit, 90 Tage Standard),
 - Sitzungen und Zeitpunkte der Anmeldung; IP-Adressen sieht der Reverse Proxy davor,
+- beim Verschieben zwischen Tresoren: dass zwei Schreibvorgänge zusammengehören (Zeitpunkt, Anzahl, Größenklasse); schreibt ein
+  Schritt nur in den alten Tresor, dass der neue den gleichen Inhalt schon enthielt (spec/04 MV-9),
 - bei Freigabe- und Anfrage-Links: Anzahl, Ablauf, Abrufe; bei E-Mail-Bestätigung kurz die Adresse (M12 L1),
 - bei KI-Agenten: welcher Agent wann fragt und ob freigegeben wurde (an der Größe, OI-242),
 - mit eingeschaltetem Push: zu welchem Push-Dienst ein Gerät gehört.

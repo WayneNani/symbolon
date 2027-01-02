@@ -34,6 +34,7 @@ import type { SettingsBackend } from './settings-types';
 import type { AgentBackend } from './agent-types';
 import type { AccessRequest, SharingBackend } from './sharing-types';
 import type { SshAgentBackend } from './ssh-types';
+import type { TransferMethods } from './transfer-types';
 import type { TransparencyBackend } from './transparency-types';
 import type { ImportBackend } from './import-types';
 import type { ContactsBackend } from './contacts-types';
@@ -350,11 +351,11 @@ export interface ItemDetail {
 export interface TrashedItem {
   id: string;
   vaultId: string;
-  type: ItemType | null;
+  type: ItemType | 'agent' | null;
   title: string;
   /** ISO 8601 timestamp of the move to the trash. */
   trashedAt: string;
-  /** ISO 8601 timestamp after which clients purge the item: trashedAt + 30 days (TR-3). */
+  /** ISO 8601 timestamp after which clients purge the item: trashedAt + 30 days (TR-3). Empty: nobody purges it by itself, or it has passed. */
   purgeAt: string;
   /** False in read-only vaults: restoring and purging are writes (TR-6). */
   writable: boolean;
@@ -458,6 +459,8 @@ export interface ItemDraft {
   signIn: SignInWay[];
   /** Base32 TOTP secret. undefined keeps the stored secret (or none). */
   totpSecret: string | undefined;
+  /** `ItemDetail.versions` of what the editor showed: then title and values count as checked (04 IT-18). */
+  versions?: number;
 }
 
 /** Problems of a password (spec/10 §3–§5): they count towards the exit code of `symbolon health` as well. */
@@ -663,7 +666,7 @@ export interface BrokenChain {
   reason: BrokenReason;
 }
 
-export interface VaultBackend {
+export interface VaultBackend extends TransferMethods {
   getAppInfo(): Promise<AppInfo>;
   /** Whether this installation holds a device. Hosts without setup (the extension) report "ready". */
   getSetup(): Promise<SetupState>;
@@ -696,7 +699,8 @@ export interface VaultBackend {
   getTotpCode(itemId: string): Promise<TotpCode>;
   copyTotpCode(itemId: string): Promise<CopyResult>;
   openUrl(itemId: string, urlIndex: number): Promise<void>;
-  setFavorite(itemId: string, favorite: boolean): Promise<void>;
+  /** On every device of the account (spec 04 IT-17); "invalid": there are as many as one can have. */
+  setFavorites(itemIds: string[], favorite: boolean): Promise<void>;
 
   generatePassword(): Promise<string>;
   createItem(vaultId: string, draft: ItemDraft): Promise<string>;
@@ -725,8 +729,6 @@ export interface VaultBackend {
 
   /** Items in the trash, most recently trashed first. */
   listTrash(): Promise<TrashedItem[]>;
-  /** Moves a live item to the trash (TR-1). */
-  moveToTrash(itemId: string): Promise<void>;
   /** Restores a trashed item (TR-2). */
   restoreItem(itemId: string): Promise<void>;
   /** Purges a trashed item for good (TR-4). Final; the UI asks for confirmation first. */
@@ -1074,6 +1076,8 @@ export const ERROR_CODES = [
   'write-lost',
   /** The new vault key after a removal has not arrived yet. Nothing was saved; try again. */
   'key-pending',
+  /** An AI agent is not restored, but set up again (spec/23 AG-5). */
+  'agent-restore',
   /** Other devices changed the vault during every attempt. Nothing was saved; try again. */
   'vault-busy',
   /** The policy of the vault's org allows no copies into another vault (`saveToPersonal`). */

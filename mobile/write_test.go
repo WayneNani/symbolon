@@ -148,7 +148,8 @@ func TestWriteTrashHistory(t *testing.T) {
 	}
 
 	// Trash, restore, trash, purge.
-	must(t, p.app.MoveToTrash(id))
+	_, err = p.app.TrashItems(id)
+	must(t, err)
 	tr, err := read[[]vaultapp.TrashedItem](p.app.ListTrash())
 	must(t, err)
 	if len(tr) != 1 || tr[0].ID != id || tr[0].Title != "Mail" || deref(tr[0].Type) != "login" ||
@@ -160,7 +161,8 @@ func TestWriteTrashHistory(t *testing.T) {
 	wantCode(t, err, vaultapp.CodeNotFound)
 	must(t, p.app.RestoreItem(id))
 	wantCode(t, p.app.PurgeItem(id), vaultapp.CodeNotFound)
-	must(t, p.app.MoveToTrash(id))
+	_, err = p.app.TrashItems(id)
+	must(t, err)
 	must(t, p.app.PurgeItem(id))
 	tr, err = read[[]vaultapp.TrashedItem](p.app.ListTrash())
 	must(t, err)

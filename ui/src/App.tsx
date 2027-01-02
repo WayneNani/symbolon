@@ -39,6 +39,8 @@ function Root({ backend }: { backend: VaultBackend }) {
   /** Why the first sync after the last unlock locked the app again. */
   const [refused, setRefused] = useState<BackendErrorCode | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** A lock broke a move or a copy off. Here, because the main view and what it knew of the items are gone then. */
+  const [interrupted, setInterrupted] = useState<'move' | 'copy' | null>(null);
   const restart = useCallback(
     (text?: string) => {
       setNotice(text ?? null);
@@ -85,6 +87,19 @@ function Root({ backend }: { backend: VaultBackend }) {
             {info.preview && (
               <header className="bg-warn-soft px-4 py-1 text-center text-xs text-warn">{t('app.preview')}</header>
             )}
+            {interrupted !== null && (
+              <div role="alert" className="flex items-center gap-2.5 bg-warn-soft px-4 py-2 text-[13px] text-warn">
+                <p className="m-0 min-w-0 flex-1">{t(`transfer.${interrupted}.interrupted`)}</p>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setInterrupted(null);
+                  }}
+                >
+                  {t('transfer.close')}
+                </Button>
+              </div>
+            )}
             {setup.kind !== 'ready' ? (
               <>
                 {notice !== null && (
@@ -104,7 +119,7 @@ function Root({ backend }: { backend: VaultBackend }) {
                 }}
               />
             ) : (
-              <MainView />
+              <MainView onInterrupted={setInterrupted} />
             )}
             {/* Also while locked: an unlock completes a recovery and may have to ask before it is done. */}
             <BrokenChainMount />

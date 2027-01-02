@@ -31,6 +31,7 @@ import space.symbolon.android.core.Deletion
 import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.HolderKey.Group
 import space.symbolon.android.core.HolderKey.Person
+import space.symbolon.android.core.ItemSummary
 import space.symbolon.android.core.LockState
 import space.symbolon.android.core.LogPosition
 import space.symbolon.android.core.OwnAccessRequest
@@ -38,6 +39,7 @@ import space.symbolon.android.core.RequestDraft
 import space.symbolon.android.core.RequestField
 import space.symbolon.android.core.ReuploadFailure
 import space.symbolon.android.core.Reuploaded
+import space.symbolon.android.core.TransferResult
 import space.symbolon.android.core.WaitingChange
 import space.symbolon.android.push.FakeDistributor
 import space.symbolon.android.push.MemoryPushStore
@@ -134,6 +136,12 @@ class LockDuringActionTest {
         }
 
         fun item() = go { open("v:1") }
+        /** Two items on their way to "Haushalt", in a step each. */
+        fun transfer() {
+            vm.pickAll()
+            go { openTransfer() }
+            vm.chooseTarget("h")
+        }
         fun alerts() = go { openAlerts() }
         fun compare(a: Alert) {
             alerts()
@@ -182,7 +190,7 @@ class LockDuringActionTest {
 
     private val trashed: FakeBackend.() -> Unit = {
         unlock()
-        moveToTrash("v:1")
+        trashItems(listOf("v:1"))
         lock()
     }
     private val strangers = listOf(FakeBackend.strangersVault, FakeBackend.strangersVault.copy(id = "b", ownerId = "b"),
@@ -205,6 +213,12 @@ class LockDuringActionTest {
     }
 
     private val shared: FakeBackend.() -> Unit = { vaults = vaults + FakeBackend.householdVault }
+
+    private val several: FakeBackend.() -> Unit = {
+        shared()
+        more = listOf(ItemSummary("v:9", "Werkstatt", "", "login", emptyList(), "", false))
+        target = { it.copy(steps = it.steps.flatten().map { id -> listOf(id) }) }
+    }
 
     private val unconfirmed: FakeBackend.() -> Unit = { confirmed = false }
 
@@ -232,6 +246,19 @@ class LockDuringActionTest {
             vm.saveToPersonal()
         },
         Case("trashItem", { item() }) { vm.trashItem() },
+        Case("askTrash", { vm.togglePicked("v:1") }, several) { vm.askTrash() },
+        Case("askTrash", { vm.pickAll() }, several) { vm.askTrash() },
+        Case("confirm", { vm.pickAll(); go { askTrash() } }, several) { vm.confirm() },
+        Case("addFavorites", { vm.pickAll() }, several) { vm.addFavorites() },
+        Case("openTransfer", { item() }, shared) { vm.openTransfer() },
+        Case("setMoves", { transfer() }, several) { vm.setMoves(false) },
+        Case("reloadPlan", { transfer() }, several) { vm.reloadPlan() },
+        Case("createVault", { transfer(); vm.newTarget() }, several) { vm.createVault("Haushalt", "shared") },
+        Case("startTransfer", { transfer() }, several) { vm.startTransfer() },
+        Case("startTransfer", { transfer() }, { several(); answers += { TransferResult(code = "changed", retry = false) } }) { vm.startTransfer() },
+        Case("retryTransfer", { transfer(); go { startTransfer() } }, { several(); answers += { TransferResult(code = "unavailable", retry = true) } }) {
+            vm.retryTransfer()
+        },
         Case("openTrash", backend = trashed) { vm.openTrash() },
         Case("restoreItem", { go { openTrash() } }, trashed) { vm.restoreItem("v:1") },
         Case("confirm", { go { openTrash() }; vm.askPurge("v:1") }, trashed) { vm.confirm() },
@@ -314,6 +341,8 @@ class LockDuringActionTest {
             ownerError = ErrorCode.KEY_CHANGED
         }) { vm.acceptOwner("mara") },
         Case("showVault", backend = shared) { vm.showVault("h") },
+        Case("showFavorites") { vm.showFavorites() },
+        Case("toggleFavorite", { item() }) { vm.toggleFavorite() },
         Case("showTag", { go { open("v:1") } }) { vm.showTag("Arbeit") },
         Case("createVault", { vm.openNewVault() }) { vm.createVault("Haushalt", "shared") },
         Case("openAccess", { go { showVault("h") } }, shared) { vm.openAccess() },
@@ -476,7 +505,7 @@ class LockDuringActionTest {
     fun everyActionIsInTheTable() {
         val own = setOf("unlock", "lock", "startPairing", "cancelPairing", "startAccount", "confirmAccount", "startRecovery",
             "finishRecovery", "cancelSetup", "startKeySignIn", "signInWithKey") // tested below
-        val files = listOf("Family", "Emergency", "Account", "Request", "Setup", "Key", "Access", "Fork").map { Class.forName("space.symbolon.android.ui.${it}ActionsKt") }
+        val files = listOf("Family", "Emergency", "Account", "Request", "Setup", "Key", "Access", "Fork", "Transfer").map { Class.forName("space.symbolon.android.ui.${it}ActionsKt") }
         val actions = (files + AppViewModel::class.java).flatMap { it.declaredMethods.toList() }
             .filter { Modifier.isPublic(it.modifiers) && !it.isSynthetic && it.returnType == Job::class.java }
             .filter { '$' !in it.name } // an internal function

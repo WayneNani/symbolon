@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // registerAgent lets a new machine wait in 'machine init' under the name machine while c registers it with args; it
@@ -52,7 +54,7 @@ func TestAgentInSharedVault(t *testing.T) {
 		want string
 		args []string
 	}{
-		{"last written by another account", []string{"--vault", "ci", "--secret", "t=bobs@api.example.org+plain"}},
+		{"was written by another account", []string{"--vault", "ci", "--secret", "t=bobs@api.example.org+plain"}},
 		{"may only read readonly", []string{"--vault", "readonly", "--secret", "t=token@api.example.org+plain"}},
 		{"no item", []string{"--vault", "ci", "--secret", "t=nothing@api.example.org"}},
 	} {
@@ -64,6 +66,28 @@ func TestAgentInSharedVault(t *testing.T) {
 	if len(w.mbundles) != 0 {
 		t.Fatal("a refused agent has a machine")
 	}
+	// Only 'item edit' checks what bob wrote (04 IT-18).
+	checked := func(want bool) {
+		t.Helper()
+		x := openDeviceForTest(t, a)
+		v, err := x.resolveVault("ci")
+		noErr(t, err)
+		id, _, err := x.findItem(v, "bobs")
+		noErr(t, err)
+		if _, err := x.layer().CheckAgentSecret(v, items.AgentSecret{Item: items.ID(id)}); errors.Is(err, devicelayer.ErrSecretAuthor) == want {
+			t.Errorf("checked %v: %v", !want, err)
+		}
+	}
+	a.must("", "item", "rm", "bobs", "--vault", "ci")
+	a.must("", "trash", "restore", "bobs", "--vault", "ci")
+	checked(false)
+	a.must("", "item", "edit", "bobs", "--vault", "ci", "--tag", "seen")
+	checked(true)
+	a.must("", "item", "restore", "bobs", "--rev", "0", "--vault", "ci")
+	checked(false)
+	b.must("", "item", "edit", "bobs", "--vault", "ci", "--tag", "changed")
+	a.must("", "item", "restore", "bobs", "--rev", "3", "--vault", "ci") // what alice saved
+	checked(true)
 
 	m, r := registerAgent(t, w, a, "runner", "--vault", "ci", "--name", "bot", "--secret", "t=token@api.example.org+plain")
 	if r.code != 0 {
@@ -79,6 +103,18 @@ func TestAgentInSharedVault(t *testing.T) {
 			Kid: make([]byte, 32), Secrets: []items.AgentSecret{{Handle: "h", Item: items.ID{1}, Hosts: []string{"a.example.org"}}}}}
 	}
 	writeRaw(t, b, "ci", record("bot", 7))
+	// What bob wrote about alice's machine ends nothing when she deletes it (AG-5).
+	for _, rm := range [][]string{{"item", "rm", "other"}, {"trash", "purge", "other", "--yes"}, {"item", "rm", "other", "--purge", "--yes"}} {
+		if rm[0] == "item" {
+			p := record("other", 0)
+			p.Agent.ID = items.ID(machine)
+			writeRaw(t, b, "ci", p)
+		}
+		a.must("", append(rm, "--vault", "ci")...)
+		if rm[0] == "item" && len(rm) == 3 {
+			a.fail("cannot be restored", "", "trash", "restore", "other", "--vault", "ci")
+		}
+	}
 	w.onSleep = func() bool {
 		id := requestLine.FindStringSubmatch(a.must("", "agent", "list"))
 		if id == nil {
@@ -103,6 +139,14 @@ func TestAgentInSharedVault(t *testing.T) {
 	writeRaw(t, a, "ci", record("old", 8))
 	a.must("", "agent", "revoke", "old")
 	a.fail("0 agents match", "", "agent", "revoke", "bot")
+	m, r = registerAgent(t, w, a, "runner2", "--vault", "ci", "--name", "bot2", "--secret", "t=token@api.example.org+plain")
+	if r.code != 0 {
+		t.Fatalf("register: %+v", r)
+	}
+	a.must("", "item", "edit", "bot2", "--vault", "ci", "--tag", "seen")
+	a.fail("cannot be restored", "", "item", "restore", "bot2", "--rev", "0", "--vault", "ci")
+	a.must("", "item", "rm", "bot2", "--vault", "ci", "--purge", "--yes") // her own record takes the machine along
+	m.fail("not found", "", "agent", "request", "--host", "api.example.org", "t")
 	hasAll(t, "bob's agent", b.must("", "item", "list", "--vault", "ci"), "bot")
 }
 

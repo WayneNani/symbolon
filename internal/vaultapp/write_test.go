@@ -2,10 +2,7 @@ package vaultapp
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -152,17 +149,11 @@ func TestTrashRestorePurgeFavorite(t *testing.T) {
 	list, err := x.b.ListItems(ListQuery{Scope: ListScope{Kind: "all"}})
 	must(t, err)
 	id := list[0].ID
-	must(t, x.b.SetFavorite(id, true))
+	must(t, x.b.SetFavorites([]string{id}, true))
 	fav, err := x.b.ListItems(ListQuery{Scope: ListScope{Kind: "favorites"}})
 	must(t, err)
 	if len(fav) != 1 || !fav[0].Favorite {
 		t.Fatalf("favorites %+v", fav)
-	}
-	// Favourites are sealed under K_state and survive a lock.
-	raw, err := os.ReadFile(filepath.Join(x.dir, "favorites"))
-	must(t, err)
-	if strings.Contains(string(raw), id[33:]) {
-		t.Fatal("favourites in clear")
 	}
 	x.app.Lock()
 	must(t, x.b.Unlock())
@@ -172,8 +163,8 @@ func TestTrashRestorePurgeFavorite(t *testing.T) {
 		t.Fatalf("favourites after unlock %d", ov.FavoriteCount)
 	}
 
-	must(t, x.b.MoveToTrash(id))
-	wantCode(t, x.b.MoveToTrash(id), CodeNotFound)
+	must(t, x.trash(id))
+	wantCode(t, x.trash(id), CodeNotFound)
 	_, err = x.b.GetItem(id)
 	wantCode(t, err, CodeNotFound)
 	all, err := x.b.ListItems(ListQuery{Scope: ListScope{Kind: "all"}})
@@ -194,8 +185,8 @@ func TestTrashRestorePurgeFavorite(t *testing.T) {
 	must(t, x.b.RestoreItem(id))
 	wantCode(t, x.b.RestoreItem(id), CodeNotFound)
 	wantCode(t, x.b.PurgeItem(id), CodeNotFound) // only trashed items are purged
-	must(t, x.b.MoveToTrash(id))
-	wantCode(t, x.b.SetFavorite(id, false), CodeNotFound)
+	must(t, x.trash(id))
+	wantCode(t, x.b.SetFavorites([]string{id}, false), CodeNotFound)
 	must(t, x.b.PurgeItem(id))
 	trash, err = x.b.ListTrash()
 	must(t, err)
@@ -203,7 +194,7 @@ func TestTrashRestorePurgeFavorite(t *testing.T) {
 		t.Fatal("purged item in the trash")
 	}
 	wantCode(t, x.b.PurgeItem(id), CodeNotFound)
-	wantCode(t, x.b.SetFavorite("bad", true), CodeNotFound)
+	wantCode(t, x.b.SetFavorites([]string{id, "bad"}, true), CodeNotFound)
 }
 
 func TestHistoryAndDiff(t *testing.T) {
@@ -217,7 +208,7 @@ func TestHistoryAndDiff(t *testing.T) {
 		TotpSecret: ptr("JBSWY3DPEHPK3PXP"), Fields: []DraftField{
 			{ID: ptr(d.Fields[0].ID), Kind: "username"}, {Kind: "password", Value: ptr("new password value 123")},
 			{Kind: "text", Label: ptr("PIN-Notiz"), Value: ptr("x")}}}))
-	must(t, x.b.MoveToTrash(id))
+	must(t, x.trash(id))
 	must(t, x.b.RestoreItem(id))
 	h, err := x.b.GetHistory(id)
 	must(t, err)
@@ -348,4 +339,10 @@ func TestWriteWithReplacedIdentity(t *testing.T) {
 	if len(w.srv.Heads(v)) != n {
 		t.Fatal("a head that no device accepts was uploaded")
 	}
+}
+
+// trash moves one item to the trash.
+func (x *desk) trash(id string) error {
+	_, err := x.b.TrashItems([]string{id})
+	return err
 }

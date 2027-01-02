@@ -251,7 +251,7 @@ func TestItemDetailsAndURLs(t *testing.T) {
 	_, err = x.b.RevealDiffValue(id, 0, 1, diff[0].ID)
 	wantCode(t, err, CodeInvalid)
 	// Recently used items that were purged since drop out of "recent".
-	must(t, x.b.MoveToTrash(id))
+	must(t, x.trash(id))
 	must(t, x.b.PurgeItem(id))
 	recent, err := x.b.ListItems(ListQuery{Scope: ListScope{Kind: "recent"}})
 	must(t, err)

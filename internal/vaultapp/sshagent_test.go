@@ -455,7 +455,7 @@ func TestSSHAgentItemChanges(t *testing.T) {
 		t.Fatal("key not loaded after enabling it again")
 	}
 	// Moving the item to the trash drops the key at once (a write reloads the agent).
-	must(t, x.b.MoveToTrash(id))
+	must(t, x.trash(id))
 	if c.identities() != 0 {
 		t.Fatal("trashed key loaded")
 	}
@@ -465,7 +465,7 @@ func TestSSHAgentItemChanges(t *testing.T) {
 		t.Fatal("restored key not loaded")
 	}
 	// A purged item is gone from the index; its setting loads nothing.
-	must(t, x.b.MoveToTrash(id))
+	must(t, x.trash(id))
 	must(t, x.b.PurgeItem(id))
 	if c.identities() != 0 {
 		t.Fatal("purged key loaded")
@@ -844,7 +844,7 @@ func TestSaveSSHKey(t *testing.T) {
 	wantCode(t, err, CodeCancelled)
 	x.store.cancel = false
 	must(t, os.Remove(file))
-	x.dt.onSave = func() { must(t, x.b.MoveToTrash(id)) }
+	x.dt.onSave = func() { must(t, x.trash(id)) }
 	_, err = x.b.SaveSshKey(id, "")
 	wantCode(t, err, CodeNotFound)
 	if fileExists(file) {

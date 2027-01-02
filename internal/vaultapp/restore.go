@@ -5,6 +5,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Older versions of an item (spec 04 HI-8, HI-9; OI-61), as the CLI's `item restore --rev` and `item download --rev`:
@@ -58,7 +59,7 @@ func (s *session) restoreVersion(ctx context.Context, id string, rev uint64) err
 		return err
 	}
 	now := s.app.now()
-	return s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+	return s.writeChecked(ctx, e.vault, e.item, e.rev.Triple(), func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		if cur.Header.Rev != seen {
 			return nil, errChanged // another device wrote in between: the user restores against what they saw
 		}
@@ -67,9 +68,10 @@ func (s *session) restoreVersion(ctx context.Context, id string, rev uint64) err
 			return nil, err
 		}
 		q := *p
-		q.Attachments, q.Trashed, q.PwChanged = carried, 0, e.plain.PwChanged
+		q.Attachments, q.PwChanged = carried, e.plain.PwChanged
 		q.StampPassword(e.plain, now)
-		return &q, nil
+		q.TakenFrom(old, items.ID(s.d.Log().Account()))
+		return &q, devicelayer.Restore(&q)
 	})
 }
 

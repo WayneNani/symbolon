@@ -409,7 +409,7 @@ func (x *device) agentSecrets(ctx context.Context, v logs.ID, specs []secretSpec
 func secretRefused(err error, title string, sp secretSpec) error {
 	switch {
 	case errors.Is(err, devicelayer.ErrSecretAuthor):
-		return cliError(fmt.Sprintf("item %q was last written by another account; check it and save it again with "+
+		return cliError(fmt.Sprintf("item %q was written by another account; check it and save it again with "+
 			"'symbolon item edit' before an agent can use it (23 AG-9)", title))
 	case errors.Is(err, devicelayer.ErrSecretShort):
 		return cliError(fmt.Sprintf("the value for --secret %s is shorter than %d bytes: symbolon-proxy cannot "+

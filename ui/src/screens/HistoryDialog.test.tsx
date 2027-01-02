@@ -21,7 +21,7 @@ async function openHistory(
   const vaults = (await new FakeBackend({ locked: false }).getOverview()).vaults;
   renderWithBackend(
     <main>
-      <ItemDetailView itemId={itemId} vaults={vaults} onEdit={vi.fn()} onChanged={vi.fn()} onTrashed={vi.fn()} onTag={vi.fn()} onPlace={vi.fn()} />
+      <ItemDetailView itemId={itemId} vaults={vaults} onEdit={vi.fn()} onChanged={vi.fn()} onTrashed={vi.fn()} onTag={vi.fn()} onPlace={vi.fn()} onTransfer={vi.fn()} />
     </main>,
     backend,
   );

@@ -303,13 +303,14 @@ class TextsAndEditorTest {
     fun editorOfAnExistingItem() {
         val item = ItemDetail("v:1", "Mail", "login", listOf("https://mail.example.org"),
             listOf(FieldView("0.0", "username", "", false, "alice"), FieldView("0.1", "password", "", true, "")),
-            "n", listOf("a", "b"), totp = TotpInfo(), vaultId = "v")
+            "n", listOf("a", "b"), totp = TotpInfo(), vaultId = "v", versions = 3)
         val e = EditorState.edit(item)
         assertEquals("a, b", e.tags)
         assertTrue(e.totpStored)
         // The type of an existing item does not change.
         assertEquals(e, e.withType("note"))
         var d = (e.draft() as EditorState.Result.Ok).draft
+        assertEquals(3L, d.versions)
         assertEquals("0.1", d.fields[1].id)
         assertNull(d.fields[1].value)
         assertEquals("alice", d.fields[0].value)

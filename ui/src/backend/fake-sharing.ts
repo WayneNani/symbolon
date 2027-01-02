@@ -89,6 +89,13 @@ export class FakeSharing implements SharingBackend {
     return { name: vault.name, shape: this.shapes[id] };
   }
 
+  /** Who reads a vault besides the own account, and whose it is. */
+  audience(vaultId: string): { owner: string; ofOrg: boolean; readers: { id: string; name: string }[]; machines: number } {
+    const { owner, machines, members } = this.vault(vaultId).shape;
+    const readers = this.host.contacts().filter((c) => c.accountId in members);
+    return { owner, ofOrg: owner.startsWith('Team'), readers: readers.map((c) => ({ id: c.accountId, name: c.name })), machines };
+  }
+
   createVault(name: string, kind: 'shared' | 'secrets', orgId: string): Promise<string> {
     return this.call(() => {
       if (/[/@]/.test(name) || this.host.vaults().some((v) => v.name === name)) {

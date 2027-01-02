@@ -33,8 +33,9 @@ type MachineDesk interface {
 	GrantMachine(ctx context.Context, vault, machine logs.ID) error
 }
 
-// ErrSecretAuthor: another account wrote the item last, so every request for it would be refused (AG-9).
-var ErrSecretAuthor = errors.New("devicelayer: another account wrote this item last")
+// ErrSecretAuthor: another account wrote what the item holds, and the own one did not check it, so every request for it would be
+// refused (AG-9).
+var ErrSecretAuthor = errors.New("devicelayer: another account wrote this item, and it was not checked since")
 
 // ErrSecretShort: symbolon-proxy cannot protect a value shorter than agent.MinProxyValue (23 PX-12).
 var ErrSecretShort = errors.New("devicelayer: the value is too short for symbolon-proxy")
@@ -97,7 +98,7 @@ func (s *Session) CheckAgentSecret(vault logs.ID, sec items.AgentSecret) (short 
 	if err != nil {
 		return false, err
 	}
-	if logs.ID(rev.Header.Author.Account) != s.D.Log().Account() {
+	if !rev.CheckedBy(items.ID(s.D.Log().Account())) {
 		return false, ErrSecretAuthor
 	}
 	p, _ := rev.Plain() // nil outside the schema: agent.ErrSecretItem

@@ -16,6 +16,7 @@ import { deIcons } from './de-icons';
 import { deLinks } from './de-links';
 import { deSettings } from './de-settings';
 import { deSharing } from './de-sharing';
+import { deTransfer } from './de-transfer';
 import { deSignIn } from './de-signin';
 import { deSsh } from './de-ssh';
 
@@ -39,6 +40,7 @@ export const de = {
   ...deLinks,
   ...deSettings,
   ...deSharing,
+  ...deTransfer,
   ...deSignIn,
   ...deAccess,
   ...deAgents,
@@ -173,7 +175,7 @@ export const de = {
     'Kein Gerät deines Kontos erwartet gerade eine Kopplung. Starte zuerst auf einem Gerät, das schon zu deinem Konto gehört, „Gerät hinzufügen“ (in der CLI: symbolon pair --accept) und dann hier die Kopplung innerhalb von 10 Minuten.',
   'error.state-missing':
     'Der lokale Zustand dieses Geräts fehlt. Eine wiederhergestellte Kopie der Datei „sync/state“ zählt wie bisher; sonst kannst du neu beginnen.',
-  'error.state-changed': 'Ein anderes Programm hat die Daten dieses Geräts geändert. Es wurde nichts gespeichert; bitte noch einmal versuchen.',
+  'error.state-changed': 'Ein anderes Programm hat die Daten dieses Geräts geändert. Es wurde nichts gespeichert. Bitte versuche es noch einmal.',
   'error.storage-full':
     'Der Speicherplatz für Einträge auf dem Server ist voll. Es wurde nichts gespeichert. Der Betreiber des Servers kann das Limit erhöhen; lösche sonst Einträge endgültig aus dem Papierkorb.',
   'error.not-stored':
@@ -185,6 +187,7 @@ export const de = {
   'error.broken-heads':
     'Der Server liefert für diesen Tresor Änderungen, die der Prüfung nicht standhalten. Der Vorgang wurde nicht abgeschlossen. Wolltest du jemandem den Zugriff entziehen: Schreiben kann die Person am Server nicht mehr, lesen aber noch. Was offen ist, steht bei den Meldungen.',
   'error.write-lost': 'Dieser Tresor nimmt keine Änderungen von dir mehr an. Es wurde nichts gespeichert.',
+  'error.agent-restore': 'Ein KI-Agent lässt sich nicht wiederherstellen. Richte ihn neu ein.',
   'error.key-pending':
     'Der Tresor bekommt gerade einen neuen Schlüssel, und dieses Gerät hat ihn noch nicht. Es wurde nichts gespeichert. Bitte versuche es gleich noch einmal.',
   'error.vault-busy':
@@ -279,6 +282,8 @@ export const de = {
   'detail.edit': 'Bearbeiten',
   'detail.favorite': 'Zu Favoriten hinzufügen',
   'detail.unfavorite': 'Aus Favoriten entfernen',
+  'detail.favoriteBlocked': 'Geht nur online und mit bestätigtem Gerät',
+  'detail.favoritesFull': 'Mehr als 1000 Favoriten gehen nicht.',
   'detail.unsupported.title': 'Eintragstyp nicht unterstützt',
   'detail.unsupported.body':
     'Dieser Eintrag wurde mit einer neueren Version angelegt. Aktualisiere Symbolon, um ihn anzuzeigen.',

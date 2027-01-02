@@ -54,7 +54,7 @@ type before struct {
 // never wait for it (07 CS-24). The entries are never changed, only replaced in the index; the view has no keys and no engine.
 // The function it returns ends the view; a.mu is held.
 func (a *App) showBefore(s *session) (end func()) {
-	v := &session{app: a, rec: s.rec, entries: maps.Clone(s.entries), favorites: maps.Clone(s.favorites), recent: slices.Clone(s.recent),
+	v := &session{app: a, rec: s.rec, entries: maps.Clone(s.entries), favorites: s.favorites, recent: slices.Clone(s.recent),
 		stopped: maps.Clone(s.stopped), settings: s.settings, waiting: s.waiting, moreWaiting: s.moreWaiting, report: s.report, findings: s.findings,
 		before: &before{status: a.syncStatusLocked(), alerts: s.alertList()}}
 	for _, i := range s.vaults {

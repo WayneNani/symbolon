@@ -1,17 +1,12 @@
 package vaultapp
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
-	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/health"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
-	"github.com/WayneNani/symbolon/core/sync"
-	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 func TestInvariantPanics(t *testing.T) {
@@ -91,71 +86,6 @@ func TestDeviceViews(t *testing.T) {
 			t.Fatalf("%+v: %+v", c.a, v)
 		}
 	}
-}
-
-func TestFavoritesFile(t *testing.T) {
-	w, x := paired(t)
-	pv := w.phone.personal()
-	// Two favourites in one vault and equal titles: the sort compares the item ids.
-	for range 2 {
-		w.phone.put(pv, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "Gleich"})
-	}
-	_, err := x.b.SyncNow()
-	must(t, err)
-	list, err := x.b.ListItems(ListQuery{Scope: ListScope{Kind: "all"}, Text: "gleich"})
-	must(t, err)
-	if len(list) != 2 {
-		t.Fatalf("list %d", len(list))
-	}
-	for _, it := range list {
-		must(t, x.b.SetFavorite(it.ID, true))
-	}
-	must(t, x.b.SetFavorite(list[0].ID, false))
-	must(t, x.b.SetFavorite(list[0].ID, true))
-	s := x.app.s
-	fav := filepath.Join(x.dir, "favorites")
-	seal := func(v any) {
-		b, err := cbor.Marshal(v)
-		must(t, err)
-		ct := devicelayer.SealFile(s.sk, s.rec.Authority, fileFavorites, 0, b)
-		must(t, os.WriteFile(fav, ct, 0o600))
-	}
-	seal("not a list")
-	wantErr(t, s.loadFavorites(), sync.ErrState)
-	seal(make([][2]logs.ID, maxFavorites+1))
-	wantErr(t, s.loadFavorites(), sync.ErrState)
-	must(t, os.Remove(fav))
-	must(t, os.Mkdir(fav, 0o700))
-	if err := s.loadFavorites(); err == nil {
-		t.Fatal("a directory read as favourites")
-	}
-	must(t, os.Remove(fav))
-	// The limit of favourites.
-	for i := len(s.favorites); i < maxFavorites; i++ {
-		s.favorites[key{item: logs.NewID()}] = true
-	}
-	wantCode(t, x.b.SetFavorite(list[0].ID, true), CodeInvalid)
-}
-
-func wantErr(t *testing.T, err, want error) {
-	t.Helper()
-	if err == nil || !containsErr(err, want) {
-		t.Fatalf("want %v, got %v", want, err)
-	}
-}
-
-func containsErr(err, want error) bool {
-	for e := err; e != nil; {
-		if e == want {
-			return true
-		}
-		u, ok := e.(interface{ Unwrap() error })
-		if !ok {
-			return false
-		}
-		e = u.Unwrap()
-	}
-	return false
 }
 
 func TestListedButNotGranted(t *testing.T) {

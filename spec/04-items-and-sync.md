@@ -22,7 +22,7 @@ Header = {
 }
 Plain  = CBOR({ type: text, ?title: text, ?urls: [text], ?fields: [Field], ?notes: text, ?totp: map,
                 ?passkey: map, ?tags: [text], ?attachments: [AttachmentRef], ?trashed: uint, ?pw_changed: uint,
-                ?signin: [map] })
+                ?signin: [map], ?unchecked: true })
 Blob   = {
   header:     Header,
   wrapped_ik: bytes,                        # Wrap(TK_epoch, "ik", {vault, item, rev, epoch, ik_kid}, IK)
@@ -39,7 +39,8 @@ Plain         = { type: text, ?title: text, ?urls: [text], ?fields: [Field], ?no
                   ?passkey: Passkey, ?tags: [text], ?attachments: [AttachmentRef], ?ssh: SSHRules, ?agent: AgentRecord,
                   ?trashed: uint,                                 # Unix seconds when moved to the trash (§5)
                   ?pw_changed: uint,                              # Unix seconds of the last password change (IT-14)
-                  ?signin: [SignIn] }                             # ways to sign in outside the item (IT-16)
+                  ?signin: [SignIn],                              # ways to sign in outside the item (IT-16)
+                  ?unchecked: true }                              # content that the author only took over (IT-18)
 Field         = { kind: text, ?label: text, value: text }
 SignIn        = { kind: "security-key" | "passkey" | "totp" | "push" | "phone" | "email" | "codes" | "other", ?where: text }
 TOTP          = { secret: bytes, ?algorithm: "SHA1" | "SHA256" | "SHA512", ?digits: 6 | 7 | 8, ?period: uint,
@@ -72,6 +73,8 @@ AgentSecret   = { handle: text, item: id, ?field: text, hosts: [text], ?plain: t
 | `agent` | title, notes, tags, trashed, agent | title, agent | – (no fields; 23 AG-4) |
 | `tombstone` | none (IT-7) | – | – |
 
+  Every type but `agent` and `tombstone` also allows `unchecked` (IT-18).
+
 - IT-12 (limits, bytes or elements): `type` and field `kind` ≤ 255, `title` ≤ 1024, `urls` ≤ 64 of ≤ 2048 each,
   `fields` ≤ 256 (`label` ≤ 256, `value` ≤ 64 KiB), `notes` bounded by the plaintext limit (IT-2), `tags` ≤ 64 of
   ≤ 128, `attachments` ≤ 64 with unique ids; TOTP `secret` 1…128, `period` ≤ 300, `issuer`/`account` ≤ 256; passkey
@@ -88,12 +91,13 @@ AgentSecret   = { handle: text, item: id, ?field: text, hosts: [text], ?plain: t
 - IT-14 (password change time, AP 2.8): `pw_changed` is the writer's clock in Unix seconds (≥ 1) when the value of a
   `password` field of the item last changed: a writer sets it to its clock when it creates an item with a password
   field or changes the value of one (including adding or removing one), and carries the previous value over
-  otherwise (moving to the trash, restoring, editing other fields). Like `trashed` it is informational: readers use
+  otherwise (moving to the trash, restoring, editing other fields). A copy to another vault (MV-1) carries the value over.
+  Like `trashed` it is informational: readers use
   it only for the "old password" hint of the health check (10 HE-26) and never for validation (EN-5). It is inside
   the ciphertext, so the server does not learn when passwords change (G10). Items without it have an unknown age.
   `Diff` (HI-6) does not list it: it changes only together with a password field, which the diff shows.
 - IT-15 (reserved tags): tags that begin with `symbolon:` mark the clients' own records (directory of vaults, vault
-  names, orgs, groups, contacts, names of the own devices and keys, offboarding). Lists and exports hide such items, and clients read them as records. No
+  names, orgs, groups, contacts, names of the own devices and keys, offboarding, favourites). Lists and exports hide such items, and clients read them as records. No
   input of a user sets such a tag: the CLI (`--tag`), the app and the import (11 IE-9) refuse it.
 - IT-16 (ways to sign in): `signin` documents how the user signs in to the account beyond what the item holds: the kind of
   the way and `where`, the user's name for the place ("YubiKey A", "phone"). A TOTP secret or passkey in the item itself is
@@ -101,6 +105,30 @@ AgentSecret   = { handle: text, item: id, ?field: text, hosts: [text], ?plain: t
   or send it, and never treat it as proof. What depends on a key is the set of items that name its place, there is no
   second list: clients offer the places in use where the user enters one, compare names without case, and find items by them. The server learns nothing of it (it is inside the ciphertext); the members
   of a shared vault read it like the rest of the item, and clients say so where the user types.
+- IT-17 (favourites): the favourites of an account are one record of its personal vault with the tag `symbolon:favorites` and a text
+  field per vault: the vault id as the label, the item ids in hex, sorted and separated by a space, as the value; at most 1000 items
+  in 256 vaults. At a limit, ids in vaults that the account no longer has go first. A change adds or removes ids on the
+  record of the accepted state, looked up again in every attempt (SY-3a), and writes nothing if it changes nothing. Of several
+  records the one with the lowest item id counts. Ids of purged items go with the next change; other ids that the client cannot read
+  stay and are not shown, ids in the trash stay as well. A record with this tag in any other vault is ignored. So every device of the
+  account has the favourites, no other member of a shared vault sees them, and marking one needs no right in its vault. The server
+  learns that one item of the personal vault changes often, and from its size class (IT-2) roughly how many favourites there are.
+- IT-18 (checked content): the author of a revision is who wrote it, not always who wrote its content. `unchecked` in a
+  revision says that its author took over title or values that another account wrote, or that were `unchecked` already,
+  without checking them. So an account has checked a revision if it is its author and the mark is absent; the mark in a
+  revision of another account says nothing. Only 23 AG-9 uses it.
+  A check is that the user saves the item in the editor (app, `item edit`), changed or not, on the revision that the editor
+  was opened with: that is a decision about this one item, whose values the user can reveal before (`item get --reveal`). If
+  another revision came in between, it is none. Every other write on a revision that the account has not checked sets the
+  mark: trash and restore (TR-1, TR-2), also the restore that a move makes on its own (MV-2), attachments, ways to sign in,
+  and a password that the browser or autofill updates. Restoring an older version replaces all of the content, so only that
+  version counts: one that the account had checked is not marked, any other is (HI-8). A move or copy (MV-1) of unchecked
+  content is marked: there the user agrees to the readers and sees no value. The writer sets the mark in one place for all
+  writes, so a new kind of write is no check unless it says so. A personal copy of a draft (05 RV-9) is a check under the same
+  condition as saving it. The mark can be there without need, as when another member only moved the item to the trash; then the
+  user saves the item once more. New items are the user's own content, also those of an import, and answers to a request link,
+  which the user accepts one by one (18); exports do not carry the mark. A new vault key re-encrypts no item (HI-5).
+  The mark is inside the ciphertext: the members of the vault can read it, the server cannot. `Diff` (HI-6) does not list it.
 - Still missing (OI-21 remainder): the pin item type (PN-1) and `state-checkpoint` (07 CS-7, MAY, after 1.0, OI-3);
   until they are added they are unsupported items.
 
@@ -567,8 +595,8 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
   the server cannot check it.
 - AT-8 (quota): every stored chunk counts against a **vault quota** (all attachments of the vault) and an
   **account quota** (all chunks the account uploaded, in every vault), uncommitted chunks included. A chunk that
-  would exceed either is refused (`ResourceExhausted`, `sync.ErrRateLimited`). The defaults are 2 GiB per vault and
-  8 GiB per account (server configuration `SYMBOLON_ATTACHMENT_VAULT_QUOTA`, `SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA`, in
+  would exceed either is refused like a revision in IQ-1 (`StorageQuotaExceeded`, `client.ErrStorageFull`). The defaults
+  are 2 GiB per vault and 8 GiB per account (server configuration `SYMBOLON_ATTACHMENT_VAULT_QUOTA`, `SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA`, in
   bytes). Clients additionally refuse attachments above their own limit before encrypting (CLI: 256 MiB by default).
 - AT-9 (storage choice): chunks are stored in Postgres (`bytea`) rather than a blob directory: the
   same RLS + FORCE, role checks and audit trigger as item blobs, no file paths built from request data (no traversal,
@@ -593,12 +621,22 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
   seconds (≥ 1), attachments carried over (AT-4). The trash state is inside the ciphertext: the server cannot tell
   a trashed item from a live one (G10). Items in the trash are hidden from lists, search and autofill and shown only
   in the trash view; their content stays readable for restore.
-- TR-2 (restore): a revision `rev + 1` without `trashed`, otherwise unchanged.
+- TR-2 (restore): a revision `rev + 1` without `trashed`, otherwise unchanged. An agent record is not restored, neither from the
+  trash nor from an older version (HI-8): the server does not take its machine back (23 AG-5).
 - TR-3 (retention): an item may be purged by its writers at any time and **should** be purged by any writer's
-  client once `now ≥ trashed + 30 days` (the CLI does so in `trash purge` without arguments; the desktop app on sync).
-  Retention is a client rule: the server sees no trash state and a malicious server can keep anything forever
-  anyway (00 "Adversary" 1). A `trashed` in the future counts from the present (no early purge), so a writer with a
-  wrong clock cannot make others purge early beyond what it could do itself.
+  client once `now ≥ trashed + 30 days`: by the apps after every successful sync, by the CLI in `trash purge` without arguments.
+  - Only in vaults that this sync brought up to date and the device may write (TR-6): not on an unconfirmed or forked device, not on
+    the local copy (07 CS-18), not in a vault that stopped (HD-11) or waits for a comparison (07 XC-2).
+  - The tombstones of a vault go into one head per sync, at most 100; if nothing is due, the server is asked nothing. A lost race for
+    the head is not repeated: the next sync does it. Items that changed since and types the client does not know (IT-9) stay.
+  - Never an agent record: while the server accepts a machine, a record in the trash can be all that still shows it in the list of
+    agents (23 AG-5). So only a person deletes it.
+  - Clocks: a `trashed` in the future counts from the present, and a `trashed` before 2026-01-01, from a clock that was never set,
+    makes nothing due; such an item is purged by hand. What remains: a writer whose clock was behind, or a purging device whose
+    clock is ahead, shortens the 30 days by that much. An honest server prevents both, since it refuses requests whose time is
+    more than a minute off (05 SV-6); with a server that does not, a wrong clock can cost the time to restore.
+  - Retention is a client rule: the server sees no trash state and a malicious server can keep anything forever
+    anyway (00 "Adversary" 1). A writer that lies about `trashed` can only do what it could do itself: purge the item.
 - TR-4 (purge): the purging client writes a tombstone revision (IT-7) through a head, then calls
   `PurgeItem(vault, item, rev)` with the tombstone's revision number.
 - TR-5 (server purge): `PurgeItem` requires `write` or `admin` in the vault and that `rev ≥ 1` is the item's newest
@@ -614,6 +652,58 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
   behaviour (tombstone right away) is `item rm --purge`.
 - TR-8 (readers): a tombstone is shown in no list; a revision with `trashed` only in the trash view. A reader that
   accepts heads after a purge copes with the dropped revisions through HD-5a.
+
+### 5.1 Moving and copying items to another vault
+
+Implemented in `internal/devicelayer/transfer.go` as steps of at most 100 items each (MV-9). Whatever breaks off, the content
+is live in the source or in the target, except for the gap that MV-2 names.
+
+- MV-1 (copy): a copy is a new item of the target vault: a fresh item id, revision 0 and a fresh `IK` (IT-1). Its plaintext is
+  that of the accepted source revision, `pw_changed` included (IT-14), except for the attachments (MV-5) and the mark of
+  IT-18. The history is not copied.
+- MV-2 (order): every step first syncs the target and the source. If the sync of the source fails and the error stops the vault
+  (HD-11), MV-6 decides; any other error ends the step. Moving is copying, then moving the source to the trash (TR-1), never
+  purging it. The source is trashed only if the state of the target that the server served **in this step** holds the copy, as a
+  live item at the revision that was written or found; that its head is in the chain (SY-9) is not enough. A copy that is saved
+  but not read back, or whose answer is missing, leaves the source as it is.
+  After the source went to the trash the client syncs the target **once more**: meanwhile somebody can have put the copy in the
+  trash, most of all by moving it back, and then the content would be in two trashes until TR-3 purges both. If the copy is not
+  live there any more, or the sync fails, the client writes the source live again (TR-2), only on top of its own revision, and
+  asks the user again or reports the failure. Of two such moves the one that gets to its source last sees what the other did;
+  if both do, both items stay. The gap: if the app ends, is locked or loses the connection between the trash of the source
+  and this check, nobody makes it. Both items can then be restored by hand for 30 days.
+- MV-3 (only what was copied): the source is trashed only at the revision that was copied, by its blob hash, checked again in
+  every attempt. If the accepted revision is a later live one, the source stays and the user is told where the newer one is. A
+  source that is trashed or purged by then needs nothing.
+- MV-4 (repeating): in every attempt, a live item of the accepted target state with the same plaintext, whether marked (IT-18)
+  or not, counts as the copy, and no other is written. It counts for at most one source item of the step. An item with
+  attachments never counts: the same names and sizes prove no equal content. Nothing is remembered: repeating a move resumes
+  it. Of two equal items that are moved in different steps one can therefore take the copy of the other for its own; then one
+  of them is left, the other is in the trash. Two devices that move an item to and fro take each other's item for the copy in
+  the same way; MV-2 keeps one of them.
+- MV-5 (attachments): each attachment becomes a new one (fresh id and `K_att`, AT-1) in a head of the item's own. The client
+  verifies every chunk of the source, an empty last one included, holds a few chunks in memory and writes no plaintext to disk.
+  The upload can take minutes: after it the client syncs both vaults again, completes a rotation it owes (05 RV-7), repeats every
+  check of MV-3, MV-6 and MV-8 and only then takes the position and the key it seals with.
+- MV-6 (who may): moving needs the right to write in both vaults, copying the right to read the source and to write the target.
+  Items of an org vault whose policy forbids `export` go only to a vault of the same org (13 PO-6). Items of a stopped vault
+  (HD-11) are only copied, from the accepted state, and only to a vault that no other account and no machine reads; if the user
+  did not know that it is stopped, the client asks again. Checked in every attempt, right before sealing.
+- MV-7 (what): records (IT-15), agent records (23 AG-5, AG-6), items that the client does not read (IT-9) and items in the trash
+  are neither moved nor copied. A step that is given one of the first three writes nothing, and the client asks again.
+- MV-8 (consent): before a move or copy the client names the accounts and the machines that read the target, including those
+  that were removed while the key is still the old one (05 RV-7). For a move it also names who loses the items, whose vault the
+  target is if not the user's, what has to be set up again, and that older revisions stay in the source's trash. Consent covers
+  the readers that were shown: if the accepted log of the target names another one in any attempt, nothing is written and the
+  client asks again. A `grant` names no head (03 VL-11), so the server does not refuse a head for a position before it: a grant
+  that arrives within the request that writes the copy counts as one right after it. A server that withholds a grant can hide a
+  reader until the log is served (as in G7). If others can let themselves into the target in an emergency, the client names them as
+  well (15 BG-1); they are no readers, so a new one does not stop a step. The user's own trusted persons (12) get the whole
+  account, whichever of its vaults holds the item; the client does not repeat that.
+- MV-9 (requests): one head carries at most 100 copies or 100 trashed items of one vault. The sync of a step is one request
+  (SY-11) whose answers are used for nothing later, and so is the last check of MV-2. A copy takes two requests and a move four,
+  if nothing is new and the contents fit (SY-6, SY-12). The server can link the two writes of a move by time, number and size
+  class, and conclude from a step that writes only to the source that the target held the same content already (G10).
 
 ## 6. History and diff (AP 2.6)
 
@@ -638,7 +728,7 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
   it as unavailable (`sync.ErrNoKey`), not as withheld.
 - HI-6 (diff): `items.Diff(a, b)` compares two plaintexts client-side: title, type, URLs, fields (matched by kind and
   label, in order), notes, TOTP, passkey, ways to sign in (IT-16), SSH agent rules (09 SA-6), agent record (23 AG-2), tags, attachments (by id)
-  and the trash marker; only `pw_changed` is left out (IT-14). Every change names the path, the kind (added, removed, changed) and whether it is secret. Secret are: field kinds `hidden`, `password`,
+  and the trash marker; only `pw_changed` (IT-14) and `unchecked` (IT-18) are left out. Every change names the path, the kind (added, removed, changed) and whether it is secret. Secret are: field kinds `hidden`, `password`,
   `pin`, `card-number`, `card-cvv`, `ssh-private-key`, `passphrase`, `api-key`, `api-secret` (`items.SecretKind`),
   notes, the TOTP configuration, the passkey, the SSH agent rules and the agent record. The last four are compared as
   a whole and never carry values: the agent record shows that an agent's rights changed, not which.
@@ -686,3 +776,4 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
 - OI-62: `PurgeItem` is unchecked by the server (T8); no automatic retry after a failed purge.
 - OI-79: unreferenced item blobs (SY-6; only where blob and head went alone, SY-12) and committed attachments that no
   revision references (a lost race after the upload, AT-6) stay until the item is purged; both count against a quota (IQ-1, AT-8).
+  A copy that breaks off after its upload (MV-5) leaves them under the id of an item that never existed, which nobody purges.

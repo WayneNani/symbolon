@@ -108,7 +108,7 @@ describe('setting up an agent (spec/23 AG-1)', () => {
     const submit = form.getByRole<HTMLButtonElement>('button', { name: 'Agent anlegen' });
     expect(submit.disabled).toBe(true);
     const add = list(form, 'Zugang hinzufügen');
-    const foreign = within(add).getByRole<HTMLOptionElement>('option', { name: 'npm von Kim (von jemand anderem geändert)' });
+    const foreign = within(add).getByRole<HTMLOptionElement>('option', { name: 'npm von Kim (Inhalt von jemand anderem)' });
     expect(foreign.disabled).toBe(true);
     await user.selectOptions(add, 'GitHub');
     await user.selectOptions(add, 'GitHub');

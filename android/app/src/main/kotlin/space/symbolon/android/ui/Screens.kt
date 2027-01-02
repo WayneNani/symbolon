@@ -1,7 +1,7 @@
 package space.symbolon.android.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,17 +28,21 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -57,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -89,7 +94,7 @@ fun SymbolonScreens(
     val state by vm.state.collectAsState()
     val screen = state.screen
     // The system back gesture goes up one level in the setup and the unlocked app; on the vault list it leaves the app.
-    BackHandler(enabled = screen is SetupStep || (screen.unlocked && screen != Screen.Vault)) { vm.back() }
+    BackHandler(enabled = screen is SetupStep || (screen.unlocked && (screen != Screen.Vault || state.selection != null))) { vm.back() }
     SymbolonTheme {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
@@ -136,6 +141,7 @@ private fun ColumnScope.Page(
         is Screen.Edit -> state.editor?.let { EditorScreen(it, state, vm) }
         is Screen.History -> HistoryScreen(state, vm)
         Screen.Trash -> TrashScreen(state, vm)
+        Screen.Transfer -> state.transfer?.let { TransferScreen(it, state, vm) }
         Screen.Alerts -> AlertsScreen(state, vm)
         is Screen.AcceptAlarm -> AcceptAlarmScreen(state, vm)
         Screen.Transparency -> TransparencyScreen(state, vm)
@@ -219,6 +225,7 @@ private fun ConfirmDialog(c: Confirm, confirm: (String) -> Unit, dismiss: () -> 
         is AccountConfirm -> AccountTexts.question(c)
         is RequestConfirm -> AccountTexts.question(c)
         is RefuseRequest -> AccessTexts.refuseQuestion(c)
+        is TrashConfirm -> TransferTexts.question(c)
         ReuploadLost -> Triple(ForkTexts.UPLOAD_TITLE, ForkTexts.UPLOAD_BODY, ForkTexts.UPLOAD)
         is Confirm.Decide -> Texts.decideQuestion(c.alert)
         Confirm.NewState -> Triple(
@@ -314,13 +321,16 @@ private val CALM_SYNC = setOf("ok", "syncing")
 @Composable
 private fun ColumnScope.VaultScreen(state: UiState, vm: AppViewModel) {
     val sync = state.sync?.let { it to Texts.syncLines(it) }
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    val selection = state.selection
+    if (selection != null) SelectionBar(selection, state, vm)
+    else Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Heading("Tresor")
             if (sync != null && sync.first.state in CALM_SYNC) Small(sync.second.first())
         }
         IconAction(Icons.sync, "Synchronisieren", !state.busy) { vm.syncNow() }
         LockAction(vm)
+        if (state.items.isNotEmpty()) MoreActions(listOf("Auswählen" to vm::startSelection), !state.busy)
     }
     if (sync != null) {
         val (s, lines) = sync
@@ -343,12 +353,14 @@ private fun ColumnScope.VaultScreen(state: UiState, vm: AppViewModel) {
     Box(Modifier.weight(1f).fillMaxWidth()) {
         when {
             state.items.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
-                items(state.items, key = { it.id }) { ItemRow(it, vm) }
+                items(state.items, key = { it.id }) { ItemRow(it, selection?.picked?.contains(it.id), vm) }
             }
+            state.listed && state.favorites && state.query.isEmpty() -> Text(Texts.NO_FAVORITES, Modifier.padding(top = 32.dp),
+                MaterialTheme.colorScheme.onSurfaceVariant)
             state.listed -> NoItems(state.query.isNotEmpty() || state.tag.isNotEmpty())
             state.busy -> Skeleton()
         }
-        ExtendedFloatingActionButton(onClick = { vm.newItem() },
+        if (selection == null) ExtendedFloatingActionButton(onClick = { vm.newItem() },
             Modifier.align(Alignment.BottomEnd).padding(bottom = 16.dp).semantics { contentDescription = "Neuer Eintrag" },
             containerColor = MaterialTheme.colorScheme.primary,
         ) {
@@ -375,13 +387,14 @@ private fun NoItems(filtered: Boolean) = Column(Modifier.fillMaxWidth().vertical
     if (!filtered) Text("Lege mit „Neu“ dein erstes Passwort an.", color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** What the list shows: all items, a vault or a tag. A vault that others can hold has the way to its access. */
+/** What the list shows: all items, the favourites, a vault or a tag. A vault that others can hold has the way to its access. */
 @Composable
 private fun VaultChoice(state: UiState, vm: AppViewModel) {
     val vaults = state.overview?.vaults.orEmpty()
     val vault = vaults.firstOrNull { it.id == state.vaultId }
     Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-        Chip(SharingTexts.ALL_ITEMS, vault == null && state.tag.isEmpty()) { vm.showVault("") }
+        Chip(SharingTexts.ALL_ITEMS, vault == null && state.tag.isEmpty() && !state.favorites) { vm.showVault("") }
+        FilterChip(state.favorites, vm::showFavorites, { Text("Favoriten") }, leadingIcon = { Icon(Icons.starred, null, Modifier.size(18.dp)) })
         if (state.tag.isNotEmpty()) Chip("# ${state.tag}", true) { vm.showVault("") } // first, so that it is in sight; a tap lifts the filter
         for (v in vaults) Chip(v.name, v == vault) { vm.showVault(v.id) }
         AssistChip(onClick = { vm.openNewVault() }, label = { Text("Neuer Tresor …") }, leadingIcon = { Icon(Icons.plus, null, Modifier.size(18.dp)) })
@@ -424,18 +437,31 @@ fun pushText(s: PushStatus): String = when (s) {
     PushStatus.UNREGISTERED -> "die UnifiedPush-App hat abgemeldet"
 }
 
+/** An item of the list; while items are selected, [picked] says whether this one is, and a tap changes it. */
 @Composable
-private fun ItemRow(item: ItemSummary, vm: AppViewModel) {
+private fun ItemRow(item: ItemSummary, picked: Boolean?, vm: AppViewModel) {
     val title = item.title.ifEmpty { "(ohne Titel)" }
-    Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Öffnen") { vm.open(item.id) }.heightIn(min = 62.dp).padding(vertical = 7.dp),
+    val tap = if (picked != null) {
+        Modifier.toggleable(picked, role = Role.Checkbox) { vm.togglePicked(item.id) }
+    } else {
+        Modifier.combinedClickable(onClickLabel = "Öffnen", onLongClickLabel = "Auswählen", onLongClick = { vm.togglePicked(item.id) }) {
+            vm.open(item.id)
+        }
+    }
+    Row(Modifier.fillMaxWidth().then(tap).heightIn(min = 62.dp).padding(vertical = 7.dp),
         Arrangement.spacedBy(13.dp), Alignment.CenterVertically,
     ) {
+        if (picked != null) Checkbox(picked, onCheckedChange = null)
         Initial(item.title)
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+                if (item.favorite) Icon(Icons.starred, "Favorit", Modifier.size(16.dp), MaterialTheme.colorScheme.primary)
+            }
             if (item.subtitle.isNotEmpty()) Small(item.subtitle)
         }
-        if (item.copyFieldId.isNotEmpty()) IconAction(Icons.copy, "Passwort von $title kopieren") { vm.copy(item.id, item.copyFieldId) }
+        if (item.copyFieldId.isNotEmpty() && picked == null) IconAction(Icons.copy, "Passwort von $title kopieren") { vm.copy(item.id, item.copyFieldId) }
     }
 }
 
@@ -445,10 +471,17 @@ private fun ItemScreen(item: ItemDetail, state: UiState, vm: AppViewModel, platf
     val vault = state.overview?.vaults?.firstOrNull { it.id == item.vaultId }
     val writable = vault?.writable ?: true
     TopBar(vm) {
+        // Blocked it is grey and still says why at a tap.
+        IconButton(vm::toggleFavorite, enabled = !state.busy) {
+            val tint = LocalContentColor.current
+            Icon(if (item.favorite) Icons.starred else Icons.star, Texts.favorite(item.favorite),
+                tint = if (state.favoritesWritable) tint else tint.copy(alpha = 0.38f))
+        }
         if (writable && item.type in Schemas.types) IconAction(Icons.edit, "Bearbeiten", !state.busy, vm::editItem)
         MoreActions(listOfNotNull(
             "Verlauf" to { vm.openHistory() },
             ("Per Link teilen" to vm::openShare).takeIf { item.type in Schemas.types || item.urls.isNotEmpty() },
+            (TransferTexts.OPEN to { vm.openTransfer(); Unit }).takeIf { item.type.isNotEmpty() },
             ("In den Papierkorb" to { vm.trashItem(); Unit }).takeIf { writable },
         ), !state.busy)
     }
@@ -500,7 +533,7 @@ private fun ItemScreen(item: ItemDetail, state: UiState, vm: AppViewModel, platf
 
 /** What is done less often with what the screen shows. */
 @Composable
-private fun MoreActions(actions: List<Pair<String, () -> Unit>>, enabled: Boolean) {
+internal fun MoreActions(actions: List<Pair<String, () -> Unit>>, enabled: Boolean) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconAction(Icons.more, "Weitere Aktionen", enabled) { open = true }

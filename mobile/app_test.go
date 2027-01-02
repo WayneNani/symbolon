@@ -139,7 +139,7 @@ func TestPairAndRead(t *testing.T) {
 	if !slices.Equal(p.urls.opened, []string{"https://mail.example.org/login"}) {
 		t.Fatalf("opened %v", p.urls.opened)
 	}
-	must(t, p.app.SetFavorite(mail.ID, true))
+	must(t, p.app.SetFavorites(mail.ID, true))
 	favs, err := read[[]vaultapp.ItemSummary](p.app.ListItems("favorites", "", "", "all"))
 	must(t, err)
 	if len(favs) != 1 || !favs[0].Favorite {
@@ -214,7 +214,7 @@ func TestLocked(t *testing.T) {
 		"TotpCode":     func() error { _, err := p.app.TotpCode(id); return err },
 		"CopyTotpCode": func() error { _, err := p.app.CopyTotpCode(id); return err },
 		"OpenURL":      func() error { return p.app.OpenURL(id, 0) },
-		"SetFavorite":  func() error { return p.app.SetFavorite(id, true) },
+		"SetFavorites": func() error { return p.app.SetFavorites(id, true) },
 		"Candidates":   func() error { _, err := p.app.AutofillCandidates("https://mail.example.org", ""); return err },
 		"Login":        func() error { _, err := p.app.AutofillLogin(id, "https://mail.example.org", ""); return err },
 	}

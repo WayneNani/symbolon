@@ -16,7 +16,7 @@ mkdir -m 0700 "$XDG_RUNTIME_DIR"
 "$out/symbolon-nm" install >/dev/null
 
 # Nobody can click the browser's question for a host here (spec/14 BX-43): the copy has the test site's from the start.
-cp -r "$src/extension/dist/chromium" "$work/extension"
+cp -R "$src/extension/dist/chromium" "$work/extension"
 node -e 'const fs = require("fs"), f = process.argv[1], m = JSON.parse(fs.readFileSync(f));
   fs.writeFileSync(f, JSON.stringify({ ...m, host_permissions: ["https://login.localhost/*"] }))' "$work/extension/manifest.json"
 
